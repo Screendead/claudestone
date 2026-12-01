@@ -1,8 +1,9 @@
-# redsim (local only, never pushed)
+# redsim
 
-A literal Rust port of the 26.3 server's redstone and piston logic, derived from the decompile
-in `../mc-src-26.3/` (Vineflower 1.12.0 of server.jar SHA-256 d052f14d...be64). It contains code
-derived from Mojang's, so it has no remote and never goes in the public repo.
+A Rust port of the 26.3 server's redstone and piston logic, read from a Vineflower 1.12.0
+decompile of server.jar (SHA-256 d052f14d...be64). The decompile itself is never committed;
+the port is ours and is checked only against the real server (traces, and `jvm/Oracle.java`
+run against the real classes).
 
 ## Layout
 - `src/javahash.rs`: java.util.HashMap/HashSet (put, remove, resize, treeify trigger) for
@@ -21,15 +22,16 @@ derived from Mojang's, so it has no remote and never goes in the public repo.
   `redstone.spec.run` drives.
 - `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties).
 
-## Regenerate and check (all seconds; gentle priority)
+## Regenerate and check (all seconds; run from redsim/, the repo's server/ beside it)
+    ./check.sh                       # cargo test at low priority; the pre-commit hook runs it
     jvm/run.sh hash 100000 20261201 target/oracle/hash.txt
     jvm/run.sh states target/oracle/states.tsv
-    (cd target/reports && java -DbundlerMainClass=net.minecraft.data.Main -jar ~/development/redstone-ai/server/server.jar --reports --output .)
+    (cd target/reports && java -DbundlerMainClass=net.minecraft.data.Main -jar ../../../server/server.jar --reports --output .)
     python3 tools/gen_states.py
     taskpolicy -c utility cargo test --release
-    cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
-    (cd py && ~/development/redstone-ai/.venv/bin/python run_specs.py --all-supported)
-    (cd py && ~/development/redstone-ai/.venv/bin/python m0_locational.py)
+    PYO3_PYTHON=../.venv/bin/python cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
+    (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for traces from another checkout
+    (cd py && ../../.venv/bin/python m0_locational.py)
 
 ## Status (2026-12-01)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.

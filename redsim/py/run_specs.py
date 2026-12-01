@@ -1,10 +1,11 @@
 """Run library specs through redstone.spec.run on SimRig and compare with the server's last
-observed result (traces/<spec>/<test>.json in the repo: no failures = passed).
+result (traces/<spec>/<test>.json in the repo, or $REDSIM_SERVER_TRACES: no failures = passed).
 
     python py/run_specs.py <spec>... | --all-supported
 
 Traces go to target/sim-traces, never the repo's traces/."""
 import json
+import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -15,13 +16,26 @@ from redstone import fileformat, library, spec as spec_module  # noqa: E402
 from redstone.plots import MAIN, plot_for  # noqa: E402
 from redstone.harness import BUTTON_TICKS  # noqa: E402,F401
 
-REPO = Path.home() / "development/redstone-ai"
+import os
+
+REPO = Path(__file__).resolve().parents[2]
+SERVER_TRACES = Path(os.environ.get("REDSIM_SERVER_TRACES", REPO / "traces"))
 spec_module.TRACE_DIR = Path(__file__).resolve().parent.parent / "target/sim-traces"
 
 
 def server_trace(name, test):
-    p = REPO / "traces" / name / f"{test}.json"
+    p = SERVER_TRACES / name / f"{test}.json"
     return (json.loads(p.read_text()), p.stat().st_mtime) if p.exists() else (None, 0)
+
+
+def spec_time(path):
+    """When the spec last changed: its commit time when clean (a fresh checkout's mtimes are
+    all new), else its mtime."""
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    if git("status", "--porcelain", "--", str(path)):
+        return path.stat().st_mtime
+    return float(git("log", "-1", "--format=%ct", "--", str(path)) or path.stat().st_mtime)
 
 
 def frame_diff(sim, real):
@@ -81,7 +95,7 @@ def main(names):
             frames = ""
             if real_trace is not None:
                 sim_trace = json.loads((spec_module.TRACE_DIR / name / f"{t['name']}.json").read_text())
-                if real_time < path.stat().st_mtime:
+                if real_time < spec_time(path):
                     tally["stale"] += 1
                     frames = "frames: server trace older than the spec"
                 elif (d := frame_diff(sim_trace, real_trace)) is None:

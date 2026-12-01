@@ -2,7 +2,7 @@
 # Compile and run the oracle against the real 26.3 server classes: jvm/run.sh hash 100000 1 out.txt
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-server=${SERVER:-$HOME/development/redstone-ai/server}
+server=${SERVER:-$here/../../server}
 java_home=${JAVA_HOME:-/opt/homebrew/opt/openjdk}
 cp="$server/versions/26.3/server-26.3.jar:$(find "$server/libraries" -name '*.jar' | tr '\n' ':')"
 mkdir -p "$here/../target/jvm"

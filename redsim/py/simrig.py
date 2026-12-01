@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path.home() / "development/redstone-ai"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import redsim  # noqa: E402
 from redstone.build import Build  # noqa: E402

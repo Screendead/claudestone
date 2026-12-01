@@ -8,7 +8,7 @@ then `input <name> <x> <y> <z>` per input cell, then `test <name>` with `drive <
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path.home() / "development/redstone-ai"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from redstone import fileformat, library  # noqa: E402
 
 arg, out = sys.argv[1], sys.argv[2]

@@ -337,6 +337,12 @@ trace → `package` data pack.
 - `scripts/generate.py`: every generated library entry, including the full
   `two_digit_adder`. Edit generators here, then regenerate; don't hand-edit generated YAML.
   Hand-written specs (e.g. `latch`, basic gates) live only in `library/`.
+- `redsim/`: a Rust port of the 26.3 server's tick logic (Java `HashMap` order, the collecting
+  neighbour updater, scheduled ticks, block events, setblock/clone, and the blocks ported so
+  far), exact by test against the server, never by assumption. `redsim/py/simrig.py` is a `Rig`
+  that `spec.run` drives unchanged; it refuses blocks and steps not ported yet. Its README says
+  what is ported and how to rebuild; `redsim/check.sh` runs its tests (the pre-commit hook does,
+  when redsim code is staged). The decompile it was read from is never committed.
 
 ## Orientation traps
 

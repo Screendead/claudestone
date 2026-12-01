@@ -1,7 +1,7 @@
 """M0 gate: predict which piston wins in library/mechanics/dust_update_order_locational.
 
-A minimal model of exactly what that spec exercises, ported from the 26.3 decompile
-(~/development/redstone-ai-tools/mc-src-26.3): CollectingNeighborUpdater (stack + per-layer
+A minimal model of exactly what that spec exercises, ported from a decompile of the 26.3
+server (kept outside the repo): CollectingNeighborUpdater (stack + per-layer
 list), the legacy DefaultRedstoneWireEvaluator (HashSet of the wire and its 6 neighbours),
 RedstoneWireBlock signal rules, SignalGetter, PistonBaseBlock.checkIfExtend and the FIFO
 block-event queue. Shape updates are not modelled: in this build they change no power.
@@ -16,7 +16,7 @@ import yaml
 
 from javahash import hashset_order
 
-SPEC = Path.home() / "development/redstone-ai/library/mechanics/dust_update_order_locational.redstone.yaml"
+SPEC = Path(__file__).resolve().parents[2] / "library/mechanics/dust_update_order_locational.redstone.yaml"
 D, U, N, S, W, E = "D", "U", "N", "S", "W", "E"
 VEC = {D: (0, -1, 0), U: (0, 1, 0), N: (0, 0, -1), S: (0, 0, 1), W: (-1, 0, 0), E: (1, 0, 0)}
 OPP = {D: U, U: D, N: S, S: N, W: E, E: W}
