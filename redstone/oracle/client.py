@@ -31,7 +31,8 @@ CONTAINER_LOCK = Path("/tmp/redstone-harness.lock")  # redstone.remote's: one te
 HEARTBEAT = 5
 # Files a subject module needs in the container besides the redstone package.
 SUBJECT_FILES = {"scripts.door2.subject": ["scripts/__init__.py", "scripts/door2/__init__.py", "scripts/door2/sim.py",
-                                           "scripts/door2/subject.py"]}
+                                           "scripts/door2/subject.py"],
+                 "redstone.oracle.redsim": ["redsim/target/x86_64-unknown-linux-musl/release/redsim-case"]}
 BOOT = "exec(__import__('base64').b64decode(__import__('sys').stdin.readline()))"
 PROGRAM = """\
 import base64, io, json, shutil, sys, tarfile, tempfile, zlib

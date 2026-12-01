@@ -2,6 +2,7 @@
 //! the decompiled game, never published.
 
 pub mod blocks;
+pub mod case;
 pub mod commands;
 pub mod core;
 pub mod fixture;

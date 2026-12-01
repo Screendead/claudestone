@@ -3,17 +3,23 @@
 A subject is a module with `run(case)`, giving for each frame 0..ticks a dict from local
 cell to view (cells not in it hold AIR), `view(state, be)`, the same view of a server cell,
 and `AIR`. A view is (name, ((property, value), ...)). `run` raises Unsupported for a case
-outside what the subject models.
+outside what the subject models, and Crashed where the subject fails on one it takes.
 """
 
 import hashlib
 import json
+import re
 
 from . import pack, states
 
 
 class Unsupported(Exception):
     pass
+
+
+class Crashed(Exception):
+    """The subject gave no frames for a case it models. It is a difference, bucketed by the
+    reason with its numbers taken out."""
 
 
 def frames(trace: dict):
@@ -52,6 +58,9 @@ def judge(case: dict, trace: dict, subject) -> dict:
         theirs = subject.run(case)
     except Unsupported as e:
         return {"skip": f"unsupported: {e}"}
+    except Crashed as e:
+        return {"tick": 0, "cell": list(case["blocks"][0][:3]) if case["blocks"] else [0, 0, 0], "server": "",
+                "subject": str(e), "signature": "crash: " + re.sub(r"-?\d+", "N", str(e))[:120]}
     origin = case["origin"]
     where = [tuple(a - o for a, o in zip(p, origin)) for p in pack.cells(case)]
     views: dict = {}
