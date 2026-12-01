@@ -132,3 +132,11 @@ def test_a_live_pid_of_another_program_is_not_the_job(tmp_path, work, monkeypatc
     finally:
         p.kill()
         p.wait()
+
+
+def test_memory_reaches_remote_run(tmp_path, work, monkeypatch):
+    fake, _ = fake_remote_run(tmp_path, [0])
+    monkeypatch.setattr(jobs, "REMOTE_RUN", fake)
+    monkeypatch.setattr(subprocess, "Popen", _no_runner(subprocess.Popen))
+    job = jobs.start("m", work, ["x"], 2, jobs=tmp_path / "jobs", gpus=True, memory="3g")
+    assert job["argv"][len(fake):] == [str(work), "--jobs", "2", "--gpus", "--memory", "3g", "--", "x"]
