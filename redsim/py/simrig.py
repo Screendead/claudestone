@@ -90,9 +90,17 @@ class SimRig:
                 raise Unsupported(f"block not ported: {t[4]}")
             ok = self.sim.setblock(rel(1), t[4], len(t) > 5 and t[5] == "strict")
             return ok, "Changed the block" if ok else "Could not set the block"
-        if t[0] == "clone" and t[10:12] == ["replace", "force"] and rel(1) == rel(4) == rel(7):
-            ok = self.sim.clone_self(rel(1))
-            return ok, "Successfully cloned 1 block(s)" if ok else "No blocks were cloned"
+        if t[0] == "clone":
+            words = t[10:]
+            masked = bool(words) and words[0] == "masked"
+            if words and words[0] in ("replace", "masked"):
+                words = words[1:]
+            mode = words[0] if words and words[0] in ("force", "move", "normal") else "normal"
+            strict = "strict" in words
+            if words and words[0] == "filtered":
+                raise Unsupported(f"command not modelled: {command}")
+            n = self.sim.clone(rel(1), rel(4), rel(7), masked, mode, strict)
+            return (n is not None), f"Successfully cloned {n} block(s)" if n else "No blocks were cloned"
         if t[0] in ("if", "unless"):
             # A chain of `if|unless block <x y z> <predicate>` clauses, optionally then `run ...`.
             i = 0

@@ -65,18 +65,99 @@ pub fn setblock(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bo
     true
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CloneMode {
+    Force,
+    Move,
+    Normal,
+}
+
+/// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
+/// in one dimension: the number of blocks set, or None where the command fails. Block-entity
+/// data is not copied (no ported block entity carries any yet).
+pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
+    let (min, max) = (
+        BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
+        BlockPos::new(start.x.max(end.x), start.y.max(end.y), start.z.max(end.z)),
+    );
+    let span = (max.x - min.x, max.y - min.y, max.z - min.z);
+    let dmax = BlockPos::new(dest.x + span.0, dest.y + span.1, dest.z + span.2);
+    let intersects = !(dmax.x < min.x || dest.x > max.x || dmax.y < min.y || dest.y > max.y || dmax.z < min.z || dest.z > max.z);
+    if mode != CloneMode::Force && intersects {
+        return None; // ERROR_OVERLAP
+    }
+    let offset = (dest.x - min.x, dest.y - min.y, dest.z - min.z);
+    struct Info {
+        pos: BlockPos,
+        state: BlockState,
+        previous: BlockState,
+    }
+    let (mut solid, mut with_be, mut other) = (Vec::new(), Vec::new(), Vec::new());
+    let mut clear: std::collections::VecDeque<BlockPos> = std::collections::VecDeque::new();
+    for z in min.z..=max.z {
+        for y in min.y..=max.y {
+            for x in min.x..=max.x {
+                let source = BlockPos::new(x, y, z);
+                let dpos = BlockPos::new(x + offset.0, y + offset.1, z + offset.2);
+                let state = level.get_block_state(source);
+                if masked && state.is_air() {
+                    continue;
+                }
+                let info = Info { pos: dpos, state, previous: level.get_block_state(dpos) };
+                if level.block_entities.contains_key(&source) {
+                    with_be.push(info);
+                    clear.push_back(source);
+                } else if !state.is_solid_render() && !state.is_collision_shape_full_block() {
+                    other.push(info);
+                    clear.push_front(source);
+                } else {
+                    solid.push(info);
+                    clear.push_back(source);
+                }
+            }
+        }
+    }
+    let default_flags = 2 | if strict { 816 } else { 0 };
+    let barrier = crate::state::Block::by_name("barrier").unwrap().default_state();
+    if mode == CloneMode::Move {
+        for &p in &clear {
+            level.set_block_flags(p, barrier, default_flags | 816);
+        }
+        let standard = if strict { default_flags } else { 3 };
+        for &p in &clear {
+            level.set_block_flags(p, BlockState::AIR, standard);
+        }
+    }
+    let n_be = with_be.len();
+    let mut list: Vec<Info> = solid;
+    let be_start = list.len();
+    list.extend(with_be);
+    list.extend(other);
+    for info in list.iter().rev() {
+        level.set_block_flags(info.pos, barrier, default_flags | 816);
+    }
+    let mut count = 0;
+    for info in &list {
+        if level.set_block_flags(info.pos, info.state, default_flags) {
+            count += 1;
+        }
+    }
+    for info in &list[be_start..be_start + n_be] {
+        level.set_block_flags(info.pos, info.state, default_flags);
+    }
+    if !strict {
+        for info in list.iter().rev() {
+            level.update_neighbours_on_block_set(info.pos, info.previous);
+        }
+    }
+    // copyAreaFrom: pending ticks of the source area are scheduled again at the destination.
+    if !level.block_ticks.is_empty() {
+        unimplemented!("clone of an area with pending scheduled ticks");
+    }
+    if count == 0 { None } else { Some(count) }
+}
+
 /// `clone <p> <p> <p> replace force`: one block onto itself, as the harness's update pass.
 pub fn clone_self(level: &mut Level, pos: BlockPos) -> bool {
-    let state = level.get_block_state(pos);
-    let barrier = crate::state::Block::by_name("barrier").unwrap().default_state();
-    let previous = state;
-    let flags = 2;
-    level.set_block_flags(pos, barrier, flags | 816);
-    let count = level.set_block_flags(pos, state, flags);
-    if state.has_block_entity() {
-        level.set_block_flags(pos, state, flags);
-    }
-    level.update_neighbours_on_block_set(pos, previous);
-    // copyAreaFrom re-schedules the area's pending ticks onto themselves: the dedupe drops them.
-    count
+    clone(level, pos, pos, pos, false, CloneMode::Force, false).is_some()
 }

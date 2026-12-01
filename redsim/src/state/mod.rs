@@ -105,6 +105,13 @@ impl BlockState {
     pub fn is_randomly_ticking(self) -> bool {
         self.flag(5)
     }
+    pub fn is_solid_render(self) -> bool {
+        self.flag(6)
+    }
+    /// isCollisionShapeFullBlock read with an empty level.
+    pub fn is_collision_shape_full_block(self) -> bool {
+        self.flag(7)
+    }
     pub fn push_reaction(self) -> PushReaction {
         [PushReaction::PushPull, PushReaction::Push, PushReaction::Popped, PushReaction::Immoveable, PushReaction::IgnoreEntity]
             [PUSH[self.0 as usize] as usize]

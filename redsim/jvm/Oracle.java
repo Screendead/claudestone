@@ -82,7 +82,7 @@ public class Oracle {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         try (PrintWriter w = new PrintWriter(new BufferedWriter(new FileWriter(out), 1 << 20))) {
-            w.println("# id\tname\tproperties\tair\tconductor\tsignal_source\tanalog\tpush_reaction\thardness\tblock_entity\trandom_tick\tsturdy(D,U,N,S,W,E)");
+            w.println("# id\tname\tproperties\tair\tconductor\tsignal_source\tanalog\tpush_reaction\thardness\tblock_entity\trandom_tick\tsturdy(D,U,N,S,W,E)\tsolid_render\tfull_collision");
             for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
                 BlockState s = Block.BLOCK_STATE_REGISTRY.byId(id);
                 StringBuilder props = new StringBuilder();
@@ -96,7 +96,8 @@ public class Oracle {
                     + (s.isAir() ? 1 : 0) + "\t" + (s.isRedstoneConductor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) ? 1 : 0) + "\t"
                     + (s.isSignalSource() ? 1 : 0) + "\t" + (s.hasAnalogOutputSignal() ? 1 : 0) + "\t"
                     + s.getPistonPushReaction() + "\t" + s.getDestroySpeed(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) + "\t"
-                    + (s.hasBlockEntity() ? 1 : 0) + "\t" + (s.isRandomlyTicking() ? 1 : 0) + "\t" + sturdy);
+                    + (s.hasBlockEntity() ? 1 : 0) + "\t" + (s.isRandomlyTicking() ? 1 : 0) + "\t" + sturdy + "\t"
+                    + (s.isSolidRender() ? 1 : 0) + "\t" + (s.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) ? 1 : 0));
             }
         }
     }

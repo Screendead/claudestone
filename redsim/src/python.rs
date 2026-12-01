@@ -36,6 +36,18 @@ impl Sim {
         clone_self(&mut self.level, pos(p))
     }
 
+    /// `clone from to dest [replace|masked] [force|move|normal] [strict]`: blocks set, None on failure.
+    #[pyo3(signature = (start, end, dest, masked=false, mode="normal", strict=false))]
+    fn clone(&mut self, start: (i32, i32, i32), end: (i32, i32, i32), dest: (i32, i32, i32), masked: bool, mode: &str, strict: bool) -> PyResult<Option<usize>> {
+        let m = match mode {
+            "force" => crate::commands::CloneMode::Force,
+            "move" => crate::commands::CloneMode::Move,
+            "normal" => crate::commands::CloneMode::Normal,
+            _ => return Err(PyValueError::new_err(format!("clone mode {mode}"))),
+        };
+        Ok(crate::commands::clone(&mut self.level, pos(start), pos(end), pos(dest), masked, m, strict))
+    }
+
     /// The block state, with every property.
     fn get(&self, p: (i32, i32, i32)) -> String {
         self.level.get_block_state(pos(p)).to_string_full()

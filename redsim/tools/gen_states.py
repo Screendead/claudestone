@@ -52,11 +52,12 @@ for base, name, props, count, _ in blocks:
 
 flags, push, hard, sturdy = [], [], [], []
 for r in rows:
-    sid, name, propstr, air, cond, src, analog, pr, hd, be, rt, st = r
+    sid, name, propstr, air, cond, src, analog, pr, hd, be, rt, st, solid, fullcol = r
     sid = int(sid)
     rn, rp = by_id[sid]
     assert rn == name and dict(kv.split("=") for kv in propstr.split(",") if kv) == rp, (sid, name)
-    flags.append(int(air) | int(cond) << 1 | int(src) << 2 | int(analog) << 3 | int(be) << 4 | int(rt) << 5)
+    flags.append(int(air) | int(cond) << 1 | int(src) << 2 | int(analog) << 3 | int(be) << 4 | int(rt) << 5
+                 | int(solid) << 6 | int(fullcol) << 7)
     push.append(PUSH.index(pr))
     hard.append(float(hd))
     sturdy.append(int(st[::-1], 2))  # bit i = Direction 3D value i
@@ -70,7 +71,7 @@ out += ["];", "", "/// (name, first state id, state count, default state id, pro
 for base, name, props, count, default in blocks:
     pidx = ", ".join(str(prop_values[(p, tuple(v))]) for p, v in props)
     out.append(f'    ("{name}", {base}, {count}, {default}, &[{pidx}]),')
-out += ["];", "", "/// Per state: bit 0 air, 1 redstone conductor, 2 signal source, 3 analog output, 4 block entity, 5 random tick.",
+out += ["];", "", "/// Per state: bit 0 air, 1 redstone conductor, 2 signal source, 3 analog output, 4 block entity, 5 random tick, 6 solid render, 7 full-block collision shape.",
         f"pub static FLAGS: [u8; {n}] = ["]
 out += ["    " + ", ".join(map(str, flags[i:i + 32])) + "," for i in range(0, n, 32)]
 out += ["];", "/// Per state: PushReaction ordinal (PUSH_PULL, PUSH, POPPED, IMMOVEABLE, IGNORE_ENTITY).", f"pub static PUSH: [u8; {n}] = ["]
