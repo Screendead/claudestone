@@ -66,25 +66,24 @@ reported, bucketed, shrunk and confirmed, with no one in the loop:
 | `comparator_pulse` | a comparator facing a diode ticks before a repeater that turns off in the same tick | `comparator.powered` |
 | `dust_fork_pair` | dust updates in one fixed order; the server's order depends on position | `piston.extended` |
 
-An anchored shrink is the fallback when no smaller cut has the signature as its first difference: it keeps a
-candidate whose starting cell still differs with the signature at some tick, whatever differs elsewhere before.
-It gets through a cut the subject's other faults disturb (it knows no support rule, so a cut without floors
-differs at tick 0), at the price that another fault of the same cell and signature can take the first one's place.
+The seeded-fault test on 2026-12-01, three Docker satellites, a 600 s budget a shrink:
 
-The seeded-fault test on 2026-12-01, four Docker satellites, a 420 s budget a shrink:
-
-| Case | Blocks | Ticks | Candidates run | Time | Signature is the first difference | Differs again in a swept world |
+| Case | Blocks | Ticks | First difference, full case to shrunk | Candidates run | Time | Differs again alone in a swept world |
 |---|---|---|---|---|---|---|
-| `comparator_pulse` | 8 to 6 | 16 to 8 | 37 | 12.9 s | yes | yes |
-| `dust_fork_pair` | 110 to 34 | 36 to 23 | 1028 | 104.6 s | yes | yes |
-| `y12_rearm` | 548 to 97 | 126 to 91 | 1147 | 422.0 s | no, anchored | **no** |
+| `comparator_pulse` | 8 to 6 | 16 to 8 | tick 6 to 6, the same cell | 31 | 11.7 s | yes |
+| `dust_fork_pair` | 110 to 34 | 36 to 23 | tick 21 to 21, the same cell | 1402 | 176.8 s | yes |
+| `y12_rearm` | 548 to 111 | 126 to 91 | tick 94 to 89, the same cell | 994 | 636.0 s | yes |
 
-All three were reported and bucketed, and two shrunk to cases that differ the same way in a world swept clean,
-on two satellites. `y12_rearm` did not: its 97-block case showed the difference only in the world the shrink
-ran in. A case that stands on the ground has no tripwire and a run clears only its box, so a candidate whose
-pistons push a block out of the box leaves it for the next candidate. Until ground cases trip a wire above
-ground and a run clears as far as a piston can push, a shrink of a ground case with pistons is not to be
-trusted without the swept-world run, which `seeded` makes and fails on.
+All three were reported, bucketed and shrunk, and each shrunk case, read back from its file and run alone on
+two satellites, differs with its signature as the first difference. `y12_rearm` ran out of its budget at 111
+blocks. Its shrunk case holds the fault it was fed for: on the server the dust at (0, 10, 11) is a dot, at
+power 15 from tick 87, and the repeater behind the stone east of it stays off; the simulator, which takes a
+lone dust for a cross, turns that repeater on at tick 89.
+
+A shrink without the standing rule does not hold up. An earlier one of `y12_rearm`, which kept any candidate
+whose starting cell still differed at some tick, ended at 97 blocks of which the server dropped 14 as it
+placed them; with those 14 taken out the simulator and the server agreed in every cell, so the difference it
+kept was the missing support rule, not the dot.
 
 ## Measured (2026-12-01, one Docker satellite unless said)
 
@@ -94,8 +93,8 @@ trusted without the swept-world run, which `seeded` makes and fails on.
 | C2 | capture on and off leave the same saved block states, block entities and block ticks | pass, 100 cases, at tick 30 (5 ticks pending) and at the end |
 | C3 | inputs over RCON between single steps and inputs from the tick function give the same frames | pass, 50 library specs |
 | C4 | the same batch twice gives the same frames | pass, 250 cases |
-| C5 | capture under 5 ms per case-tick | pass: 0.4854 ms (3.371 µs a cell, 144 cells a case) |
-| C6 | the faster read-out is chosen | a save and the file, 0.375 s against 2.004 s for 6250 frames |
+| C5 | capture under 5 ms per case-tick | pass: 0.3523 ms (2.446 µs a cell, 144 cells a case) |
+| C6 | the faster read-out is chosen | a save and the file, 0.413 s against 2.022 s for 6250 frames |
 | C7 | one dust fork at several origins fires different pistons first | pass: east first at 2 origins, west first at 6 |
 | C8 | 1,000 cases alone against packed, same coordinates, no mismatch | pass: 1000 compared, 0 mismatches, 0 escaped; the tripwire fires on a case built to escape |
 | C9 | a repeater's pending tick is read mid-delay with its delay and priority | pass: priority -1, 5 ticks left at game time 5, 2 at 8, lit in frame 10 |
@@ -104,13 +103,13 @@ Costs, from C5 (300 cases, 1001 ticks) and C8, while other work ran on the same 
 
 | Cost | Measured |
 |---|---|
-| capture | 0.4854 ms per case-tick |
-| the server's own tick with the cases at rest | 0.57 µs per case-tick |
-| read-out | 0.0758 ms per case-tick |
-| pack, reload and clear | 0.54 s a job; placing 300 cases 0.059 s |
-| region checkpoint | 0.162 s to save, 0.0046 s to read, for one case's chunks |
-| throughput, sprint and read-out | 6.4 million case-ticks per satellite-hour |
-| 1,000 cases of 61 ticks on two satellites | 18.7 s packed, 93.2 s alone |
+| capture | 0.3523 ms per case-tick |
+| the server's own tick with the cases at rest | 0.38 µs per case-tick |
+| read-out | 0.0596 ms per case-tick |
+| pack, reload and sweep | 0.57 s a job; placing 300 cases 0.047 s |
+| region checkpoint | 0.096 s to save, 0.0035 s to read, for one case's chunks |
+| throughput, sprint and read-out | 8.7 million case-ticks per satellite-hour |
+| 1,000 cases of 61 ticks on two satellites | 18.3 s packed, 89.4 s alone |
 
 C7's other half, a simulator that predicts which piston fires first at each origin, waits for one that models
 the hash order; the origins and outcomes are in `oracle/results/calibration.json`.
