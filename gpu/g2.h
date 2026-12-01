@@ -1,0 +1,694 @@
+// G2, the wiring evaluator: dust, repeaters (delay, locking), comparators (compare, subtract), redstone
+// torches (standing and wall, burnout flagged), solid blocks with strong and weak power, and lamps, in
+// an 8 x 4 x 8 box, tick by tick, as the 26.3 server runs them (redsim's wire.rs, repeater.rs,
+// torch.rs and the lamp in leaves.rs). Shared verbatim by the CUDA kernel (g2_gpu.py, NVRTC) and the
+// CPU twins (g2_twin.c, g2lib.c).
+//
+// A case is compiled into a netlist: one node per component and per driver, and for each reader a
+// list of terms (a node and how its value reaches the reader: as a source level, as dust power, or as
+// dust power less one). Strong and weak power through solid blocks are expanded into terms at
+// compile time; the layout never changes, so neither do dust shapes, conductors or the netlist.
+//
+// Order. The server runs a game tick's scheduled ticks by priority, then by the order they were
+// scheduled, which follows the neighbour-update order of earlier ticks (a hash order for dust). The
+// model does not follow that order. It runs each (tick, priority) class as a set, and proves that the
+// order inside the class cannot matter:
+//   - every input is a max over sources of a non-decreasing function of each source's level (dust is
+//     the max over sources of the level less the distance), so with pre the state before the class, lo
+//     pre with the class's falling sources applied and post all of it applied, the falling sources
+//     never matter for a reader when lo == pre, and the rising ones never when post == lo;
+//   - a member of the class must read the same inputs whatever subset of the others ran first;
+//   - a reader touched by both rising and falling sources, or on both of its inputs (rear and side),
+//     sees transients that depend on the order: flagged;
+//   - one source's change is one update cascade, in which every dust level moves one way only, and
+//     every reader whose input moved is notified after its last move (checked: F_UNNOTIFIED);
+//   - so a notified reader schedules a tick if and only if its final inputs disagree with its state.
+// Inputs (driver setblocks) run one at a time in command order, as the tick function sets them.
+// Anything the model cannot decide sets a flag and ends the run; a flagged run is compared only up to
+// the tick its flag was raised in.
+//
+// Out of the generator, so never seen: observers, pistons and anything that moves, quasi-connectivity
+// (only pistons and dispensers read it), containers, and drivers beside dust (a redstone block next to
+// a wire changes the wire's shape). A case is placed strictly in a rest state the header computes.
+#ifndef G2_FN
+#define G2_FN static inline
+#endif
+#define G2_W 8
+#define G2_H 4
+#define G2_D 8
+#define G2_CELLS (G2_W * G2_H * G2_D)
+#define G2_MAXN 48
+#define G2_MAXT 1024
+#define G2_MAXCMD 96
+#define G2_MAXDRV 3
+#define G2_MAXCOMP 32
+
+// Directions in Direction.values() order; facings of diodes and wall torches are 2..5.
+enum { D_DOWN = 0, D_UP, D_NORTH, D_SOUTH, D_WEST, D_EAST };
+enum { K_AIR = 0, K_STONE, K_GLASS, K_LAMP, K_DUST, K_REP, K_CMP, K_TORCH, K_WTORCH, K_DRV };
+// A layout cell: bits 0-3 kind, 4-6 facing, 7-8 parameter (repeater delay - 1, comparator 1 = subtract).
+#define C_KIND(v) ((v) & 15)
+#define C_DIR(v) (((v) >> 4) & 7)
+#define C_PAR(v) (((v) >> 7) & 3)
+
+enum { F_MEMBER = 1, F_MIXED = 2, F_TWOCH = 4, F_UNNOTIFIED = 8, F_STALE = 16, F_LAMPRACE = 32, F_BURNOUT = 64,
+       F_OVERFLOW = 128, F_NOREST = 256 };
+
+typedef struct {
+  unsigned short c[G2_CELLS];
+  unsigned char nid[G2_CELLS];                 // node of a cell, 255 none
+  int n, nt;
+  unsigned char kind[G2_MAXN], cell[G2_MAXN], dir[G2_MAXN], par[G2_MAXN], pri[G2_MAXN];
+  unsigned char side4[G2_MAXN];                // dust: north, east, south, west sides, 2 bits each (0 none, 1 side, 2 up)
+  unsigned short ao[G2_MAXN], bo[G2_MAXN];     // term lists: dust A block signal, B wires; readers A rear or input, B side
+  unsigned char al[G2_MAXN], bl[G2_MAXN];
+  unsigned char term[G2_MAXT];                 // bit 7: the value is dust power (else a source level); bits 0-6 the node
+  unsigned long long nm[G2_MAXN];              // nodes told when this node changes
+  unsigned char on[G2_MAXN], lock[G2_MAXN], out[G2_MAXN], lvl[G2_MAXN], dust[G2_MAXN], A[G2_MAXN], B[G2_MAXN];
+  short pend[G2_MAXN];                         // pending scheduled tick (game time), -1 none
+  signed char pp[G2_MAXN], dp[G2_MAXN];        // its priority; the priority of the tick due now
+  unsigned char due[G2_MAXN];
+  unsigned char tog[G2_MAXN][8], ntog[G2_MAXN];  // a torch's last turn-off times (RECENT_TOGGLES)
+  unsigned char drv_off[G2_MAXDRV];
+  int ndrv, drv[G2_MAXDRV];
+  int t, flags, flag_tick;
+  unsigned int ch_rep, ch_cmp, ch_torch, ch_lamp, ch_dust, locks, mid, ticks_run;
+  unsigned long long hash;
+} g2_case;
+
+typedef struct { unsigned char tick, cell, on; } g2_cmd;
+
+// ---- geometry --------------------------------------------------------------------------------
+G2_FN int g2_dx(int d) { return d == D_WEST ? -1 : d == D_EAST ? 1 : 0; }
+G2_FN int g2_dy(int d) { return d == D_DOWN ? -1 : d == D_UP ? 1 : 0; }
+G2_FN int g2_dz(int d) { return d == D_NORTH ? -1 : d == D_SOUTH ? 1 : 0; }
+G2_FN int g2_opp(int d) { return d ^ 1; }
+// getClockWise: north east south west.
+G2_FN int g2_cw(int d) { return d == D_NORTH ? D_EAST : d == D_EAST ? D_SOUTH : d == D_SOUTH ? D_WEST : D_NORTH; }
+// A dust side's slot: north 0, east 1, south 2, west 3.
+G2_FN int g2_slot(int d) { return d == D_NORTH ? 0 : d == D_EAST ? 1 : d == D_SOUTH ? 2 : 3; }
+G2_FN int g2_nb(int i, int d) {
+  if (i < 0) return -1;
+  int x = i % G2_W + g2_dx(d), z = (i / G2_W) % G2_D + g2_dz(d), y = i / (G2_W * G2_D) + g2_dy(d);
+  if (x < 0 || x >= G2_W || y < 0 || y >= G2_H || z < 0 || z >= G2_D) return -1;
+  return (y * G2_D + z) * G2_W + x;
+}
+G2_FN int g2_k(const g2_case *k, int i) { return i < 0 ? K_AIR : C_KIND(k->c[i]); }
+G2_FN int g2_kdir(const g2_case *k, int i) { return C_DIR(k->c[i]); }
+G2_FN int g2_cond(int kind) { return kind == K_STONE || kind == K_LAMP; }       // isRedstoneConductor
+G2_FN int g2_sturdy(int kind) { return kind == K_STONE || kind == K_GLASS || kind == K_LAMP; }  // full faces
+G2_FN int g2_diode(int kind) { return kind == K_REP || kind == K_CMP; }
+G2_FN int g2_torch(int kind) { return kind == K_TORCH || kind == K_WTORCH; }
+G2_FN int g2_reader(int kind) { return kind == K_REP || kind == K_CMP || kind == K_TORCH || kind == K_WTORCH || kind == K_LAMP; }
+
+// ---- dust shape (get_connection_state from a placed, non-dot wire) -------------------------------
+// shouldRedstoneWireConnectTo with a direction; drivers count as air (none stands beside a wire).
+G2_FN int g2_connects(const g2_case *k, int i, int d) {
+  int kind = g2_k(k, i);
+  if (kind == K_DUST) return 1;
+  if (kind == K_REP) { int f = g2_kdir(k, i); return f == d || f == g2_opp(d); }
+  return kind == K_CMP || kind == K_TORCH || kind == K_WTORCH;
+}
+G2_FN int g2_side_of(const g2_case *k, int p, int d) {
+  int up = g2_nb(p, D_UP), rp = g2_nb(p, d), rs = g2_k(k, rp);
+  if (!g2_cond(g2_k(k, up)) && g2_sturdy(rs) && g2_k(k, g2_nb(rp, D_UP)) == K_DUST) return 2;
+  if (!g2_connects(k, rp, d) && (g2_cond(rs) || g2_k(k, g2_nb(rp, D_DOWN)) != K_DUST)) return 0;
+  return 1;
+}
+G2_FN int g2_shape(const g2_case *k, int p) {
+  int s[4];
+  for (int h = 0; h < 4; h++) s[h] = g2_side_of(k, p, h == 0 ? D_NORTH : h == 1 ? D_EAST : h == 2 ? D_SOUTH : D_WEST);
+  int ns = !s[0] && !s[2], ew = !s[1] && !s[3];
+  if (!s[3] && ns) s[3] = 1;
+  if (!s[1] && ns) s[1] = 1;
+  if (!s[0] && ew) s[0] = 1;
+  if (!s[2] && ew) s[2] = 1;
+  return s[0] | s[1] << 2 | s[2] << 4 | s[3] << 6;
+}
+G2_FN int g2_dside(const g2_case *k, int i, int d) { return (k->side4[k->nid[i]] >> (2 * g2_slot(d))) & 3; }
+
+// ---- compiling terms ---------------------------------------------------------------------------
+G2_FN void g2_push(g2_case *k, int node, int dustv) {
+  if (k->nt >= G2_MAXT) { k->flags |= F_OVERFLOW; return; }
+  k->term[k->nt++] = (unsigned char)(node | dustv << 7);
+}
+// The block at q's own getSignal toward a reader on the side -d (d steps from the reader to q).
+G2_FN void g2_src_terms(g2_case *k, int q, int d, int dust_ok) {
+  int kind = g2_k(k, q);
+  if (q < 0) return;
+  if (kind == K_DRV) g2_push(k, k->nid[q], 0);
+  else if (g2_diode(kind)) { if (g2_kdir(k, q) == d) g2_push(k, k->nid[q], 0); }
+  else if (kind == K_TORCH) { if (d != D_UP) g2_push(k, k->nid[q], 0); }
+  else if (kind == K_WTORCH) { if (g2_kdir(k, q) != d) g2_push(k, k->nid[q], 0); }
+  else if (kind == K_DUST && dust_ok && d != D_DOWN && (d == D_UP || g2_dside(k, q, g2_opp(d))))
+    g2_push(k, k->nid[q], 1);
+}
+// getDirectSignalTo(c) from everything but dust: diodes facing into it, torches under it.
+G2_FN void g2_hard_terms(g2_case *k, int c) {
+  for (int d = 0; d < 6; d++) {
+    int q = g2_nb(c, d), kind = g2_k(k, q);
+    if (q < 0) continue;
+    if (g2_diode(kind) && g2_kdir(k, q) == d) g2_push(k, k->nid[q], 0);
+    else if (g2_torch(kind) && d == D_DOWN) g2_push(k, k->nid[q], 0);
+  }
+}
+// getDirectSignalTo(c) with dust signalling.
+G2_FN void g2_all_terms(g2_case *k, int c) {
+  g2_hard_terms(k, c);
+  for (int d = 0; d < 6; d++) {
+    int q = g2_nb(c, d);
+    if (g2_k(k, q) == K_DUST && d != D_DOWN && (d == D_UP || g2_dside(k, q, g2_opp(d)))) g2_push(k, k->nid[q], 1);
+  }
+}
+// Level.getSignal(q, d) for a reader that is not dust.
+G2_FN void g2_signal_terms(g2_case *k, int q, int d) {
+  if (q < 0) return;
+  g2_src_terms(k, q, d, 1);
+  if (g2_cond(g2_k(k, q))) g2_all_terms(k, q);
+}
+
+G2_FN void g2_compile(g2_case *k) {
+  k->n = 0; k->nt = 0;
+  for (int i = 0; i < G2_CELLS; i++) {
+    int kind = C_KIND(k->c[i]);
+    k->nid[i] = 255;
+    if (kind == K_DUST || kind == K_DRV || g2_reader(kind)) {
+      if (k->n >= G2_MAXN) { k->flags |= F_OVERFLOW; return; }
+      int n = k->n++;
+      k->nid[i] = (unsigned char)n; k->kind[n] = (unsigned char)kind; k->cell[n] = (unsigned char)i;
+      k->dir[n] = (unsigned char)C_DIR(k->c[i]); k->par[n] = (unsigned char)C_PAR(k->c[i]);
+      k->side4[n] = 0; k->pri[n] = 0;
+    }
+  }
+  for (int n = 0; n < k->n; n++) if (k->kind[n] == K_DUST) k->side4[n] = (unsigned char)g2_shape(k, k->cell[n]);
+  for (int n = 0; n < k->n; n++) {
+    int p = k->cell[n], kind = k->kind[n], f = k->dir[n];
+    k->ao[n] = (unsigned short)k->nt;
+    if (kind == K_DUST) {
+      // getBlockSignal: the best neighbour signal with dust silent.
+      for (int d = 0; d < 6; d++) {
+        int q = g2_nb(p, d);
+        if (q < 0) continue;
+        g2_src_terms(k, q, d, 0);
+        if (g2_cond(g2_k(k, q))) g2_hard_terms(k, q);
+      }
+    } else if (g2_diode(kind)) {
+      int q = g2_nb(p, f);
+      g2_signal_terms(k, q, f);
+      if (g2_k(k, q) == K_DUST) g2_push(k, k->nid[q], 1);
+    } else if (kind == K_TORCH) {
+      g2_signal_terms(k, g2_nb(p, D_DOWN), D_DOWN);
+    } else if (kind == K_WTORCH) {
+      g2_signal_terms(k, g2_nb(p, g2_opp(f)), g2_opp(f));
+    } else if (kind == K_LAMP) {
+      for (int d = 0; d < 6; d++) g2_signal_terms(k, g2_nb(p, d), d);
+    }
+    k->al[n] = (unsigned char)(k->nt - k->ao[n]);
+    k->bo[n] = (unsigned short)k->nt;
+    if (kind == K_DUST) {
+      // getIncomingWireSignal
+      int up_cond = g2_cond(g2_k(k, g2_nb(p, D_UP)));
+      for (int d = 2; d < 6; d++) {
+        int q = g2_nb(p, d), qk = g2_k(k, q);
+        if (q < 0) continue;
+        if (qk == K_DUST) g2_push(k, k->nid[q], 1);
+        if (g2_cond(qk) && !up_cond) { int a = g2_nb(q, D_UP); if (g2_k(k, a) == K_DUST) g2_push(k, k->nid[a], 1); }
+        else if (!g2_cond(qk)) { int b = g2_nb(q, D_DOWN); if (g2_k(k, b) == K_DUST) g2_push(k, k->nid[b], 1); }
+      }
+    } else if (g2_diode(kind)) {
+      // getAlternateSignal: a repeater reads side diodes only; a comparator also redstone blocks and wire.
+      int s0 = g2_cw(f);
+      for (int j = 0; j < 2; j++) {
+        int s = j ? g2_opp(s0) : s0, q = g2_nb(p, s), qk = g2_k(k, q);
+        if (q < 0) continue;
+        if (g2_diode(qk)) { if (g2_kdir(k, q) == s) g2_push(k, k->nid[q], 0); }
+        else if (kind == K_CMP && qk == K_DRV) g2_push(k, k->nid[q], 0);
+        else if (kind == K_CMP && qk == K_DUST) g2_push(k, k->nid[q], 1);
+      }
+      int fr = g2_nb(p, g2_opp(f));  // shouldPrioritize: a diode in front that does not face back
+      k->pri[n] = (unsigned char)(g2_diode(g2_k(k, fr)) && g2_kdir(k, fr) != g2_opp(f));
+    }
+    k->bl[n] = (unsigned char)(k->nt - k->bo[n]);
+  }
+  // Who hears a change: a driver its six neighbours; dust and torches everything within two steps
+  // (updateNeighborsAt of each neighbour); a diode its front cell and the front cell's neighbours
+  // but itself (updateNeighborsInFront).
+  for (int n = 0; n < k->n; n++) {
+    int p = k->cell[n], kind = k->kind[n];
+    unsigned long long m = 0;
+    if (kind == K_DRV) {
+      for (int d = 0; d < 6; d++) { int q = g2_nb(p, d); if (q >= 0 && k->nid[q] != 255) m |= 1ULL << k->nid[q]; }
+    } else if (kind == K_DUST || g2_torch(kind)) {
+      m |= 1ULL << n;
+      for (int d = 0; d < 6; d++) {
+        int q = g2_nb(p, d);
+        if (q < 0) continue;
+        if (k->nid[q] != 255) m |= 1ULL << k->nid[q];
+        for (int e = 0; e < 6; e++) { int r = g2_nb(q, e); if (r >= 0 && k->nid[r] != 255) m |= 1ULL << k->nid[r]; }
+      }
+    } else if (g2_diode(kind)) {
+      int f = k->dir[n], fr = g2_nb(p, g2_opp(f));
+      if (fr >= 0) {
+        if (k->nid[fr] != 255) m |= 1ULL << k->nid[fr];
+        for (int e = 0; e < 6; e++) {
+          if (e == f) continue;
+          int r = g2_nb(fr, e);
+          if (r >= 0 && k->nid[r] != 255) m |= 1ULL << k->nid[r];
+        }
+      }
+    }
+    k->nm[n] = m;
+  }
+}
+
+// ---- evaluating the netlist -----------------------------------------------------------------------
+G2_FN int g2_level(int kind, int on, int out) {
+  if (!on) return 0;
+  return kind == K_CMP ? out : (kind == K_DUST || kind == K_LAMP) ? 0 : 15;
+}
+G2_FN int g2_tval(const unsigned char *lvl, const unsigned char *dust, unsigned char t) {
+  return (t & 128) ? dust[t & 127] : lvl[t & 127];
+}
+// Dust to its fixed point (the least, from zero: values are the best source level less the distance,
+// so 16 sweeps reach it), then every reader's inputs. Returns 0 if the dust did not settle.
+G2_FN int g2_eval(const g2_case *k, const unsigned char *lvl, unsigned char *dust, unsigned char *A, unsigned char *B) {
+  int n = k->n, ok = 0;
+  for (int i = 0; i < n; i++) dust[i] = 0;
+  for (int sweep = 0; sweep < 17 && !ok; sweep++) {
+    ok = 1;
+    for (int i = 0; i < n; i++) {
+      if (k->kind[i] != K_DUST) continue;
+      int v = 0, w = 0;
+      for (int j = k->ao[i]; j < k->ao[i] + k->al[i]; j++) { int x = lvl[k->term[j] & 127]; v = x > v ? x : v; }
+      for (int j = k->bo[i]; j < k->bo[i] + k->bl[i]; j++) { int x = dust[k->term[j] & 127]; w = x > w ? x : w; }
+      if (w - 1 > v) v = w - 1;
+      if (v != dust[i]) { dust[i] = (unsigned char)v; ok = 0; }
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    int a = 0, b = 0;
+    if (k->kind[i] != K_DUST && k->kind[i] != K_DRV) {
+      for (int j = k->ao[i]; j < k->ao[i] + k->al[i]; j++) { int x = g2_tval(lvl, dust, k->term[j]); a = x > a ? x : a; }
+      for (int j = k->bo[i]; j < k->bo[i] + k->bl[i]; j++) { int x = g2_tval(lvl, dust, k->term[j]); b = x > b ? x : b; }
+    }
+    A[i] = (unsigned char)a; B[i] = (unsigned char)b;
+  }
+  return ok;
+}
+G2_FN int g2_calc(int a, int b, int sub) { return (!a || b > a) ? 0 : sub ? a - b : a; }
+G2_FN int g2_should(int a, int b, int sub) { return a && (a > b || (a == b && !sub)); }
+// A reader whose state disagrees with its inputs (a locked repeater never does).
+G2_FN int g2_mismatch(const g2_case *k, int z, const unsigned char *A, const unsigned char *B) {
+  switch (k->kind[z]) {
+    case K_REP: return !B[z] && k->on[z] != (A[z] > 0);
+    case K_CMP: return g2_calc(A[z], B[z], k->par[z]) != k->out[z] || k->on[z] != g2_should(A[z], B[z], k->par[z]);
+    case K_TORCH: case K_WTORCH: return k->on[z] == (A[z] > 0);
+    case K_LAMP: return k->on[z] != (A[z] > 0);
+  }
+  return 0;
+}
+G2_FN void g2_flag(g2_case *k, int f) {
+  if (!k->flags) k->flag_tick = k->t;
+  k->flags |= f;
+}
+G2_FN void g2_sched(g2_case *k, int z, int when, int prio) {
+  if (k->pend[z] >= 0) return;  // LevelChunkTicks.schedule drops a second tick for the same block
+  k->pend[z] = (short)when; k->pp[z] = (signed char)prio;
+}
+
+// ---- one class: inputs one at a time, or the scheduled ticks of one (tick, priority) ---------------
+// mem: the members; for a driver, drv_on is its new state. G is the game time it runs at.
+G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
+  int n = k->n;
+  unsigned char on1[G2_MAXN], out1[G2_MAXN], lvl1[G2_MAXN], lvlL[G2_MAXN];
+  unsigned char dust1[G2_MAXN], A1[G2_MAXN], B1[G2_MAXN], dustL[G2_MAXN], AL[G2_MAXN], BL[G2_MAXN];
+  unsigned long long N = 0, inc = 0, dec = 0;
+  for (int i = 0; i < n; i++) { on1[i] = k->on[i]; out1[i] = k->out[i]; }
+  for (int i = 0; i < n; i++) {
+    if (!(mem >> i & 1)) continue;
+    int a = k->A[i], b = k->B[i];
+    switch (k->kind[i]) {
+      case K_DRV: on1[i] = (unsigned char)drv_on; break;
+      case K_REP:
+        if (b) break;  // isLocked: nothing happens
+        if (k->on[i] && !a) on1[i] = 0;
+        else if (!k->on[i]) { on1[i] = 1; if (!a) g2_sched(k, i, G + 2 * (k->par[i] + 1), -2); }
+        break;
+      case K_CMP: {
+        int o = g2_calc(a, b, k->par[i]);
+        out1[i] = (unsigned char)o;
+        if (o != k->out[i] || !k->par[i]) { on1[i] = (unsigned char)g2_should(a, b, k->par[i]); N |= k->nm[i]; }
+        break;
+      }
+      case K_TORCH: case K_WTORCH:
+        if (k->on[i] && a) {
+          on1[i] = 0;
+          // RECENT_TOGGLES: eight turn-offs within 60 ticks burn it out
+          int cnt = 1;
+          for (int j = 0; j < k->ntog[i] && j < 8; j++) if (G - k->tog[i][j] <= 60) cnt++;
+          if (cnt >= 8) g2_flag(k, F_BURNOUT);
+          k->tog[i][k->ntog[i] & 7] = (unsigned char)G; k->ntog[i]++;
+        } else if (!k->on[i] && !a) on1[i] = 1;
+        break;
+      case K_LAMP:
+        if (k->on[i] && !a) on1[i] = 0;
+        break;
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    lvl1[i] = (unsigned char)g2_level(k->kind[i], on1[i], out1[i]);
+    if (lvl1[i] > k->lvl[i]) inc |= 1ULL << i; else if (lvl1[i] < k->lvl[i]) dec |= 1ULL << i;
+  }
+  if (!(inc | dec)) {
+    for (int i = 0; i < n; i++) { dust1[i] = dustL[i] = k->dust[i]; A1[i] = AL[i] = k->A[i]; B1[i] = BL[i] = k->B[i]; }
+  } else {
+    if (!g2_eval(k, lvl1, dust1, A1, B1)) g2_flag(k, F_OVERFLOW);
+    if (inc && dec) {
+      for (int i = 0; i < n; i++) lvlL[i] = (dec >> i & 1) ? lvl1[i] : k->lvl[i];
+      g2_eval(k, lvlL, dustL, AL, BL);
+    } else {
+      const unsigned char *sd = inc ? k->dust : dust1, *sa = inc ? k->A : A1, *sb = inc ? k->B : B1;
+      for (int i = 0; i < n; i++) { dustL[i] = sd[i]; AL[i] = sa[i]; BL[i] = sb[i]; }
+    }
+  }
+  // A member must read the same inputs whichever of the others ran before it.
+  for (int i = 0; i < n; i++) {
+    if (!(mem >> i & 1) || k->kind[i] == K_DRV) continue;
+    if (k->A[i] == AL[i] && AL[i] == A1[i] && k->B[i] == BL[i] && BL[i] == B1[i]) continue;
+    if (!((inc | dec) >> i & 1)) { g2_flag(k, F_MEMBER); continue; }
+    // Its own change may reach its own inputs; those come after it ran. Judge the others alone.
+    unsigned char lp[G2_MAXN], lq[G2_MAXN], d2[G2_MAXN], AP[G2_MAXN], BP[G2_MAXN], AQ[G2_MAXN], BQ[G2_MAXN];
+    for (int j = 0; j < n; j++) { lp[j] = j == i ? k->lvl[j] : lvl1[j]; lq[j] = (j != i && (dec >> j & 1)) ? lvl1[j] : k->lvl[j]; }
+    g2_eval(k, lp, d2, AP, BP);
+    g2_eval(k, lq, d2, AQ, BQ);
+    if (k->A[i] != AQ[i] || AQ[i] != AP[i] || k->B[i] != BQ[i] || BQ[i] != BP[i]) g2_flag(k, F_MEMBER);
+  }
+  for (int i = 0; i < n; i++) {
+    if ((inc | dec) >> i & 1) N |= k->nm[i];
+    if (k->kind[i] == K_DUST && (dust1[i] != k->dust[i] || dustL[i] != k->dust[i])) N |= k->nm[i];
+    // A repeater's LOCKED property follows its side (updateShape), and setting it updates its front.
+    if (k->kind[i] == K_REP && ((B1[i] > 0) != (k->B[i] > 0) || (BL[i] > 0) != (k->B[i] > 0))) N |= k->nm[i];
+  }
+  for (int z = 0; z < n; z++) {
+    if (!g2_reader(k->kind[z])) continue;
+    int decA = k->A[z] != AL[z], incA = AL[z] != A1[z], decB = k->B[z] != BL[z], incB = BL[z] != B1[z];
+    int affA = decA || incA, affB = decB || incB;
+    if ((decA && incA) || (decB && incB)) g2_flag(k, F_MIXED);
+    if (affA && affB) g2_flag(k, F_TWOCH);
+    if ((affA || affB) && !(N >> z & 1)) g2_flag(k, F_UNNOTIFIED);
+    if ((affA || affB) && !(mem >> z & 1) && !k->due[z] && k->pend[z] < 0 && g2_mismatch(k, z, k->A, k->B)) g2_flag(k, F_STALE);
+    // A lamp has no willTickThisTick guard: told before its own tick runs, it schedules another.
+    if (k->kind[z] == K_LAMP && (mem >> z & 1) && (N >> z & 1) && k->on[z] && !k->A[z] && k->pend[z] < 0) g2_flag(k, F_LAMPRACE);
+  }
+  for (int i = 0; i < n; i++) {
+    int kind = k->kind[i];
+    if (on1[i] != k->on[i]) {
+      if (kind == K_REP) k->ch_rep++; else if (kind == K_CMP) k->ch_cmp++; else if (g2_torch(kind)) k->ch_torch++;
+      else if (kind == K_LAMP) k->ch_lamp++;
+    }
+    if (kind == K_CMP && out1[i] != k->out[i]) { k->ch_cmp++; if (out1[i] > 0 && out1[i] < 15) k->mid++; }
+    if (kind == K_DUST && dust1[i] != k->dust[i]) { k->ch_dust++; if (dust1[i] > 0 && dust1[i] < 15) k->mid++; }
+    k->on[i] = on1[i]; k->out[i] = out1[i]; k->lvl[i] = lvl1[i];
+    k->dust[i] = dust1[i]; k->A[i] = A1[i]; k->B[i] = B1[i];
+    if (mem >> i & 1) k->due[i] = 0;
+  }
+  for (int z = 0; z < n; z++) {
+    if (!(N >> z & 1)) continue;
+    int a = k->A[z], b = k->B[z];
+    switch (k->kind[z]) {
+      case K_REP:
+        if (b) break;
+        if (k->on[z] != (a > 0) && !k->due[z]) g2_sched(k, z, G + 2 * (k->par[z] + 1), k->pri[z] ? -3 : k->on[z] ? -2 : -1);
+        break;
+      case K_CMP:
+        if (!k->due[z] && (g2_calc(a, b, k->par[z]) != k->out[z] || k->on[z] != g2_should(a, b, k->par[z])))
+          g2_sched(k, z, G + 2, k->pri[z] ? -1 : 0);
+        break;
+      case K_TORCH: case K_WTORCH:
+        if (!k->due[z] && k->on[z] == (a > 0)) g2_sched(k, z, G + 2, 0);
+        break;
+      case K_LAMP:
+        if (k->on[z] && !a) g2_sched(k, z, G + 4, 0);
+        else if (!k->on[z] && a) { k->on[z] = 1; k->ch_lamp++; }
+        break;
+    }
+  }
+  for (int z = 0; z < n; z++)
+    if (k->kind[z] == K_REP) {
+      int l = k->B[z] > 0;
+      if (l && !k->lock[z]) k->locks++;
+      k->lock[z] = (unsigned char)l;
+    }
+}
+
+// Scheduled ticks due at game time G, by priority.
+G2_FN void g2_level_tick(g2_case *k, int G) {
+  unsigned long long cls[4] = {0, 0, 0, 0};
+  for (int i = 0; i < k->n; i++) {
+    if (k->pend[i] < 0) continue;
+    if (k->pend[i] < G) { g2_flag(k, F_OVERFLOW); return; }
+    if (k->pend[i] == G) { k->due[i] = 1; k->dp[i] = k->pp[i]; cls[k->pp[i] + 3] |= 1ULL << i; k->pend[i] = -1; }
+  }
+  for (int p = 0; p < 4 && !k->flags; p++)
+    if (cls[p]) {
+      g2_class(k, cls[p], G, 0);
+      for (unsigned long long m = cls[p]; m; m &= m - 1) k->ticks_run++;
+    }
+}
+
+// ---- rest state ----------------------------------------------------------------------------------
+// One component at a time, in node order, set to what its inputs ask, until none changes; a case
+// with no rest state found in 32 sweeps is drawn again.
+G2_FN int g2_settle(g2_case *k) {
+  int n = k->n;
+  for (int i = 0; i < n; i++) {
+    k->on[i] = (unsigned char)g2_torch(k->kind[i]); k->out[i] = 0; k->lock[i] = 0; k->pend[i] = -1; k->due[i] = 0;
+    k->ntog[i] = 0; k->lvl[i] = (unsigned char)g2_level(k->kind[i], k->on[i], 0);
+  }
+  g2_eval(k, k->lvl, k->dust, k->A, k->B);
+  for (int sweep = 0; sweep < 32; sweep++) {
+    int changed = 0;
+    for (int i = 0; i < n; i++) {
+      int kind = k->kind[i], a = k->A[i], b = k->B[i], on = k->on[i], out = k->out[i];
+      if (kind == K_REP) { if (!b) on = a > 0; }
+      else if (kind == K_CMP) { out = g2_calc(a, b, k->par[i]); on = g2_should(a, b, k->par[i]); }
+      else if (g2_torch(kind)) on = !a;
+      else if (kind == K_LAMP) on = a > 0;
+      if (on != k->on[i] || out != k->out[i]) {
+        k->on[i] = (unsigned char)on; k->out[i] = (unsigned char)out;
+        k->lvl[i] = (unsigned char)g2_level(kind, on, out);
+        g2_eval(k, k->lvl, k->dust, k->A, k->B);
+        changed = 1;
+      }
+    }
+    if (!changed) {
+      for (int i = 0; i < n; i++) if (k->kind[i] == K_REP) k->lock[i] = k->B[i] > 0;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+// ---- random layouts and schedules ------------------------------------------------------------------
+#define G2_GOLDEN 0x9E3779B97F4A7C15ULL
+G2_FN unsigned long long g2_mix(unsigned long long z) {
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+  return z ^ (z >> 31);
+}
+G2_FN unsigned long long g2_next(unsigned long long *s) { *s += G2_GOLDEN; return g2_mix(*s); }
+G2_FN int g2_below(unsigned long long *s, int n) { return (int)(((g2_next(s) >> 32) * (unsigned long long)n) >> 32); }
+
+typedef struct { int ticks, quiet, p_on, max_len; } g2_params;
+// g2.py's PROFILES holds the same numbers.
+#define G2_BASE {60, 12, 80, 10}
+
+G2_FN int g2_at(int x, int y, int z) { return (y * G2_D + z) * G2_W + x; }
+G2_FN unsigned short g2_solid(unsigned long long *s) {
+  int r = g2_below(s, 100);
+  return (unsigned short)(r < 78 ? K_STONE : r < 90 ? K_GLASS : K_LAMP);
+}
+G2_FN int g2_comp(int kind) { return kind == K_DUST || g2_reader(kind); }
+G2_FN int g2_needs_support(int kind) { return kind == K_DUST || g2_diode(kind) || kind == K_TORCH; }
+// One cell of the middle layer on a sturdy floor (w: weights of dust, repeater, comparator, torch,
+// stone, lamp, glass; the rest air).
+G2_FN unsigned short g2_pick(unsigned long long *s, const int *w) {
+  int r = g2_below(s, 100), f = 2 + g2_below(s, 4), k = 0;
+  while (k < 7 && r >= w[k]) r -= w[k++];
+  switch (k) {
+    case 0: return K_DUST;
+    case 1: return (unsigned short)(K_REP | f << 4 | g2_below(s, 4) << 7);
+    case 2: return (unsigned short)(K_CMP | f << 4 | g2_below(s, 2) << 7);
+    case 3: return K_TORCH;
+    case 4: return K_STONE;
+    case 5: return K_LAMP;
+    case 6: return K_GLASS;
+  }
+  return K_AIR;
+}
+// A diode's facing, chosen to read from something and feed something, most of the time.
+G2_FN int g2_aim(const g2_case *k, int i, unsigned long long *s) {
+  int best = 2 + g2_below(s, 4), bs = -1;
+  if (g2_below(s, 100) < 25) return best;
+  for (int j = 0; j < 4; j++) {
+    int f = 2 + (best - 2 + j) % 4, rk = g2_k(k, g2_nb(i, f)), fk = g2_k(k, g2_nb(i, g2_opp(f)));
+    int sc = (rk == K_DUST || g2_diode(rk) || g2_cond(rk) || g2_torch(rk) ? 2 : rk == K_AIR ? 1 : 0)
+           + (fk == K_DUST || g2_diode(fk) || g2_cond(fk) ? 2 : 0);
+    if (sc > bs) { bs = sc; best = f; }
+  }
+  return best;
+}
+
+// A floor, a middle layer of parts and blocks on it, parts on the middle layer's blocks (and on the
+// odd block above them), wall torches on the blocks' sides, lamps standing free; then up to three
+// drivers, each an air cell behind a diode (or beside a comparator) with no wire within one step
+// sideways at its own height or one above or below.
+G2_FN int g2_layout(g2_case *k, unsigned long long *s) {
+  const int mid[7] = {26, 10, 5, 2, 16, 4, 2}, top[7] = {40, 10, 3, 28, 8, 0, 0}, high[7] = {60, 0, 0, 30, 0, 0, 0};
+  for (int i = 0; i < G2_CELLS; i++) k->c[i] = K_AIR;
+  for (int z = 0; z < G2_D; z++)
+    for (int x = 0; x < G2_W; x++) {
+      if (g2_below(s, 100) < 8) { if (g2_below(s, 100) < 25) k->c[g2_at(x, 1, z)] = K_LAMP; continue; }
+      k->c[g2_at(x, 0, z)] = g2_solid(s);
+      for (int y = 1; y < G2_H; y++) {
+        unsigned short v = g2_pick(s, y == 1 ? mid : y == 2 ? top : high);
+        k->c[g2_at(x, y, z)] = v;
+        if (!g2_sturdy(C_KIND(v))) break;
+      }
+    }
+  for (int i = 0; i < G2_CELLS; i++)
+    if (g2_diode(C_KIND(k->c[i]))) k->c[i] = (unsigned short)((k->c[i] & ~0x70) | g2_aim(k, i, s) << 4);
+  for (int i = G2_W * G2_D; i < G2_CELLS; i++) {
+    if (k->c[i] != K_AIR) continue;
+    int d0 = g2_below(s, 4);
+    for (int j = 0; j < 4; j++) {
+      int h = 2 + (d0 + j) % 4, q = g2_nb(i, h);
+      if (g2_sturdy(g2_k(k, q)) && g2_below(s, 100) < 9) { k->c[i] = (unsigned short)(K_WTORCH | g2_opp(h) << 4); break; }
+    }
+  }
+  int comps = 0;
+  for (int i = 0; i < G2_CELLS; i++) comps += g2_comp(C_KIND(k->c[i]));
+  for (int guard = 0; comps > G2_MAXCOMP && guard < 4096; guard++) {
+    int i = g2_below(s, G2_CELLS);
+    if (!g2_comp(C_KIND(k->c[i])) || g2_sturdy(C_KIND(k->c[i]))) continue;  // a lamp may hold something up
+    k->c[i] = K_AIR; comps--;
+  }
+  unsigned char diodes[G2_CELLS]; int nd = 0;
+  for (int i = 0; i < G2_CELLS; i++) if (g2_diode(C_KIND(k->c[i]))) diodes[nd++] = (unsigned char)i;
+  int want = 1 + g2_below(s, G2_MAXDRV);
+  k->ndrv = 0;
+  for (int tries = 0; tries < 2 * nd && k->ndrv < want; tries++) {
+    int i = diodes[g2_below(s, nd)], kind = C_KIND(k->c[i]);
+    if (!g2_diode(kind)) continue;
+    int f = C_DIR(k->c[i]);
+    int d = (kind == K_CMP && g2_below(s, 3) == 0) ? (g2_below(s, 2) ? g2_cw(f) : g2_opp(g2_cw(f))) : f;
+    int q = g2_nb(i, d), qk = g2_k(k, q);
+    if (q < 0 || !(qk == K_AIR || qk == K_DUST || g2_torch(qk))) continue;
+    if (g2_needs_support(g2_k(k, g2_nb(q, D_UP)))) continue;
+    int attached = 0;  // a wall torch hanging on q would fall
+    for (int h = 2; h < 6; h++) { int w = g2_nb(q, h); if (g2_k(k, w) == K_WTORCH && g2_kdir(k, w) == h) attached = 1; }
+    if (attached) continue;
+    for (int h = 2; h < 6; h++) {
+      int w = g2_nb(q, h);
+      for (int v = -1; v <= 1; v++) {
+        int c = v < 0 ? g2_nb(w, D_DOWN) : v > 0 ? g2_nb(w, D_UP) : w;
+        if (g2_k(k, c) == K_DUST) k->c[c] = K_AIR;
+      }
+    }
+    k->c[q] = K_DRV;
+    k->drv[k->ndrv] = q; k->drv_off[k->ndrv++] = 0;
+  }
+  comps = 0;
+  for (int i = 0; i < G2_CELLS; i++) comps += g2_comp(C_KIND(k->c[i]));
+  return k->ndrv > 0 && comps >= 8 && comps <= G2_MAXCOMP;
+}
+
+// The whole state of a cell, for frames: kind, facing, parameter as in the layout, then bit 9 on
+// (powered, lit, a driver's redstone block), bit 10 locked, bits 11-14 dust power or comparator
+// output, bits 15-22 the dust's sides.
+G2_FN unsigned int g2_code(const g2_case *k, int i) {
+  unsigned int v = k->c[i] & 0x1FF;
+  int n = k->nid[i];
+  if (n == 255) return v;
+  v |= (unsigned)k->on[n] << 9 | (unsigned)k->lock[n] << 10;
+  if (k->kind[n] == K_DUST) v |= (unsigned)k->dust[n] << 11 | (unsigned)k->side4[n] << 15;
+  if (k->kind[n] == K_CMP) v |= (unsigned)k->out[n] << 11;
+  return v;
+}
+G2_FN void g2_frame(const g2_case *k, unsigned int *f) { for (int i = 0; i < G2_CELLS; i++) f[i] = g2_code(k, i); }
+G2_FN void g2_mixstate(g2_case *k) {
+  unsigned long long h = k->hash;
+  for (int i = 0; i < k->n; i++)
+    h = g2_mix(h ^ ((unsigned long long)k->on[i] | (unsigned long long)k->lock[i] << 1 | (unsigned long long)k->out[i] << 2 |
+                    (unsigned long long)k->dust[i] << 6 | (unsigned long long)i << 10 | (unsigned long long)k->t << 16));
+  k->hash = h;
+}
+
+// A case from s: a layout with a rest state (up to four draws), then the run: each tick, drivers due
+// go off, then with chance p_on/256 one idle driver goes on for 1..max_len ticks, until `quiet` ticks
+// before the end; each command is its own class, in order; then the level tick. With frames, the
+// cells before each tick's inputs (frames 0..ticks) are written there; commands to cmds_out.
+G2_FN int g2_run(g2_case *k, const g2_params *p, unsigned long long *s, g2_cmd *cmds_out, unsigned int *frames) {
+  int ok = 0;
+  k->flags = 0; k->flag_tick = -1; k->t = 0;
+  for (int tries = 0; tries < 4 && !ok; tries++) {
+    k->flags = 0;
+    if (!g2_layout(k, s)) continue;
+    g2_compile(k);
+    if (k->flags) continue;
+    ok = g2_settle(k);
+  }
+  k->ch_rep = k->ch_cmp = k->ch_torch = k->ch_lamp = k->ch_dust = k->locks = k->mid = k->ticks_run = 0;
+  k->hash = 0x6A09E667F3BCC909ULL;
+  if (!ok) { k->flags = 0; g2_flag(k, F_NOREST); return 0; }
+  int nout = 0;
+  for (k->t = 0; k->t < p->ticks && !k->flags; k->t++) {
+    int t = k->t;
+    if (frames) g2_frame(k, frames + t * G2_CELLS);
+    g2_mixstate(k);
+    for (int j = 0; j < k->ndrv && !k->flags; j++) {
+      int nd = k->nid[k->drv[j]];
+      if (k->on[nd] && k->drv_off[j] == t) {
+        if (nout >= G2_MAXCMD) { g2_flag(k, F_OVERFLOW); break; }
+        if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[j]; cmds_out[nout].on = 0; }
+        nout++;
+        g2_class(k, 1ULL << nd, t, 0);
+      }
+    }
+    if (!k->flags && t < p->ticks - p->quiet && g2_below(s, 256) < p->p_on) {
+      int j = g2_below(s, k->ndrv), nd = k->nid[k->drv[j]];
+      if (!k->on[nd]) {
+        if (nout >= G2_MAXCMD) g2_flag(k, F_OVERFLOW);
+        else {
+          if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[j]; cmds_out[nout].on = 1; }
+          nout++;
+          k->drv_off[j] = (unsigned char)(t + 1 + g2_below(s, p->max_len));
+          g2_class(k, 1ULL << nd, t, 1);
+        }
+      }
+    }
+    if (!k->flags) g2_level_tick(k, t + 1);
+  }
+  if (!k->flags) { if (frames) g2_frame(k, frames + p->ticks * G2_CELLS); g2_mixstate(k); }
+  return nout;
+}
+
+// One case from (seed, id) and its 48-byte result: trace hash, flags | flag tick << 16, commands, and
+// how much happened (state changes of repeaters, comparators, torches, lamps; dust level changes;
+// locks taken; mid-range levels; scheduled ticks run).
+typedef struct {
+  unsigned long long hash;
+  unsigned int flags, cmds, rep, cmp, torch, lamp, dust, locks, mid, ticks;
+} g2_out;
+G2_FN void g2_one(const g2_params *p, unsigned long long seed, unsigned long long id, g2_out *o) {
+  g2_case k;
+  unsigned long long s = g2_mix(seed ^ (id * G2_GOLDEN));
+  int n = g2_run(&k, p, &s, 0, 0);
+  o->hash = k.hash;
+  o->flags = (unsigned)(k.flags & 0xFFFF) | (unsigned)(k.flag_tick & 0xFFFF) << 16;
+  o->cmds = (unsigned)n; o->rep = k.ch_rep; o->cmp = k.ch_cmp; o->torch = k.ch_torch; o->lamp = k.ch_lamp;
+  o->dust = k.ch_dust; o->locks = k.locks; o->mid = k.mid; o->ticks = k.ticks_run;
+}
+G2_FN unsigned long long g2_check(const g2_out *o, unsigned long long id) {
+  return g2_mix(o->hash ^ id * G2_GOLDEN ^ (unsigned long long)o->flags << 32 ^ (unsigned long long)o->lamp << 48 ^ o->rep);
+}
