@@ -213,6 +213,36 @@ def strip(spec) -> tuple[fileformat.Spec, list]:
     return out, seeds
 
 
+def events_from_pulses(spec, pulses: list[dict]) -> list[dict]:
+    """Absolute schedule events from pulses given relative to each input edge
+    ([{"piston": [x, y, z], "at": [6, 18], "length": 2}]), as the door_cycle replays them: each
+    operation's edge is found by replaying the operations before it."""
+    from scripts import timing
+    test = next(t for t in spec.tests if "door_cycle" in t)
+    events = []
+    for k in range(2):
+        run, _, _ = _replay(spec, test, [timing.Event(e["tick"], tuple(e["piston"]), 0 if e["fire"] == "extend" else 1)
+                                         for e in events], (0, 0, 0), (0, 0, 0))
+        zero = run.ops[k][3]
+        for pl in pulses:
+            for rel in pl["at"]:
+                events.append({"tick": zero + rel, "piston": list(pl["piston"]), "fire": "extend"})
+                events.append({"tick": zero + rel + pl.get("length", 2), "piston": list(pl["piston"]), "fire": "retract"})
+    return sorted(events, key=lambda e: e["tick"])
+
+
+def read_schedule(spec_path, data: dict) -> list[dict]:
+    """Schedule events from timing's {"events": [...]} or relative {"pulses": [...]}."""
+    if "events" in data:
+        return data["events"]
+    if "pulses" in data:
+        spec = fileformat.load(spec_path)
+        if any(bare(s) in WIRING for s in spec.build.blocks.values()):
+            spec, _ = strip(spec)
+        return events_from_pulses(spec, data["pulses"])
+    raise SystemExit('the schedule wants {"events": [...]} (scripts.timing --extract) or {"pulses": [...]}')
+
+
 def load_problem(spec_path, schedule, region=None, grow=1, seeded=False) -> Problem:
     """Replay `schedule` (timing's {"events": [...]}, absolute ticks of a door_cycle) on the spec
     with every piston scripted, and read the targets, the motion and the free cells from it.
@@ -986,10 +1016,18 @@ def compare(prob: Problem, run):
     return rows, extra
 
 
-def solve(prob: Problem, kinds=("obs", "note", "trap", "rep"), tries=8, seconds=60.0, seed=0, log=None, out_cost=0.0):
-    """Route with restarts: targets that failed go first next time; every complete routing is run
-    on redsim and a mismatch bans the element at fault. The best (fewest unserved, then fewest
-    cells) routing, its model outcome and its redsim run."""
+def score(prob: Problem, els, run) -> tuple:
+    rows, extra = compare(prob, run)
+    off = sum(1 for tg, arr in rows if any(a != tg.rel for a in arr)) + len(extra)
+    return off, len(els)
+
+
+def solve(prob: Problem, kinds=("obs", "note", "trap", "rep"), tries=None, seconds=60.0, seed=0, log=None,
+          out_cost=0.0, first=False):
+    """Route with restarts until `seconds` (or `tries`) run out: targets that failed go first next
+    time; every routing is run on redsim, and a mismatch the model did not predict bans the
+    element at fault. With `first`, stop at the first routing redsim passes. The best (fewest
+    targets off on redsim, then fewest cells): (elements, model outcome, redsim run)."""
     import time
     t0 = time.time()
     router = Router(prob, kinds, seed, out_cost)
@@ -999,29 +1037,52 @@ def solve(prob: Problem, kinds=("obs", "note", "trap", "rep"), tries=8, seconds=
         if tg.extend:
             for j in router.siblings(i):
                 heads[j].append(i)
-    best = None
-    for k in range(tries * 4):
-        if time.time() - t0 > seconds or k >= tries and best and best[0][0] == 0:
-            break
+    best, since = None, 0
+    k = 0
+    while time.time() - t0 < seconds and (tries is None or k < tries):
+        jitter = 0 if k == 0 else 1.5  # later tries shuffle targets of nearly equal priority
         order = sorted((i for i, tg in enumerate(prob.targets) if tg.extend),
-                       key=lambda i: (-prio[i], prob.targets[i].rel, router.rng.random()))
+                       key=lambda i: (-prio[i] + router.rng.uniform(0, jitter), prob.targets[i].rel))
         els, out, failed = router.route(order)
         for i in failed:
             prio[i] += 1
             for h in heads.get(i, ()):
                 prio[h] += 1
         run, _ = verify(prob, els)
-        rows, extra = compare(prob, run)
-        off = sum(1 for tg, arr in rows if any(a != tg.rel for a in arr)) + len(extra)
-        score = (off, len(els))
+        sc = score(prob, els, run)
+        k += 1
         if log:
-            log(f"try {k + 1}: {len(els)} cells, model serves {len(out.served)}/{len(prob.targets)}, "
-                f"redsim: {off} off" + (f", banned {len(router.banned)}" if router.banned else ""))
-        if best is None or score < best[0]:
-            best = (score, els, out, run)
-        if off and not failed:
+            log(f"try {k}: {len(els)} cells, model serves {len(out.served)}/{len(prob.targets)}, "
+                f"redsim: {sc[0]} off" + (f", banned {len(router.banned)}" if router.banned else ""))
+        since += 1
+        if best is None or sc < best[0]:
+            best, since = (sc, els, out, run), 0
+        if sc[0] and not failed:
             for e in blame(prob, els, out, run):
                 router.banned.add(e)
                 if log:
                     log(f"  ban {e.label()}")
+        if first and best[0][0] == 0:
+            break
+        if since >= 25:  # stuck: start the priorities again
+            prio.clear()
+            since = 0
     return best[1], best[2], best[3]
+
+
+def _solve_worker(args):
+    spec_path, schedule, region, grow, seeded, kinds, seconds, seed, first = args
+    prob = load_problem(spec_path, schedule, region, grow, seeded)
+    els, out, run = solve(prob, kinds, None, seconds, seed, first=first)
+    return score(prob, els, run), seed, [(e.kind, e.pos, e.face, e.delay) for e in els]
+
+
+def solve_parallel(spec_path, schedule, region=None, grow=1, seeded=False, kinds=("obs", "note", "trap", "rep"),
+                   seconds=60.0, jobs=4, first=False):
+    """`solve` with one seed per process; the best result's elements and its seed."""
+    from concurrent.futures import ProcessPoolExecutor
+    args = [(spec_path, schedule, region, grow, seeded, kinds, seconds, seed, first) for seed in range(jobs)]
+    with ProcessPoolExecutor(jobs) as pool:
+        results = list(pool.map(_solve_worker, args))
+    sc, seed, els = min(results)
+    return [El(k, p, f, d) for k, p, f, d in els], seed, sorted(r[0] for r in results)
