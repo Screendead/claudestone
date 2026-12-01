@@ -43,7 +43,7 @@ class Out(ctypes.Structure):
                                                   ("flags", "cmds", "rep", "cmp", "torch", "lamp", "dust", "locks", "mid", "ticks")]
 
 
-STATS = ("flags", "flag_tick", "cmds", "rep", "cmp", "torch", "lamp", "dust", "locks", "mid", "ticks", "nodes")
+STATS = ("flags", "flag_tick", "cmds", "rep", "cmp", "torch", "lamp", "dust", "locks", "mid", "ticks", "nodes", "multi")
 
 
 def generate(profile: str, seed: int, i: int):
@@ -53,7 +53,7 @@ def generate(profile: str, seed: int, i: int):
     ticks = PROFILES[profile][0]
     cmds = (Cmd * 96)()
     frames = (ctypes.c_uint * (CELLS * (ticks + 1)))()
-    st = (ctypes.c_int * 12)()
+    st = (ctypes.c_int * 13)()
     n = lib().g2_generate(pv, ctypes.c_ulonglong(seed), ctypes.c_ulonglong(i), cmds, frames, st)
     stats = dict(zip(STATS, st))
     stats["flags"] = [f for b, f in enumerate(FLAGS) if st[0] >> b & 1]

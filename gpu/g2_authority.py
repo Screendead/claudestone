@@ -13,6 +13,7 @@ them is an order dependence the flags missed. Writes gpu/results/g2_<judge>_<see
 import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import argparse
 import json
+import os
 import subprocess
 import time
 from collections import Counter
@@ -24,7 +25,7 @@ import g2  # noqa: E402
 
 ARENA = ((128, 64, 128), (192, 96, 192))  # the harness's arena (origin, size); the reference air is 128 above
 GAP = 3
-G2REF = HERE.parent / "redsim" / "target" / "release" / "g2ref"
+G2REF = Path(os.environ.get("G2REF", HERE.parent / "redsim" / "target" / "release" / "g2ref"))
 # Extra origins for redsim: far apart, and at odd offsets, so the dust's hash order differs.
 SHIFTS = [(0, 0, 0), (37, 5, -61), (-1003, 11, 517), (4099, -3, 2053), (-77, 21, -9001)]
 
@@ -204,7 +205,7 @@ def summarize(a, judge: str, results: dict, began: float) -> int:
     rest = [i for i, r in judged.items() if "not_at_rest" in r]
     act = Counter()
     for i in unflagged:
-        for key in ("rep", "cmp", "torch", "lamp", "dust", "locks", "mid"):
+        for key in ("rep", "cmp", "torch", "lamp", "dust", "locks", "mid", "multi"):
             act[key] += bool(judged[i]["stats"][key])
     summary = {
         "judge": judge, "profile": a.profile, "seed": a.seed, "first": a.first, "count": a.count,

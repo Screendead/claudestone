@@ -3,3 +3,5 @@ __pycache__/
 twin
 build/
 gpurun
+g2twin
+g2run
