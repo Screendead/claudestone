@@ -39,10 +39,6 @@
 #else
 #define G2_COLD static __attribute__((noinline))
 #endif
-// 0 runs a group that moves no level through the general path (same results; a GPU probe).
-#ifndef G2_FASTPATH
-#define G2_FASTPATH 1
-#endif
 #define G2_W 8
 #define G2_H 4
 #define G2_D 8
@@ -521,7 +517,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
     lvl1[i] = (unsigned char)g2_level(k->kind[i], on1[i], out1[i]);
     if (lvl1[i] > k->lvl[i]) inc |= 1ULL << i; else if (lvl1[i] < k->lvl[i]) dec |= 1ULL << i;
   }
-  if (G2_FASTPATH && !(inc | dec)) {
+  if (!(inc | dec)) {
     // No level moved: only the members' own states change, and only readers told by a comparator's
     // update of its front can schedule. The same steps as below, without the inputs that stay put.
     N = g2_told(k, N);

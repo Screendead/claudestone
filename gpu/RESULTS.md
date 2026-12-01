@@ -427,7 +427,8 @@ Every figure below is for the header as merged, unless a line says otherwise.
   changed): GPU `g2_gpu.bin` and the laptop twin on 6 threads are the same bytes (`cmp`; sha256
   `5c6de49de26eb331...`). Order-free checksum `2425a664de89b923` on both.
 - On 10^7 cases the GPU and the laptop twin give the same checksum, `c0040f434a80bd9c`.
-- The desktop twin, the third witness, has not run (see Speed).
+- The desktop twin, the third witness: its 10^6 results (2 threads, in a GPU container) are the GPU's
+  bytes (`cmp`), on the header after the speed work (see Speed).
 - The trace hash takes every change of a node's state with its tick, so equal hashes mean equal runs.
 
 ## Twin against redsim (pass)
@@ -476,34 +477,40 @@ Every figure below is for the header as merged, unless a line says otherwise.
   - `mixed`, `stale`, `unnotified`, `burnout`, `overflow`, `no_rest` 0
 - Without the phase order, `member` alone flags about 3% of cases.
 
-## Speed (not settled: the 12-thread twin could not run)
-| Run | Cases/s |
-|---|---|
-| GPU, 10^7, launches of 2^15 ids (block 32, 16 blocks an SM), 2 reps | 4.986e5, 5.014e5; longest launch 72 ms |
-| GPU, cases built only (layout, netlist, rest state), 10^7 | 5.27e6 |
-| Laptop twin, 1 core, 3 x 10^5 | 4.05e4 |
-| Laptop twin, 6 threads, 10^6 | 2.31e5 |
-| Desktop twin, 12 threads | not run |
+## Speed (pass, against a bound: 5.5x)
+The gate's bound, as in G1: 12 x the desktop twin's 1-thread rate. **It is a bound, not a 12-thread
+run.** The desktop's 12 search CPUs were held by the search-size jobs for the whole session, so the
+twin ran on one thread inside the GPU run's own container (`remote_run --gpus --jobs 2`), next to those
+jobs on a 14-CPU VM. Every rate below is from such a container, the GPU and the twin side by side.
 
-- The desktop twin needs the desktop's search CPU slots, and all 12 were held by the search-size
-  jobs (k = 4 and k = 8) for the whole session.
-  - The command, ready to run: `python -m scripts.remote_run gpu/g2twin --jobs 12 --memory 4g -- sh run.sh
-    sh -c './g2_twin verify 1e6 12 twin_g2.bin && ./g2_twin bench 1e7 12 && ./g2_twin bench 1e6 1'`
-    (after `sh gpu/g2_make.sh`).
-  - It gives the 3x verdict, and a third witness: its `twin_g2.bin` must equal `g2_gpu.bin` (`cmp`).
-- **Bounds, none of them measured on the desktop:**
-  - Against 12 uncontended laptop cores (4.86e5), the GPU is **1.0x**.
-  - G1 found a desktop thread worth 0.47 of a laptop core, and 12 desktop threads worth 6.3 one-thread
-    runs. That would put the desktop twin near 1.2e5 and the GPU near **4x**. This is an estimate only.
-  - Until the twin runs, the 3x bar is not shown, and by the plan's rule the twin, not the kernel,
-    is the evaluator to use.
-- **Where the GPU loses:**
-  - It builds cases (layout, netlist and rest state) at 5.27e6/s, but runs their 60 ticks at about a
-    tenth of that.
-  - The case state lives in local memory (4,480 bytes a thread, 72 registers). Throughput rises with
-    resident threads up to 512 an SM and is flat beyond it, at any block shape.
-  - Preferring L1 changed nothing. Walking dust and readers from their own lists, and a fast path for
-    groups that move no level, gained 10%, with the same bytes out.
+| Header | GPU, 10^7 cases | Twin, 1 thread, 3 x 10^5 | Bound (12 x twin) | GPU / bound |
+|---|---|---|---|---|
+| As merged (#114) | 5.006e5 | 1.534e4 | 1.84e5 | 2.7x |
+| One call site, masks, wire distances | 1.082e6 | 1.674e4 | 2.01e5 | 5.4x |
+| One loop over the run (now) | 1.123e6; 1.161e6 with launches of 2^16 ids (now the default; longest 64 ms) | 1.748e4 | 2.10e5 | **5.5x** |
+
+- **Same results throughout.** After every step the laptop twin's 10^6 results are the same bytes as
+  the merged header's (`cmp`), and the frames and commands g2lib gives for 20,000 cases (seed 7) hash
+  the same, so the redsim and server runs above hold for this header unchanged. In the container,
+  the GPU's 10^6 results and the desktop twin's (2 threads) are the same bytes (`cmp`), the third
+  witness; checksum `2425a664de89b923` as before.
+- **What limited it: divergence, not memory.** Probes on the merged-plus-one-step header:
+  - each warp running one case on all 32 threads (`--same`): 5.76e6/s, 5.3x the real rate;
+  - state cut from 48 to 36 nodes (`-D G2_MAXN=36`; same bytes, as no case has more than 35):
+    unchanged, 1.07e6;
+  - building cases only (`--ticks 0`): 5.48e6/s, so the 60 ticks are still about 80% of the time.
+- **The steps** (`g2.h`, each the same bytes):
+  - one call of `g2_class` per pass of the tick loop, the member re-evaluation out of line;
+  - pending ticks and possible extra lamp ticks kept as masks, and bit walks over members and told
+    readers instead of scans of every node;
+  - dust power from wire distances computed with the netlist (the least fixed point is the best
+    block signal less the distance, exactly), instead of sweeps to the fixed point;
+  - one loop over the whole run, a group a pass, so a warp's cases wait for each other only at the
+    end of a case, not at each tick (+4%).
+  - Tried and dropped: every group through the general path, so the no-level-change branch goes
+    (1.085e6, slower).
+- What is left is the same divergence: 32 different cases take different branches and loop counts
+  in every group. The `--same` rate is the ceiling for one thread a case.
 
 ## How to rerun G2
 ```
@@ -511,6 +518,9 @@ sh gpu/g2_make.sh
 python -m scripts.remote_run gpu/g2run --gpus --jobs 2 --memory 4g -- sh -c 'python3 g2_gpu.py verify 1e6 && python3 g2_gpu.py bench 1e7'
 python -m scripts.remote_run gpu/g2twin --jobs 12 --memory 4g -- sh run.sh sh -c './g2_twin verify 1e6 12 twin_g2.bin && ./g2_twin bench 1e7 12 && ./g2_twin bench 1e6 1'
 cmp gpu/g2run/g2_gpu.bin gpu/g2twin/twin_g2.bin
+# the speed table: 1-thread twin, GPU against twin (cmp) and GPU option sets, in one GPU container;
+# put another header in gpu/g2bench/base/ (with g2_twin.c) to time it there too
+python -m scripts.remote_run gpu/g2bench --gpus --jobs 2 --memory 4g -- sh run.sh sh g2_diag.sh "" "--same" "--ticks 0"
 (cd redsim && cargo build --release --bin g2ref)
 python gpu/g2_authority.py redsim --seed 7 --count 10200 --origins 3 --mirror
 python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
@@ -528,5 +538,38 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
   Two shapes per wire (driver on, driver off) would admit it.
 - **Pistons:** they hand off to G1. The netlist's notify masks give the update that `checkIfExtend`
   needs, but block events and moving blocks change the netlist itself.
-- **Speed:** shrink the hot state (a few bytes a node), and run each tick's groups for all of a
-  warp's cases in step, before taking the ratio again.
+- **Speed:** the 12-thread twin, once the search CPUs are free, for a measured ratio. Beyond that,
+  divergence: the `--same` probe puts the ceiling at about 5x the present rate.
+
+# Door screen: seeded compaction (2026-12-01)
+
+**What changed.**
+- **Phase length** is a parameter (`--phase P --settle S`): each phase lasts P ticks, and toggles or events fall in its first P - S. The default is 16 and 4, as before.
+- **Firing candidates.** A candidate may hold piston events (global tick, cell, extend or retract) instead of driver toggles, run as `g1_fire_run` runs them (`g1_fire_one`, factored out of it). Its wiring is not modelled, so it has no drivers, and its closed board is compared cell for cell. Up to 160 events over both phases.
+- **Seeds.** `door_gpu.py --from CAND.json --perturb K`: every restart starts from that candidate after K random moves; with K = 0 a chain's first evaluation is the seed itself. Its geo `[w, h, m, phase, cmdt]` replaces `--geo` and `--phase`.
+- **Compaction moves** for a firing candidate, meant to make one block do several jobs: delete a block; delete a piston, its events moved to another piston or dropped; move a piston and its head one cell toward the doorway, its events following; swap stone, slime and honey (door blocks included, so one can carry its neighbours); merge two events of a kind into one tick; drop a firing (an event and its cell's next); shift an event by one or two ticks; swap two neighbouring events; put a block back; move one event to another piston.
+- **Server check of a firing candidate.** `door.case` places its events as driver commands (extend sets the redstone block, retract clears it). `door.as_drivers` runs those commands on the twin and compares every frame with the firing run; `door_authority.py` places a candidate only on the planes (`--planes`, now also `flat`) where they agree with no flag. On a standing wall a driver quasi-powers the piston under the one it drives, so a mechanism with stacked pistons is placeable only flat. G1's flat and wall models are the same apart from that check (both were checked against the server on 10^4 cases each).
+- `door_gpu.py search` reports the lowest energy a chain has reached at a launch's end (`best energy`), which shows progress while nothing hits.
+
+## Proof chain (COMPUTED)
+- **Kernel equals twin**, 16,384 chains × 256 iterations each, `cmp` byte-identical, GPU against the laptop's `door_twin`:
+
+| Batch | sha256 (first 16) |
+|---|---|
+| 2x2, random, phase 16 | `4e87be96dbf96d92` |
+| 2x2 firing seed `seeds/door_2x2.json`, perturb 3 | `17e3e44ca3964562` |
+| 3x3, random, phase 24 (settle 4) | `460c7adce39a4cda` |
+
+  The same check passed on a 4x4 firing seed kept out of the repo (phase 32, 138 events) at perturb 0 and 2; at perturb 0 all 16,384 chains hit on their first evaluation, so the seed reproduces.
+- **The 2x2 seed** (`seeds/door_2x2.json`: the 2x2 door above as four pulls and four pushes) scores box 12, 4 pistons, 1 + 3 ticks, as the toggle version does. As driver commands it is placeable on all three planes, and on dsat6 the server agreed with the twin on every cell of both layers on every frame, flat and on both walls (`results/door_authority_firing_seed_2x2.json`, 3 of 3).
+
+## How to rerun
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --gpus -- sh -c 'python3 door_gpu.py verify 16384 --iters 256 --from door_2x2.json --perturb 3 && python3 door_gpu.py verify 16384 --iters 256 --geo 3 3 4 --phase 24 --settle 4'
+cc -O3 -pthread -o gpu/build/door_twin gpu/door_twin.c
+python3 -c "import sys,json; sys.path.insert(0,'gpu'); import door; open('gpu/build/s22.bin','wb').write(bytes(door.from_json(json.load(open('gpu/seeds/door_2x2.json')))[1]))"
+gpu/build/door_twin 16384 256 6 gpu/build/twin_2x2_seeded.bin 2 2 4 1000 8000 16 12 gpu/build/s22.bin 3
+gpu/build/door_twin 16384 256 6 gpu/build/twin_3x3.bin 3 3 4 1000 8000 24 20
+python gpu/door_authority.py FRONTIER.json --oracle . --sat dsat6 --planes flat wall_x wall_z --tag NAME
+```
