@@ -54,7 +54,6 @@ tick; doors need it to measure opening and closing times, volume and seamlessnes
 
 - `door_mechanics.md`: 26.3 piston and tick-order mechanics, from the decompiled source.
 - `door_techniques.md`: how record doors are built, from public sources.
-- `door_records.md`, `squid_records.md`, `squid_rules.md`: the Squid ruleset, seamless tiers and current records.
 - `door_harness_design.md`: what the harness needs to measure doors (tasks T0–T18).
 - `door_plan.md`: the plan from research to a record attempt.
 - `door_gap.md`: why records open a 3x3 faster than the model allows, hypotheses H1–H5 and how to settle each.
