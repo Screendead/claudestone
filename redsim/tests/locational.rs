@@ -11,6 +11,8 @@ const FIXTURE: &str = include_str!("fixtures/dust_update_order_locational.txt");
 const OBSERVED: &[((i32, i32, i32), &[(&str, bool)])] = &[
     ((128, 56, 128), &[("d0:", true), ("d90:", true), ("d180:", true), ("d270:", true), ("far0:", true)]),
     ((240, 56, -96), &[("d0:", false), ("d90:", false), ("d180:", false), ("d270:", false), ("far0:", true)]),
+    // Predicted blind, then run on dsat2 on 2026-12-01 (py/predictions/mechanics_4.txt, py/runs/).
+    ((370, 56, -270), &[("d0:", false), ("d90:", false), ("d180:", true), ("d270:", true), ("far0:", true)]),
 ];
 
 /// From the spec's checks: (test prefix, the piston that must end extended, the other one).
@@ -49,5 +51,5 @@ fn first_piston_event_matches_both_observed_runs() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 10);
+    assert_eq!(checked, 15);
 }

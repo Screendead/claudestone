@@ -240,7 +240,10 @@ def expected(test):
 # main, 2026-11-21 on sat3 (server/watch/events.jsonl): all passed. The mux plot, which stood
 # at (240, 56, -96) on 2026-09-30 (redstone/plots.py at a2e4fb3..e774e7f), 20:31 run
 # (traces/dust_update_order_locational, server/showroom.log): the four rotations failed, far0 passed.
+# mechanics_4 (370, 56, -270), 2026-12-01 on dsat2: predicted blind (py/predictions/mechanics_4.txt,
+# committed before the run), then run: d0 and d90 failed, the rest passed (py/runs/).
 OBSERVED = {(128, 56, 128): {"d0:": True, "d90:": True, "d180:": True, "d270:": True, "far0:": True},
+            (370, 56, -270): {"d0:": False, "d90:": False, "d180:": True, "d270:": True, "far0:": True},
             (240, 56, -96): {"d0:": False, "d90:": False, "d180:": False, "d270:": False, "far0:": True}}
 
 
