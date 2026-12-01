@@ -420,33 +420,40 @@ non-decreasing function of the source's level (dust is the best source level les
   darken a lamp, 37% change a comparator, 34% move dust, 16% switch a torch, 11% lock a repeater, 13%
   reach a level strictly between 0 and 15, and 13% run a group of two or more ticks as a set.
 
+Every figure below is for the header as merged, unless a line says otherwise.
+
 ## Kernel against twin (pass)
 - 10^6 cases, the 48-byte result of each (trace hash, flags and flag tick, commands, and how much
   changed): GPU `g2_gpu.bin` and the laptop twin on 6 threads are the same bytes (`cmp`; sha256
-  `5c6de49de26eb331...`). Order-free checksum `2425a664de89b923` on both; `c0040f434a80bd9c` on the GPU's
-  10^7.
+  `5c6de49de26eb331...`). Order-free checksum `2425a664de89b923` on both.
+- On 10^7 cases the GPU and the laptop twin give the same checksum, `c0040f434a80bd9c`.
+- The desktop twin, the third witness, has not run (see Speed).
 - The trace hash takes every change of a node's state with its tick, so equal hashes mean equal runs.
 
 ## Twin against redsim (pass)
 - 10,200 cases (seed 7, ids 0..10199), each run in redsim at its harness origin, at two far origins, and
   mirrored in x at all three: 61,200 runs. Every cell of the box on every tick against the twin.
-  - Result file: `results/g2_redsim_7_0_10200.json`.
+  - Result file: `results/g2_redsim_7_0_10200.json`. It was run on the header three commits before
+    the merged one. Those commits change no result: the 10,200 cases give the same commands, frames
+    and flags on both headers, and the 10^6 results are the same bytes.
   - **10,123 unflagged, 0 differ; the 77 flagged agree up to their flag's tick.**
   - Every placement is a rest state: after every block is cloned onto itself (a comparator holding an
     output is sent a neighbour update instead), nothing is pending and no cell changed, in all 61,200.
 - The dust's hash order depends on position, so an order dependence the flags miss shows up as runs
   of one case that differ from each other. One did, while the flags were being built: a lamp told
   while unpowered (the lamp rule above). Its frames differed at 4 of 6 runs. It is now flagged, and
-  10,000 further cases (seed 9, the same runs, on the commit before the last two, whose frames are
-  the same) gave 9,916 unflagged, 0 differ: `results/g2_redsim_9_0_10000.json`.
+  10,000 further cases (seed 9, the same six runs each) gave 9,916 unflagged, 0 differ, all at rest, on the merged header: `results/g2_redsim_9_0_10000.json`.
 - **The order handling is needed.** On 3,000 cases at three origins (seed 8):
   - Without the phase order, so every due tick of one priority is one group: 94 flagged, 0 differ.
   - Without the phase order and without the `member`, `mixed` and `two_inputs` flags: 4 unflagged
     cases differ from redsim.
-- **The judge is live.** A twin whose torches wait 4 ticks instead of 2 differs from redsim in 101 of
-  1,000 cases and from the server in 24 of 200.
-- A twin that gives every comparator Normal priority still agrees on 1,000 cases. A prioritised
-  comparator meeting another tick of its tick and its priority is rare in this load.
+- **The judge is live, and the priorities matter.** On 10,000 cases (seed 11, one origin), each
+  mutated twin differs from redsim:
+  - torches that wait 4 ticks instead of 2: 1,610 cases;
+  - every comparator at Normal priority: 7 cases;
+  - every repeater at High priority: 60 cases.
+  So both keys of the order (priority, then phase) are needed, though a comparator's priority is
+  rarely tested by this load.
 
 ## Twin against the server (pass)
 - 10,000 cases (seed 7, ids 0..9999, the cases of the redsim run), run as differential-harness cases on
@@ -454,7 +461,12 @@ non-decreasing function of the source's level (dust is the best source level les
   included. Result file: `results/g2_server_7_0_10000.json`.
 - **10,000 judged, none skipped or escaped. 0 differ.** 607,953 frames compared, 1,495 s.
 - 9,923 unflagged (99.2%). The 77 flagged cases were compared up to their flag's tick and agreed too.
-- A 200-case pilot (seed 5) also gave 0 differ. The torch mutation above differs in 24 of the same 200.
+- It ran on the same header as the redsim run of seed 7, and the same cases, so it holds for the
+  merged header as above.
+- Before it, on an earlier header (before the lamp rule):
+  - a 200-case pilot (seed 5) gave 0 differ;
+  - with torches waiting 4 ticks instead of 2, the same 200 cases differed in 24, so the server's
+    comparison is live too.
 
 ## Flag rate
 - 0.77% of cases (GPU, 10^7: 0.0077). In the server run's 10,000 cases:
@@ -483,7 +495,8 @@ non-decreasing function of the source's level (dust is the best source level les
   - Against 12 uncontended laptop cores (4.86e5), the GPU is **1.0x**.
   - G1 found a desktop thread worth 0.47 of a laptop core, and 12 desktop threads worth 6.3 one-thread
     runs. That would put the desktop twin near 1.2e5 and the GPU near **4x**. This is an estimate only.
-  - Until the twin runs, the 3x bar is not shown.
+  - Until the twin runs, the 3x bar is not shown, and by the plan's rule the twin is the evaluator of
+    record.
 - **Where the GPU loses:**
   - It builds cases (layout, netlist and rest state) at 5.27e6/s, but runs their 60 ticks at about a
     tenth of that.
@@ -504,8 +517,8 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
 ```
 
 ## Next, by what the data says
-- **Comparator priority:** the load barely exercises it (the mutation went unseen). Add a motif of a
-  comparator feeding a diode beside other ticks of its tick.
+- **Comparator priority:** the load barely tests it (the mutation shows in 7 of 10,000 cases). Add a
+  motif of a comparator feeding a diode beside other ticks of its tick.
 - **Lamps:** most flags are `lamp_race`. A lamp holds no signal, so the possible second tick could
   be followed exactly (two lamp states), not flagged.
 - **Observers:** an observer's pulse is a scheduled tick (priority 0, 2 ticks) set off by a shape
@@ -515,5 +528,5 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
   Two shapes per wire (driver on, driver off) would admit it.
 - **Pistons:** they hand off to G1. The netlist's notify masks give the update that `checkIfExtend`
   needs, but block events and moving blocks change the netlist itself.
-- **Speed:** shrink the hot state (a node record of a few bytes), and run each tick's groups for all
-  of a warp's cases in step, before taking the ratio again.
+- **Speed:** shrink the hot state (a few bytes a node), and run each tick's groups for all of a
+  warp's cases in step, before taking the ratio again.
