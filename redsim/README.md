@@ -14,9 +14,13 @@ run against the real classes).
   ticker wrappers, block events, the tick loop in ServerLevel.tick's order, SignalGetter.
 - `src/updater.rs`: CollectingNeighborUpdater. `src/ticks.rs`: LevelTicks (equivalent order).
 - `src/blocks/`: per-block behaviour. Ported: redstone wire (legacy evaluator, shapes),
-  redstone block, plain solids; pistons up to checkIfExtend and the structure resolver.
-  Anything else is `Unported`: SimRig refuses it, but below SimRig (Fixture::load, Level) an
-  unported block silently behaves as a plain block, so don't trust a raw Level run with one.
+  redstone block, plain solids, slime and honey; pistons whole (checkIfExtend, the extend,
+  retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
+  resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
+  (no analog reads); observer; leaves (distance), logs, trapdoors.
+  Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
+  waterlogged states, but below SimRig (Fixture::load, Level) an unported block silently
+  behaves as a plain block, so don't trust a raw Level run with one.
 - `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them.
 - `src/python.rs` + `py/simrig.py`: `import redsim`, and SimRig, the Rig surface that
   `redstone.spec.run` drives.
@@ -30,7 +34,8 @@ run against the real classes).
     python3 tools/gen_states.py
     taskpolicy -c utility cargo test --release
     PYO3_PYTHON=../.venv/bin/python cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
-    (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for traces from another checkout
+    (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
+    (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
 
 ## Status (2026-12-01)
