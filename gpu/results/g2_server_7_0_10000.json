@@ -1,0 +1,42 @@
+{
+ "compared_frames": 607953,
+ "count": 10000,
+ "differ": 0,
+ "differ_unflagged": 0,
+ "first": 0,
+ "flag_counts": {
+  "burnout": 0,
+  "lamp_race": 67,
+  "member": 6,
+  "mixed": 0,
+  "no_rest": 0,
+  "overflow": 0,
+  "stale": 0,
+  "two_inputs": 4,
+  "unnotified": 0
+ },
+ "flagged": 77,
+ "judge": "server",
+ "judged": 10000,
+ "mirror": false,
+ "mismatches": {},
+ "not_at_rest": 0,
+ "origins": 1,
+ "profile": "base",
+ "sat": "dsat6",
+ "seconds": 1495.0,
+ "seed": 7,
+ "skipped": 0,
+ "skips": {},
+ "unflagged": 9923,
+ "unflagged_active": {
+  "cmp": 3653,
+  "dust": 3359,
+  "lamp": 4890,
+  "locks": 1130,
+  "mid": 1255,
+  "multi": 1329,
+  "rep": 8017,
+  "torch": 1592
+ }
+}
