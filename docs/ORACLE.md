@@ -103,7 +103,14 @@ since the image has no compiler); the AOT cache is off under an agent, so that s
 boot. Stop the satellite when done: pytest takes any running one. The transformer's class names no game
 class, or the verifier loads `ServerLevel` with it before the transformer is added and the hook never lands.
 
-MICROSCOPE_RESULTS
+Its gate on 2026-12-01 (`oracle/results/microscope.json`), 10,000 generated cases, 250 to a world, on one
+satellite with the agent listing every tick and on one without it, 453 s:
+
+| Check | Result |
+|---|---|
+| frames of the two servers, every cell of every tick | the same in all 10,000 cases (1 escaped on both) |
+| saved worlds of the two servers at ticks 5, 12, 20, 33 and 47 | the same at all 200 checkpoints |
+| the agent's pending block ticks against the region files', in order | the same at all 200 checkpoints; 194 held ticks, 3,052 in all |
 
 ## Measured (2026-12-01, one Docker satellite unless said)
 
