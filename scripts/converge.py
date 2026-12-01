@@ -5,6 +5,7 @@ simulator (redstone.oracle.redsim), until the two agree on a long run of them.
     python -m scripts.converge status [--write]        # --write: oracle/results/convergence.json
     python -m scripts.converge bank [FILE ...] [--sats a]   # found cases the simulator now gets right
     python -m scripts.converge shrink FILE.raw.json ... [--sats a,b]   # shrink cases kept whole
+    python -m scripts.converge directed [--sats a,b]   # hand-made sets; those that agree are banked, a file a set
     python -m scripts.converge doors [SPEC ...] [--sats a,b] [--write]  # library/door, every cell of every tick
     python -m scripts.jobs start converge . --local -- .venv/bin/python -m scripts.converge run   # day and night
 
@@ -238,6 +239,50 @@ def bank(files: list[str], sats: list[str]) -> int:
     return 1 if left else 0
 
 
+def moving_shapes() -> dict[str, dict]:
+    """A honey block or a trapdoor pushed by a sticky piston and pulled back, and a dust, a
+    diode or a torch set on it or against it by a command while it moves, on the way out or on
+    the way back: only the moving block's own shape, where it is at that tick, can hold it up."""
+    movers = {"honey": "honey_block"} | {f"trapdoor_{facing}_{half}_{'open' if is_open == 'true' else 'shut'}":
+                                         f"oak_trapdoor[facing={facing},half={half},open={is_open}]"
+                                         for facing in ("north", "east", "south", "west") for half in ("top", "bottom")
+                                         for is_open in ("true", "false")}
+    along = {"dust_over_target": ([2, 1, 0], "redstone_wire"), "repeater_over_target": ([2, 1, 0], "repeater[facing=east]"),
+             "torch_over_target": ([2, 1, 0], "redstone_torch"), "wall_torch_past_target": ([3, 0, 0], "redstone_wall_torch[facing=east]"),
+             "dust_over_source": ([1, 1, 0], "redstone_wire")}
+    upward = {"dust_over_target": ([0, 3, 0], "redstone_wire"), "wall_torch_beside_target": ([1, 2, 0], "redstone_wall_torch[facing=east]")}
+    out = {}
+    for name, mover in movers.items():
+        for facing, riders, base, power in (("east", along, [1, 0, 0], [0, 1, 0]), ("up", upward, [0, 1, 0], [-1, 0, 0])):
+            for rider, (where, block) in riders.items():
+                for move, tick in (("out", 3), ("back", 13)):
+                    out[f"{name}_{facing}_{rider}_{move}"] = {
+                        "blocks": sorted([[0, 0, 0, f"sticky_piston[facing={facing},extended=false]"], [*base, mover]]),
+                        "inputs": sorted([[2, *power, "redstone_block", False], [12, *power, "air", False], [tick, *where, block, False]])}
+    slots = generate.slots("x")
+    return {name: {**case, "origin": list(slots[i]), "place": "strict", "ticks": 24, "box": [[-2, -2, -2], [9, 9, 2]]}
+            for i, (name, case) in enumerate(out.items())}
+
+
+DIRECTED = {"moving_shapes": moving_shapes}
+
+
+def directed(sats: list[str]) -> int:
+    failed = 0
+    for name, make in DIRECTED.items():
+        cases = make()
+        results = oracle.packed(list(cases.values()), sats, SUBJECT, traces=True)
+        kept = [entry(case, r["trace"], name=key, signature=name) for (key, case), r in zip(cases.items(), results)
+                if r["verdict"] == {"same": True}]
+        for key, r in zip(cases, results):
+            if r["verdict"] != {"same": True}:
+                print(f"{name}/{key}: {r['verdict']}")
+        failed += len(cases) - len(kept)
+        oracle.save(REGRESSIONS / name / "cases.json", kept)
+        print(f"{name}: {len(kept)} of {len(cases)} agree and are banked")
+    return 1 if failed else 0
+
+
 def shrink(files: list[str], sats: list[str], budget: float) -> int:
     for path in map(Path, files):
         held = oracle.load(path)
@@ -292,7 +337,7 @@ def doors(names: list[str], sats: list[str], write: bool) -> int:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.converge")
-    parser.add_argument("action", choices=("run", "status", "bank", "shrink", "doors"))
+    parser.add_argument("action", choices=("run", "status", "bank", "shrink", "doors", "directed"))
     parser.add_argument("files", nargs="*")
     parser.add_argument("--sats", default=",".join(oracle.SATS))
     parser.add_argument("--target", type=int, default=100_000)
@@ -305,6 +350,8 @@ def main(argv: list[str]) -> int:
         return run(sats, args.target, args.budget, args.rounds)
     if args.action == "bank":
         return bank(args.files, sats)
+    if args.action == "directed":
+        return directed(sats)
     if args.action == "shrink":
         return shrink(args.files, sats, args.budget)
     if args.action == "doors":

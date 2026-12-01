@@ -12,7 +12,9 @@ Profiles `full` and `basic` are the calibration's: their draws must not change. 
 `logic`, `piston` and `door` hold only blocks the Rust simulator ports, each tier with the
 one before it: `logic` is dust, diodes, torches, lamps and note blocks on solids; `piston`
 adds pistons, extenders and facing pairs; `door` adds slime, honey, observers, leaves, logs
-and trapdoors, and the pieces doors are made of (`mechanisms`).
+and trapdoors, and the pieces doors are made of (`mechanisms`). The tiers with pistons have
+a 12 x 12 core, so that a piston can meet its push limit, and capture one cell either side of
+the plane instead of two.
 """
 
 import random
@@ -36,21 +38,29 @@ PAYLOADS = {"full": ["stone", "slime_block", "honey_block", "redstone_block", "o
             "door": ["stone", "stone", "slime_block", "honey_block", "redstone_block", "observer", "glass", "note_block",
                      "obsidian", "redstone_lamp", "oak_leaves[persistent=true]"]}
 TIERS = ("logic", "piston", "door")
+CORES = {"piston": (12, 12), "door": (12, 12)}
+MOVABLE = {"piston": ["stone", "stone", "glass", "redstone_block", "redstone_lamp", "note_block"],
+           "door": ["stone", "stone", "glass", "redstone_block", "slime_block", "honey_block", "note_block", "oak_log"]}
 PULSES = (1, 2, 3, 4, 6, 10, 20)
 
 
 class Plane:
     def __init__(self, wall: str, rng: random.Random, profile: str):
         self.wall, self.rng, self.profile = wall, rng, profile
+        self.core = CORES.get(profile, CORE)
+        self.wanted: list[tuple[int, int]] = []  # pistons that must get an input beside them
         self.cells: dict[tuple[int, int], str] = {}
         self.dirs = {AXIS[wall][0]: (1, 0), AXIS[wall][1]: (-1, 0), "up": (0, 1), "down": (0, -1)}
 
     def free(self, a: int, b: int) -> bool:
-        return 0 <= a < CORE[0] and 0 <= b < CORE[1] and (a, b) not in self.cells
+        return 0 <= a < self.core[0] and 0 <= b < self.core[1] and (a, b) not in self.cells
+
+    def boxed(self, a: int, b: int) -> bool:
+        return -MARGIN <= a < self.core[0] + MARGIN and -MARGIN <= b < self.core[1] + MARGIN
 
     def spot(self) -> tuple[int, int] | None:
         for _ in range(20):
-            p = (self.rng.randrange(CORE[0]), self.rng.randrange(CORE[1]))
+            p = (self.rng.randrange(self.core[0]), self.rng.randrange(self.core[1]))
             if p not in self.cells:
                 return p
         return None
@@ -62,9 +72,9 @@ class Plane:
         return f"observer[facing={self.facing()}]" if block == "observer" else block
 
     def floors(self) -> None:
-        for _ in range(self.rng.randint(2, 4)):
-            b, a0, n = self.rng.randrange(CORE[1] - 1), self.rng.randrange(CORE[0] - 1), self.rng.randint(2, 6)
-            for a in range(a0, min(a0 + n, CORE[0])):
+        for _ in range(self.rng.randint(3, 7) if self.profile in CORES else self.rng.randint(2, 4)):
+            b, a0, n = self.rng.randrange(self.core[1] - 1), self.rng.randrange(self.core[0] - 1), self.rng.randint(2, 6)
+            for a in range(a0, min(a0 + n, self.core[0])):
                 if self.free(a, b):
                     self.cells[(a, b)] = self.rng.choice(SOLIDS[self.profile])
 
@@ -83,7 +93,7 @@ class Plane:
                 "torch": "redstone_torch"}[kind]
 
     def pistons(self) -> None:
-        for _ in range(self.rng.randint(1, 4)):
+        for _ in range(self.rng.randint(2, 6) if self.profile in CORES else self.rng.randint(1, 4)):
             if (p := self.spot()) is None:
                 return
             facing = self.facing()
@@ -91,7 +101,7 @@ class Plane:
             load = self.rng.randint(0, 3)
             # The pushed line ends one cell further than it starts: keep that inside the box.
             end = (p[0] + da * (load + 2), p[1] + db * (load + 2))
-            if not (-MARGIN <= end[0] < CORE[0] + MARGIN and -MARGIN <= end[1] < CORE[1] + MARGIN):
+            if not self.boxed(*end):
                 load = 0
             line = [(p[0] + da * i, p[1] + db * i) for i in range(1, load + 1)]
             if not all(self.free(*q) for q in line):
@@ -116,8 +126,8 @@ class Plane:
         quasi-connectivity reaches a piston, and in `door` a sticky piston with a slime or
         honey sheet beside its line and an observer that watches a cell and fires a piston."""
         door = self.profile == "door"
-        kinds = ["extender", "pair", "qc"] + (["sheet", "sheet", "observer", "observer"] if door else [])
-        for _ in range(self.rng.randint(2, 5) if door else self.rng.randint(1, 3)):
+        kinds = ["extender", "pair", "qc", "clash"] + (["sheet", "sheet", "observer", "watchers", "watchers"] if door else [])
+        for _ in range(self.rng.randint(3, 7) if door else self.rng.randint(2, 5)):
             if (p := self.spot()) is None:
                 return
             kind, facing = self.rng.choice(kinds), self.facing()
@@ -149,8 +159,27 @@ class Plane:
             elif kind == "sheet":
                 glue = self.rng.choice(["slime_block", "honey_block"])
                 cells = {at(0): self.piston(facing, 0.9), at(1): glue}
-                for i, j in self.rng.sample([(1, 1), (1, -1), (2, 0), (2, 1), (2, -1), (1, 2)], self.rng.randint(1, 3)):
+                for i, j in self.rng.sample([(1, 1), (1, -1), (2, 0), (2, 1), (2, -1), (1, 2), (1, -2), (3, 0), (3, 1), (2, 2)],
+                                            self.rng.randint(1, 6)):
                     cells[at(i, j)] = self.oriented(self.rng.choice([glue, "slime_block", "honey_block", *PAYLOADS[self.profile]]))
+                self.put(cells)
+            elif kind == "clash":
+                # Two pistons at right angles push their blocks into one cell.
+                side = self.rng.choice([1, -1])
+                cells = {at(-2): self.piston(facing), at(-1): self.rng.choice(MOVABLE[self.profile]),
+                         at(0, 2 * side): self.piston(next(f for f, d in self.dirs.items() if d == (-sa * side, -sb * side))),
+                         at(0, side): self.rng.choice(MOVABLE[self.profile])}
+                self.put(cells)
+            elif kind == "watchers":
+                # Observers on two sides of one cell, each with a piston at its back.
+                (i1, j1), (i2, j2) = self.rng.choice([((1, 0), (-1, 0)), ((0, 1), (0, -1)), ((1, 0), (0, 1)), ((-1, 0), (0, -1))])
+                toward = {d: f for f, d in self.dirs.items()}
+                cells = {at(i1, j1): f"observer[facing={toward[(-(da * i1 + sa * j1), -(db * i1 + sb * j1))]}]",
+                         at(i2, j2): f"observer[facing={toward[(-(da * i2 + sa * j2), -(db * i2 + sb * j2))]}]",
+                         at(2 * i1, 2 * j1): self.piston(self.facing()), at(2 * i2, 2 * j2): self.piston(self.facing())}
+                if (middle := self.rng.choice([None, "redstone_wire", payload, self.piston(self.facing())])) and not (
+                        middle == "redstone_wire" and (p[0], p[1] - 1) not in self.cells):
+                    cells[p] = middle
                 self.put(cells)
             else:
                 # The observer looks along `facing`; its output, behind it, meets a piston.
@@ -159,6 +188,51 @@ class Plane:
                 if watched and not (watched == "redstone_wire" and facing in ("up", "down")):
                     cells[at(1)] = watched
                 self.put(cells)
+
+    def row(self) -> None:
+        """A piston at one edge of the box with 9 to 13 blocks in front of it: 12 is the most
+        a piston pushes. It starts in the margin, so that 12 pushed blocks stay in the box."""
+        facing = self.facing()
+        da, db = self.dirs[facing]
+        n = self.rng.choice([9, 11, 12, 12, 12, 13, 13])
+        line = self.rng.randrange(self.core[1] if da else self.core[0])
+        start = -1 if da + db > 0 else (self.core[0] if da else self.core[1])
+        cells = [(start + da * i, line) if da else (line, start + db * i) for i in range(n + 1)]
+        if any(q in self.cells for q in cells):
+            return
+        self.cells[cells[0]] = self.piston(facing)
+        for q in cells[1:]:
+            self.cells[q] = self.rng.choice(MOVABLE[self.profile])
+        self.wanted.append(cells[0])
+
+    def vacate(self) -> None:
+        """A piston pushes a glue block with a plain block stuck to each side, so one move
+        leaves two cells. An observer watches each, and the two pistons behind the observers
+        push into one cell: which gets there depends on the order the left cells are updated in."""
+        if (p := self.spot()) is None:
+            return
+        facing = self.facing()
+        da, db = self.dirs[facing]
+        sa, sb = db, da
+        toward = {d: f for f, d in self.dirs.items()}
+
+        def at(i: int, j: int = 0) -> tuple[int, int]:
+            return (p[0] + da * i + sa * j, p[1] + db * i + sb * j)
+
+        plain = [b for b in MOVABLE[self.profile] if b not in ("slime_block", "honey_block")]
+        if self.put({at(0): self.piston(facing), at(1): self.rng.choice(["slime_block", "honey_block"]),
+                     at(1, 1): self.rng.choice(plain), at(1, -1): self.rng.choice(plain),
+                     at(0, 1): f"observer[facing={facing}]", at(0, -1): f"observer[facing={facing}]",
+                     at(-1, 1): self.piston(toward[(-sa, -sb)]), at(-1, -1): self.piston(toward[(sa, sb)])}):
+            self.wanted.append(at(0))
+
+    def burnout(self) -> None:
+        """A torch that turns itself off through the dust on its own block: it burns out."""
+        if (p := self.spot()) is None:
+            return
+        side = self.rng.choice([1, -1])
+        self.put({p: "stone", (p[0] + side, p[1]): f"redstone_wall_torch[facing={next(f for f, d in self.dirs.items() if d == (side, 0))}]",
+                  (p[0] + side, p[1] + 1): "stone", (p[0], p[1] + 1): "redstone_wire"})
 
     def extras(self) -> None:
         parts = [f"redstone_wall_torch[facing={self.facing(True)}]", "redstone_block"]
@@ -196,15 +270,18 @@ class Plane:
         so that several things change in the same tick."""
         def beside(cells) -> list[tuple[int, int]]:
             return sorted({(a + da, b + db) for (a, b) in cells for da, db in self.dirs.values()
-                           if (a + da, b + db) not in self.cells and -MARGIN <= a + da < CORE[0] + MARGIN
-                           and -MARGIN <= b + db < CORE[1] + MARGIN})
+                           if (a + da, b + db) not in self.cells and self.boxed(a + da, b + db)})
 
-        keen = beside(p for p, state in self.cells.items() if state.split("[")[0] in ("piston", "sticky_piston", "redstone_wire", "observer"))
-        other = beside(self.cells)
+        sharp = [p for p, state in self.cells.items() if state.split("[")[0] in ("piston", "sticky_piston", "redstone_wire", "observer")]
+        keen, other = beside(sharp), beside(self.cells)
+        # A cell that touches two of them sets both off in one tick.
+        twice = [c for c in keen if sum((c[0] + da, c[1] + db) in sharp for da, db in self.dirs.values()) >= 2]
         shared = [self.rng.randint(1, 12), self.rng.randint(8, 30)]
         out, taken = [], set()
-        for _ in range(self.rng.randint(2, 4)):
-            pool = keen if keen and self.rng.random() < 0.7 else other
+        for n in range(max(self.rng.randint(2, 4), len(self.wanted))):
+            pool = twice if twice and self.rng.random() < 0.3 else keen if keen and self.rng.random() < 0.7 else other
+            if n < len(self.wanted):
+                pool = beside([self.wanted[n]])
             pool = [c for c in pool if c not in taken]
             if not pool:
                 continue
@@ -224,10 +301,16 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
     """A random case in a plane along `wall`, with its core's low corner at `origin`."""
     rng = random.Random(f"{seed}/{wall}/{profile}")
     plane = Plane(wall, rng, profile)
+    if profile in CORES and rng.random() < 0.25:
+        plane.row()
+    if profile == "door" and rng.random() < 0.25:
+        plane.vacate()
+    if profile in TIERS and rng.random() < 0.1:
+        plane.burnout()
     plane.floors()
     if profile != "logic":
         plane.pistons()
-    if profile in ("piston", "door"):
+    if profile in CORES:
         plane.mechanisms()
     plane.surface()
     plane.extras()
@@ -238,18 +321,22 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
         return [a, b, 0] if wall == "x" else [0, b, a]
 
     # One cell thick: nothing in it moves across the plane, and the shell on either side would show it.
-    lo, hi = pos(-MARGIN, -MARGIN), pos(CORE[0] - 1 + MARGIN, CORE[1] - 1 + MARGIN)
+    core = plane.core
+    lo, hi = pos(-MARGIN, -MARGIN), pos(core[0] - 1 + MARGIN, core[1] - 1 + MARGIN)
+    if profile in CORES:
+        across = 2 if wall == "x" else 0
+        lo[across], hi[across] = -1, 1
     return {"origin": list(origin), "place": place, "ticks": ticks, "seed": seed, "wall": wall,
             "blocks": sorted([*pos(a, b), state] for (a, b), state in plane.cells.items()),
             "inputs": sorted([t, *pos(*cell), state, False] for t, cell, state in events), "box": [lo, hi]}
 
 
-def slots(wall: str) -> list[tuple[int, int, int]]:
+def slots(wall: str, core: tuple[int, int] = CORE) -> list[tuple[int, int, int]]:
     """Origins for cases along `wall`, in a fixed order: walls along x fill the west half of the
     arena, stacked along z; walls along z the east half, stacked along x."""
     (ox, oy, oz), (sx, sy, sz) = ARENA
     edge = MARGIN + 1
-    along, up, across = CORE[0] + 2 * MARGIN + GAP, CORE[1] + 2 * MARGIN + GAP, 1 + 2 * MARGIN + GAP
+    along, up, across = core[0] + 2 * MARGIN + GAP, core[1] + 2 * MARGIN + GAP, 1 + 2 * MARGIN + GAP
     half = sx // 2
     if wall == "x":
         return [(ox + edge + a * along, oy + edge + b * up, oz + edge + n * across)
@@ -260,5 +347,5 @@ def slots(wall: str) -> list[tuple[int, int, int]]:
 
 def batch(seed: int, count: int, profile: str = "full", ticks: int = 60) -> list[dict]:
     """`count` cases, alternating walls, each in its own slot; the same seed gives the same cases."""
-    free = {wall: iter(slots(wall)) for wall in "xz"}
+    free = {wall: iter(slots(wall, CORES.get(profile, CORE))) for wall in "xz"}
     return [case(seed * 1_000_003 + i, next(free["xz"[i % 2]]), "xz"[i % 2], profile, ticks) for i in range(count)]

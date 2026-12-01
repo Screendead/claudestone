@@ -64,6 +64,21 @@ fn collision_boxes(state: BlockState) -> Vec<Aabb> {
             _ => vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
         };
     }
+    if state.is(k.honey_block) {
+        // HoneyBlock.SHAPE: Block.column(14, 0, 15).
+        return vec![[1.0 / 16.0, 0.0, 1.0 / 16.0, 15.0 / 16.0, 15.0 / 16.0, 15.0 / 16.0]];
+    }
+    if k.trapdoors.contains(&state.block()) {
+        // TrapDoorBlock.SHAPES: Block.boxZ(16, 13, 16) turned to the side the door lies against.
+        let side = if state.get_bool("open") {
+            state.get_dir("facing")
+        } else if state.get("half") == Some("top") {
+            Direction::Down
+        } else {
+            Direction::Up
+        };
+        return vec![faced(side, 13.0, 16.0, 0.0, 16.0)];
+    }
     unimplemented!("the collision shape of a moving {}", state.block().name())
 }
 

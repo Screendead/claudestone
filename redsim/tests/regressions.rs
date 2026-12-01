@@ -18,11 +18,19 @@ fn banked_cases_match_the_server() {
     files.sort();
     assert!(!files.is_empty(), "no banked cases in {}", root.display());
     let mut failed = Vec::new();
+    let mut cases = 0;
     for path in &files {
-        let held: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        let file: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        // One banked case, or a set of them with a name each.
+        let entries = match file {
+            Value::Array(entries) => entries,
+            one => vec![one],
+        };
+        for held in &entries {
         let mut case = held["case"].clone();
         case["commands"] = held["commands"].clone();
-        let name = path.strip_prefix(&root).unwrap().display().to_string();
+        let name = format!("{} {}", path.strip_prefix(&root).unwrap().display(), held["name"].as_str().unwrap_or(""));
+        cases += 1;
         match redsim::case::run(&case) {
             Err(block) => failed.push(format!("{name}: {block} is not ported")),
             Ok(trace) => {
@@ -35,6 +43,7 @@ fn banked_cases_match_the_server() {
                 }
             }
         }
+        }
     }
-    assert!(failed.is_empty(), "{} of {} banked cases differ:\n{}", failed.len(), files.len(), failed.join("\n"));
+    assert!(failed.is_empty(), "{} of {} banked cases differ:\n{}", failed.len(), cases, failed.join("\n"));
 }
