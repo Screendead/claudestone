@@ -1,0 +1,20 @@
+[package]
+name = "redsim"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Literal port of the Minecraft 26.3 server's redstone tick logic."
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.30", features = ["extension-module"], optional = true }
+
+[dev-dependencies]
+
+[profile.test]
+opt-level = 2

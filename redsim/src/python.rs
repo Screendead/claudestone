@@ -1,0 +1,96 @@
+//! `import redsim`: the level and the harness's commands, for py/simrig.py.
+
+use crate::commands::{clone_self, setblock, BlockInput};
+use crate::core::BlockPos;
+use crate::level::Level;
+use crate::state::BlockState;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+
+#[pyclass(unsendable)]
+pub struct Sim {
+    level: Level,
+}
+
+fn pos(p: (i32, i32, i32)) -> BlockPos {
+    BlockPos::new(p.0, p.1, p.2)
+}
+
+#[pymethods]
+impl Sim {
+    #[new]
+    fn new() -> Self {
+        Sim { level: Level::new() }
+    }
+
+    /// `setblock` at an absolute position: whether the command succeeded.
+    #[pyo3(signature = (p, block, strict=false))]
+    fn setblock(&mut self, p: (i32, i32, i32), block: &str, strict: bool) -> PyResult<bool> {
+        let b = BlockInput::parse(block.trim_start_matches("minecraft:"))
+            .ok_or_else(|| PyValueError::new_err(format!("unknown block state {block}")))?;
+        Ok(setblock(&mut self.level, pos(p), &b, strict))
+    }
+
+    /// `clone p p p replace force` of one block onto itself.
+    fn clone_self(&mut self, p: (i32, i32, i32)) -> bool {
+        clone_self(&mut self.level, pos(p))
+    }
+
+    /// `clone from to dest [replace|masked] [force|move|normal] [strict]`: blocks set, None on failure.
+    #[pyo3(signature = (start, end, dest, masked=false, mode="normal", strict=false))]
+    fn clone(&mut self, start: (i32, i32, i32), end: (i32, i32, i32), dest: (i32, i32, i32), masked: bool, mode: &str, strict: bool) -> PyResult<Option<usize>> {
+        let m = match mode {
+            "force" => crate::commands::CloneMode::Force,
+            "move" => crate::commands::CloneMode::Move,
+            "normal" => crate::commands::CloneMode::Normal,
+            _ => return Err(PyValueError::new_err(format!("clone mode {mode}"))),
+        };
+        Ok(crate::commands::clone(&mut self.level, pos(start), pos(end), pos(dest), masked, m, strict))
+    }
+
+    /// The block state, with every property.
+    fn get(&self, p: (i32, i32, i32)) -> String {
+        self.level.get_block_state(pos(p)).to_string_full()
+    }
+
+    /// `execute if block p <predicate>`: the named properties must match.
+    fn matches(&self, p: (i32, i32, i32), predicate: &str) -> PyResult<bool> {
+        let b = BlockInput::parse(predicate.trim_start_matches("minecraft:"))
+            .ok_or_else(|| PyValueError::new_err(format!("unknown block predicate {predicate}")))?;
+        let s = self.level.get_block_state(pos(p));
+        Ok(s.block() == b.state.block() && b.defined.iter().all(|(k, v)| s.get(k) == Some(v.as_str())))
+    }
+
+    /// Whether every block in the build's states is ported.
+    #[staticmethod]
+    fn supported(state: &str) -> bool {
+        BlockState::parse(state.trim_start_matches("minecraft:")).is_some_and(crate::blocks::supported)
+    }
+
+    fn tick(&mut self, n: u32) {
+        for _ in 0..n {
+            self.level.tick();
+        }
+    }
+
+    #[getter]
+    fn game_time(&self) -> i64 {
+        self.level.game_time
+    }
+
+    #[getter]
+    fn pending_events(&self) -> usize {
+        self.level.block_events.len()
+    }
+
+    #[getter]
+    fn pending_ticks(&self) -> usize {
+        self.level.block_ticks.len()
+    }
+}
+
+#[pymodule]
+fn redsim(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Sim>()?;
+    Ok(())
+}

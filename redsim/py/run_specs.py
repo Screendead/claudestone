@@ -1,0 +1,122 @@
+"""Run library specs through redstone.spec.run on SimRig and compare with the server's last
+result (traces/<spec>/<test>.json in the repo, or $REDSIM_SERVER_TRACES: no failures = passed).
+
+    python py/run_specs.py <spec>... | --all-supported
+
+Traces go to target/sim-traces, never the repo's traces/."""
+import json
+import subprocess
+import sys
+import traceback
+from pathlib import Path
+
+from simrig import SimRig, Unsupported
+
+from redstone import fileformat, library, spec as spec_module  # noqa: E402
+from redstone.plots import MAIN, plot_for  # noqa: E402
+from redstone.harness import BUTTON_TICKS  # noqa: E402,F401
+
+import os
+
+REPO = Path(__file__).resolve().parents[2]
+SERVER_TRACES = Path(os.environ.get("REDSIM_SERVER_TRACES", REPO / "traces"))
+spec_module.TRACE_DIR = Path(__file__).resolve().parent.parent / "target/sim-traces"
+
+
+def server_trace(name, test):
+    p = SERVER_TRACES / name / f"{test}.json"
+    return (json.loads(p.read_text()), p.stat().st_mtime) if p.exists() else (None, 0)
+
+
+def spec_time(path):
+    """When the spec last changed: its commit time when clean (a fresh checkout's mtimes are
+    all new), else its mtime."""
+    def git(*a):
+        return subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    if git("status", "--porcelain", "--", str(path)):
+        return path.stat().st_mtime
+    return float(git("log", "-1", "--format=%ct", "--", str(path)) or path.stat().st_mtime)
+
+
+def frame_diff(sim, real):
+    """The first frame where tick, event or signals differ, or None."""
+    for i, (a, b) in enumerate(zip(sim["frames"], real["frames"])):
+        if (a["tick"], a["event"], a["signals"]) != (b["tick"], b["event"], b["signals"]):
+            return f"frame {i}: sim {a['tick']} {a['event']!r} {a['signals']} / server {b['tick']} {b['event']!r} {b['signals']}"
+    if len(sim["frames"]) != len(real["frames"]):
+        return f"{len(sim['frames'])} frames / server {len(real['frames'])}"
+    return None
+
+
+def supported_specs():
+    import redsim
+    for p in library.paths():
+        try:
+            s = fileformat.load(p)
+        except Exception:
+            continue
+        if s.build.blocks and not s.build.entities and all(redsim.Sim.supported(b) for b in s.build.blocks.values()):
+            yield s.name
+
+
+def main(names):
+    if names == ["--all-supported"]:
+        names = list(supported_specs())
+    tally = {"agree": 0, "disagree": 0, "unsupported": 0, "no trace": 0, "frames equal": 0, "frames differ": 0, "stale": 0}
+    for name in names:
+        path = library.path_of(name)
+        s = fileformat.load(path)
+        plot = plot_for(path) or MAIN  # as the harness builds it: the folder's plot, else main
+        for t in s.tests:
+            rig = SimRig(plot.origin, plot.size, plot.name)
+            real_trace, real_time = server_trace(name, t["name"])
+            dense = bool(real_trace) and not real_trace.get("sparse")
+            try:
+                spec_module.run(rig, s, t, trace=dense)
+                sim, why = True, ""
+            except Unsupported as e:
+                print(f"UNSUPPORTED {name}::{t['name']}: {e}")
+                tally["unsupported"] += 1
+                continue
+            except NotImplementedError as e:
+                print(f"UNSUPPORTED {name}::{t['name']}: {e}")
+                tally["unsupported"] += 1
+                continue
+            except AssertionError as e:
+                sim, why = False, str(e).splitlines()[0][:160]
+            except BaseException as e:  # a panic in the simulator surfaces as PanicException
+                if "not implemented" in str(e):
+                    print(f"UNSUPPORTED {name}::{t['name']}: {str(e)[:120]}")
+                    tally["unsupported"] += 1
+                    continue
+                traceback.print_exc()
+                sim, why = False, f"error {type(e).__name__}: {e}"[:160]
+            real = None if real_trace is None else not real_trace.get("failures")
+            frames = ""
+            if real_trace is not None:
+                sim_trace = json.loads((spec_module.TRACE_DIR / name / f"{t['name']}.json").read_text())
+                if real_time < spec_time(path):
+                    tally["stale"] += 1
+                    frames = "frames: server trace older than the spec"
+                elif (d := frame_diff(sim_trace, real_trace)) is None:
+                    tally["frames equal"] += 1
+                    frames = "frames equal"
+                else:
+                    tally["frames differ"] += 1
+                    frames = "FRAMES DIFFER " + d
+            if real is None:
+                tally["no trace"] += 1
+                verdict = "no trace"
+            elif real == sim:
+                tally["agree"] += 1
+                verdict = "agree"
+            else:
+                tally["disagree"] += 1
+                verdict = "DISAGREE"
+            print(f"{verdict:9} sim={'pass' if sim else 'fail'} server={real} {name}::{t['name']} {why} [{frames}]")
+    print(tally)
+    return 1 if tally["disagree"] or tally["frames differ"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
