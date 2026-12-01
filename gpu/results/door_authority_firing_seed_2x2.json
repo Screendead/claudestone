@@ -1,0 +1,114 @@
+{
+ "sat": "dsat6",
+ "entries": 1,
+ "replayed_ok": 1,
+ "server_same": 1,
+ "confirmed": 1,
+ "results": [
+  {
+   "geo": [
+    2,
+    2,
+    4,
+    16,
+    12
+   ],
+   "box": 12,
+   "pistons": 4,
+   "open_t": 1,
+   "close_t": 3,
+   "replay": {
+    "twin": true,
+    "fire": true,
+    "fire_flags": []
+   },
+   "cand": {
+    "geo": [
+     2,
+     2,
+     4,
+     16,
+     12
+    ],
+    "cells": {
+     "53": 46,
+     "54": 46,
+     "69": 47,
+     "70": 47,
+     "85": 2,
+     "86": 2,
+     "101": 2,
+     "102": 2,
+     "117": 39,
+     "118": 39,
+     "133": 38,
+     "134": 38
+    },
+    "fire": [
+     [
+      0,
+      133,
+      1
+     ],
+     [
+      0,
+      53,
+      1
+     ],
+     [
+      0,
+      134,
+      1
+     ],
+     [
+      0,
+      54,
+      1
+     ],
+     [
+      16,
+      133,
+      0
+     ],
+     [
+      16,
+      53,
+      0
+     ],
+     [
+      16,
+      134,
+      0
+     ],
+     [
+      16,
+      54,
+      0
+     ]
+    ]
+   },
+   "picture": null,
+   "commands": null,
+   "planes": [
+    "flat",
+    "wall_x",
+    "wall_z"
+   ],
+   "server": {
+    "flat": {
+     "frames": 33,
+     "same": true
+    },
+    "wall_x": {
+     "frames": 33,
+     "same": true
+    },
+    "wall_z": {
+     "frames": 33,
+     "same": true
+    }
+   },
+   "confirmed": true
+  }
+ ]
+}

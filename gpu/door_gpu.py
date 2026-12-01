@@ -79,6 +79,7 @@ extern "C" __global__ void step(int w, int h, int m, int phase, int cmdt, int mi
     }
     chains[i] = ch;
     ev = ch.evals - e0; hits = ch.hits - h0; found = ch.found - f0; rs = ch.restarts - r0;
+    atomicMin(acc + 4, (unsigned long long)ch.best);  // the lowest energy any chain has reached
   }
   for (int s = 16; s; s >>= 1) {
     ev += __shfl_xor_sync(0xffffffffu, ev, s); hits += __shfl_xor_sync(0xffffffffu, hits, s);
@@ -110,7 +111,8 @@ class Chains:
         self.rec = cp.zeros(CAP * CAND, cp.uint8)
         self.met = cp.zeros(CAP * NMET, cp.int32)
         self.nrec = cp.zeros(1, cp.uint32)
-        self.acc = cp.zeros(4, cp.uint64)
+        self.acc = cp.zeros(5, cp.uint64)
+        self.acc[4] = 1 << 40
         self.seed = cp.asarray(np.frombuffer(bytes(door.from_json(seed_json)[1]), np.uint8)) if seed_json else cp.zeros(CAND, cp.uint8)
 
     def step(self, iters, lim, lo=0, hi=None):
@@ -184,7 +186,8 @@ def consider(cand_bytes, met):
 def write():
     acc = [int(x) for x in c.acc.get()]
     out = {'geo': list(geo), 'seed': a.seed, 'lim': list(lim), 'from': a.seed_cand, 'perturb': a.perturb, 'chains': n, 'seconds': round(time.time() - began, 1),
-           'evaluations': acc[0], 'hit_evaluations': acc[1], 'chains_hit': acc[2], 'restarts': acc[3], 'overflow': overflow,
+           'evaluations': acc[0], 'hit_evaluations': acc[1], 'chains_hit': acc[2], 'restarts': acc[3], 'best_energy': acc[4],
+           'overflow': overflow,
            'longest_launch_ms': round(longest * 1e3, 1),
            'frontier': sorted(frontier.values(), key=lambda f: f['point'])}
     with open(f'{a.out}/door_frontier_{TAG}_{a.seed:x}.json', 'w') as f:
@@ -215,7 +218,7 @@ while time.time() - began < a.seconds:
         el = last - began
         print(f'RATE {el:.0f}s: {acc[0]:.4g} candidates, {acc[0] / el:.4g}/s; hit evaluations {acc[1]} '
               f'({acc[1] / max(acc[0], 1) * 1e9:.4g} per 1e9); chains that hit {acc[2]} ({acc[2] / max(acc[0], 1) * 1e9:.4g} per 1e9);'
-              f' restarts {acc[3]}; frontier {len(frontier)}; iters/launch {iters}, slices {parts}; longest launch {longest * 1e3:.1f} ms')
+              f' restarts {acc[3]}; best energy {acc[4]}; frontier {len(frontier)}; iters/launch {iters}, slices {parts}; longest launch {longest * 1e3:.1f} ms')
 acc = write()
 el = time.time() - began
 print(f'DONE {TAG} m{M} seed {a.seed:#x}: {el:.0f}s, {acc[0]:.4g} candidates ({acc[0] / el:.4g}/s); hit evaluations {acc[1]} '
