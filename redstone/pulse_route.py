@@ -125,6 +125,7 @@ class Problem:
     env_updates: dict = field(default_factory=dict)  # tick -> cells updated by the motion
     notes: list = field(default_factory=list)
     seeds: list = field(default_factory=list)        # wiring kept from the spec
+    unservable: set = field(default_factory=set)     # targets no wiring of the router's kinds can serve
 
     def state(self, p: Pos, t: int) -> str:
         if p in self.static:
@@ -361,6 +362,13 @@ def _targets(prob: Problem):
     n_ops = len(prob.ops)
     for (p, rel, ext), ticks in sorted(by.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         prob.targets.append(Target(p, rel, ext, sorted(ticks)))
+        t = min(ticks)
+        landing = bare(prob.state(p, t - 2)) == "moving_piston" and prob.piston_at(p, t - 1) is not None
+        if ext and rel % 2 and not landing:
+            prob.unservable.add(len(prob.targets) - 1)
+            prob.notes.append(f"E@{p} +{rel}: an odd tick, and the piston does not land the tick before; everything "
+                              "the router places delays by an even number of ticks, so it cannot serve this "
+                              "(an even gap in the schedule can)")
         if len(ticks) != n_ops:
             prob.notes.append(f"{'E' if ext else 'R'}@{p} +{rel} happens in {len(ticks)} of {n_ops} operations: "
                               "observer wiring repeats on every edge, so it cannot serve this alone")
@@ -895,6 +903,9 @@ class Router:
         for i in todo:
             if i in out.served:
                 continue
+            if i in prob.unservable:
+                failed[i] = "odd tick"
+                continue
             self.reserve(out.served, i)
             got = self.route_one(els, out, i)
             if got is None:
@@ -1101,7 +1112,7 @@ def solve(prob: Problem, kinds=("obs", "note", "trap", "rep"), tries=None, secon
         since += 1
         if best is None or sc < best[0]:
             best, since = (sc, els, out, run), 0
-        if sc[0] and not failed:
+        if sc[0] and not set(failed) - prob.unservable:
             for e in blame(prob, els, out, run):
                 router.banned.add(e)
                 if log:

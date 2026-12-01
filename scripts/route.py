@@ -192,7 +192,7 @@ def main(argv=None) -> int:
         els, _, _ = pr.solve(prob, kinds, None, a.seconds, 0, log=print if a.verbose else None, first=a.first)
     else:
         els, seed, scores = pr.solve_parallel(path, schedule, a.region, a.grow, seeded, kinds, a.seconds, a.jobs, a.first)
-        print(f"searched {a.jobs} seeds for up to {a.seconds:.0f} s each; best per seed (targets off/cells): "
+        print(f"searched {len(scores)} seed(s) for up to {a.seconds:.0f} s each; best per seed (targets off/cells): "
               + " ".join(f"{s[0]}/{s[1]}" for s in scores))
     run, spec = pr.verify(prob, els)
     if not a.check:

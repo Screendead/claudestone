@@ -32,3 +32,22 @@ def test_routes_the_2x2_plane_door():
     prob = pr.load_problem(path, schedule)
     els, out, run = pr.solve(prob, seconds=20, first=True)
     assert pr.score(prob, els, run)[0] == 0
+
+
+def test_seeded_route_rebuilds_the_3x3s_right_column(tmp_path, capsys):
+    """The right column holds the trapdoor that merges two pulse trains (the stack's second
+    pulses, and the landing that fires the stack piston as it comes down): rebuilt from the rest."""
+    import copy
+
+    from redstone import fileformat
+    from scripts import route
+    spec = copy.deepcopy(fileformat.load(library.path_of("door_3x3_plane")))
+    _, wiring = pr.strip(spec)
+    for e in wiring:
+        if e.pos[0] >= 7:
+            del spec.build.blocks[e.pos]
+    path = tmp_path / "door_3x3_plane_no_right.redstone.yaml"
+    path.write_text(fileformat.dump(spec))
+    code = route.main([str(path), "--schedule", str(DOOR / "door_3x3_plane.schedule.json"), "--seeded",
+                       "--jobs", "1", "--seconds", "30", "--first"])
+    assert code == 0, capsys.readouterr().out

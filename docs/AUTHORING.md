@@ -651,7 +651,11 @@ python -m scripts.route --check <wired spec> --schedule F.json  # does its wirin
   (its trains start `--lead` ticks after each input edge, default 4), or pulses relative to
   each input edge, `{"pulses": [{"piston": [x, y, z], "at": [6, 18], "length": 2}]}`. Observer
   wiring fires the same train on both edges, so it serves toggle schedules; a target in one
-  operation only is named and left.
+  operation only is named and left, and so is an extend on an odd tick that no landing explains
+  (everything it places delays by an even number of ticks). `scripts.pulses` fits gaps without
+  the wiring's delays: for the 3x3 it gives odd gaps and fires all six rim pistons at the
+  train's start, which no wiring reaches that soon, so `door_3x3_plane.schedule.json` (even gaps,
+  rims staggered along their lines) is the one that routes.
 - The region: the doorway's plane, the fixed parts' box grown by `--grow` (1), minus every cell
   the schedule's replay ever fills, the hallway and the cell two in front of each sticky face.
 - How: the schedule is replayed with the pistons scripted, which gives the targets (each
@@ -688,7 +692,8 @@ wiring: 14 cells (7 obs, 4 note, 3 trap); mechanism box 8x4x1 = 32 (x 0..7, y 1.
 ```
 
 `sketches/door/door_3x3_plane_stripped` is `door_3x3_plane` with its 39 cells of wiring taken
-out; routed from scratch against `door_3x3_plane.schedule.json` (4 jobs, 150 s) it came back as
+out; routed from scratch against `door_3x3_plane.schedule.json` (4 jobs, `--seconds 150`; the
+default is 60) it came back as
 `door_3x3_plane_routed`: 39 cells (30 observers, 7 note blocks, 2 trapdoors), box 9x9x1 = 81,
 every target on its tick, and on a server it opens in 34 and closes in 32 with volume 81, as the
 hand-wired door does. Of four seeds all four passed, with 39 or 40 cells.
