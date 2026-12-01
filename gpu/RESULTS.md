@@ -98,7 +98,73 @@ cmp <gpu_bench>/gpu_1e6.bin <gpu_bench>/twin/twin_1e6.bin
 - The .bin files are ignored.
 
 ## Next
-1. M13, the slime/honey kinematic evaluator (G1), with its own C twin from the same header.
-   Gate: 3x its 12-thread twin, bit-identical on 10^6 cases.
-2. Before running BFS beyond about 1.5e8 states: hash-table dedup (v2), or chunked
+1. Before running BFS beyond about 1.5e8 states: hash-table dedup (v2), or chunked
    concatenate + unique.
+
+# M13, G1 the schedule evaluator: results (2026-12-01)
+
+**Code:** `g1.h` holds the whole model and the random layouts. `g1_gpu.py` (NVRTC), `g1_twin.c`
+(zig cc on the desktop, cc on the laptop) and `g1lib.c` (the twin for Python, `g1.py`) compile
+that text unchanged.
+
+**Model:** pistons and sticky pistons, slime, honey, stone and obsidian on a horizontal plane, tick by
+tick, from the 26.3 source: `checkIfExtend` at the command (the resolver must pass for the event to be
+queued), block events in queue order, `moveBlocks` with the structure resolver's exact list order
+(12-limit, sticky lines, branching, the reorder at a collision), retraction with the arm's final tick,
+spit and pull, and landing in the tick two after a move starts. Power comes only from a redstone block
+set under a piston's cell by command, and set back to air. Anything outside that sets a flag and ends
+the run (see `g1.h`'s head comment); a flagged case is compared only up to the tick its flag was
+raised in.
+
+**Load ("door"):** a 12 x 11 interior ringed with obsidian; cells air 40%, stone 16%, slime 12%,
+honey 12%, piston 10%, sticky piston 10%, random facings; 40 ticks; each tick until the last 8,
+with chance 1/2, one idle piston that can extend now goes on for 1 to 6 ticks. Drawn by splitmix64
+from (seed, id) inside the header, as the run goes. Per schedule: 13.6 commands, 98.3% move a block,
+79% fire a slime or honey branch that adds blocks, 1.0% flagged.
+
+## Kernel against twin (pass)
+- 10^6 schedules, the 32-byte result of each (final-board hash, flags and flag tick, commands,
+  blocks moved, branches, events): GPU `g1_gpu.bin`, the desktop twin on 12 threads and the laptop
+  twin on 8 are the same bytes (`cmp`; sha256 `79d35359da078ee5...`). Order-free checksum
+  `c4db5ec34abfc263` on all three; `a5c1b105b7dfeb0f` on 10^7 for GPU and desktop twin.
+
+## Twin against the server (pass)
+- 10^4 random door-load layouts (seed 2, ids 0..9999), run as differential-harness cases on dsat6:
+  250 to a world, the commands as the cases' inputs, in their order. Every cell of the plane and of the
+  driver layer was compared on every tick, moving pistons included (moved block, facing, extending,
+  source, type, saved progress). Result file: `results/authority_door_2_0_10000.json`.
+- **10,000 judged, none skipped or escaped. 0 differ.** 407,976 frames compared, 726 s.
+- 9,907 unflagged (99.1%); of those, 9,759 moved a block (98.5%) and 7,342 fired a slime or honey branch
+  (74%). The 93 flagged cases were compared up to their flag's tick and agreed too.
+- The first pilot (200 cases) differed in every case, on one field only: a moving block's saved
+  progress. The block entity saves `progressO`, a tick behind `progress`; the view was corrected, and
+  then the pilot showed no differences. The model itself did not change.
+- Not yet covered: vertical planes (door 1's), and anything flagged.
+
+## Speed (pass)
+| Run | Schedules/s |
+|---|---|
+| GPU, 10^7, launches of 2^18 ids (64 ms), 3 reps | 3.98e6, 4.21e6, 4.21e6 (2^20-id launches, 245 ms: 4.29e6 to 4.30e6) |
+| Twin, 12 threads, `--jobs 12 --memory 4g`, 10^7, 3 reps | 1.97e5, 1.98e5, 1.99e5 |
+| Twin, 1 thread, 10^6 | 3.11e4 |
+| Laptop twin, 1 core / 8 threads, 10^6 | 6.6e4 / 5.0e5 |
+
+- **Ratio:** 4.21e6 / 1.99e5 = **21x** its 12-thread twin, as measured. The bar is 3x.
+- The desktop was busy (below), so the twin's figures are low by an unknown amount. Bounds that do
+  not rest on them: 12 times the one-thread rate (3.73e5) gives 11x; 12 times an uncontended laptop
+  core (7.9e5; M1 found a desktop thread about equal to one on the replay), more than 12 threads on
+  8 cores can give, still leaves **5.3x**.
+- The kernel uses 240 registers and 1088 bytes of local memory a thread (the board and its
+  resolver); nothing is tuned yet.
+- `docker stats` before the twin runs showed dsat1, 2, 4, 5 and 6 together at about 9.6 CPUs
+  (dsat6 was this lane's server run), and after at about 11 CPUs.
+
+## How to rerun G1
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --memory 4g --gpus -- sh -c 'python3 g1_gpu.py verify 1e6 && python3 g1_gpu.py bench 1e7'
+python -m scripts.remote_run gpu/twin --jobs 12 --memory 4g -- sh run.sh sh -c './g1_twin verify 1e6 12 twin_g1.bin && ./g1_twin bench 1e7 12'
+cmp gpu/gpurun/g1_gpu.bin gpu/twin/twin_g1.bin
+# from a checkout that has redstone/oracle, with a Docker satellite to use
+python <this repo>/gpu/g1_authority.py --oracle . --sat dsat6 --seed 2 --count 10000
+```
