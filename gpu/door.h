@@ -109,7 +109,7 @@ G1_FN void d_put(const door_geo *g, door_cand *d, int i, int air, unsigned long 
   d->cell[i] = (unsigned char)v;
 }
 
-// A fresh candidate. Half are seeded: each doorway edge cell gets, with chance 3/4, an extended
+// A fresh candidate. Half are seeded: each doorway edge cell gets, with chance 7/8, an extended
 // sticky piston two cells out facing it, toggled in the first ticks, as the simplest door pulls it.
 G1_FN void door_init(const door_geo *g, door_cand *d, unsigned long long *s) {
   int seeded = g1_below(s, 2);
@@ -120,8 +120,11 @@ G1_FN void door_init(const door_geo *g, door_cand *d, unsigned long long *s) {
   if (seeded)
     for (int i = 0; i < G1_CELLS; i++) {
       if (!d_door(g, i)) continue;
-      int f = g1_below(s, 4), o = i + g1_step(f), pp = o + g1_step(f);
-      if (d_door(g, o) || !d_region(g, pp) || g1_below(s, 4) == 0) continue;
+      // top and bottom rows pull up and down, so side pullers never stack (QC); the rest pull sideways
+      int r = i / G1_N, f = r == g->m + 1 ? 0 : r == g->m + g->h ? 1 : 2 + g1_below(s, 2);
+      if (f >= 2 && d_door(g, i + g1_step(f))) f ^= 1;
+      int o = i + g1_step(f), pp = o + g1_step(f);
+      if (d_door(g, o) || !d_region(g, pp) || g1_below(s, 8) == 0) continue;
       d->cell[pp] = (unsigned char)(K_STICKY | g1_opp(f) << 3 | C_EXT);
       d->cell[o] = (unsigned char)d_head_of(d->cell[pp]);
       if (d->no < D_SLOTS) { d->ot[d->no] = (unsigned char)g1_below(s, 3); d->oc[d->no++] = (unsigned char)pp; }

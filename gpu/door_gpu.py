@@ -26,6 +26,7 @@ ap.add_argument('--seed', type=lambda x: int(x, 0), default=0x5EED)
 ap.add_argument('--miss', type=int, default=1000)
 ap.add_argument('--hit', type=int, default=8000)
 ap.add_argument('--block', type=int, default=128)
+ap.add_argument('--chains', type=int, default=0, help='chains in a search (0: 16 blocks per SM); fewer chains go deeper')
 ap.add_argument('--launch-ms', type=float, default=50)
 ap.add_argument('--every', type=float, default=30, help='seconds between RATE lines and frontier writes')
 a = ap.parse_args()
@@ -39,9 +40,9 @@ extern "C" __global__ void init(unsigned long long seed, unsigned long long id0,
   long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) door_chain_init(&ch[i], seed, id0 + i);
 }
-extern "C" __global__ void step(int w, int h, int m, int miss, int hitlim, door_chain *chains, long long n, int iters,
+extern "C" __global__ void step(int w, int h, int m, int miss, int hitlim, door_chain *chains, long long i0, long long n, int iters,
                                 door_cand *rec, int *met, unsigned int *nrec, unsigned int cap, unsigned long long *acc) {
-  long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
+  long long i = i0 + (long long)blockIdx.x * blockDim.x + threadIdx.x;  // chains i0..n-1
   unsigned long long ev = 0, hits = 0, found = 0, rs = 0;
   if (i < n) {
     const door_geo g = {w, h, m};
@@ -94,10 +95,11 @@ class Chains:
         self.nrec = cp.zeros(1, cp.uint32)
         self.acc = cp.zeros(4, cp.uint64)
 
-    def step(self, iters, lim):
+    def step(self, iters, lim, lo=0, hi=None):
+        hi = self.n if hi is None else hi
         self.nrec.fill(0)
-        k_step(blocks(self.n), (a.block,), (np.int32(W), np.int32(H), np.int32(M), np.int32(lim[0]), np.int32(lim[1]), self.ch,
-                                            np.int64(self.n), np.int32(iters), self.rec, self.met, self.nrec, np.uint32(CAP), self.acc))
+        k_step(blocks(hi - lo), (a.block,), (np.int32(W), np.int32(H), np.int32(M), np.int32(lim[0]), np.int32(lim[1]), self.ch,
+                                             np.int64(lo), np.int64(hi), np.int32(iters), self.rec, self.met, self.nrec, np.uint32(CAP), self.acc))
         cp.cuda.Device().synchronize()
         k = min(int(self.nrec.get()[0]), CAP)
         return int(self.nrec.get()[0]), self.rec[:k * CAND].get().reshape(k, CAND), self.met[:k * NMET].get().reshape(k, NMET)
@@ -119,14 +121,14 @@ if a.mode == 'verify':
 # ---- search -------------------------------------------------------------------------------------
 import door  # noqa: E402  (the candidate layout and its JSON; the twin's library is not built here)
 
-n = props['multiProcessorCount'] * 16 * a.block
+n = a.chains or props['multiProcessorCount'] * 16 * a.block
 c = Chains(n, a.seed)
 lim = (a.miss, a.hit)
 frontier = {}  # key -> entry; Pareto over (box, pistons, open_t + close_t)
 seen = set()
 geo = (W, H, M)
 began = last = time.time()
-iters, longest, overflow = 1, 0.0, 0
+iters, parts, part, longest, overflow = 1, 8, 0, 0.0, 0  # a launch steps one of `parts` slices of the chains
 
 
 def key_of(d, r0, c0, r1, c1):
@@ -172,20 +174,28 @@ def write():
 
 while time.time() - began < a.seconds:
     t0 = time.perf_counter()
-    total, recs, mets = c.step(iters, lim)
+    lo = n * part // parts
+    total, recs, mets = c.step(iters, lim, lo, n * (part + 1) // parts)
+    part = (part + 1) % parts
     dt = time.perf_counter() - t0
     longest = max(longest, dt)
     overflow += max(0, total - CAP)
     for b, m in zip(recs, mets):
         consider(b, m)
-    iters = max(1, min(4096, int(iters * a.launch_ms / 1e3 / max(dt, 1e-4)))) if dt < a.launch_ms / 1e3 * 0.7 or dt > a.launch_ms / 1e3 * 1.3 else iters
+    target = a.launch_ms / 1e3
+    if part == 0 and dt > target * 1.3:
+        if iters > 1: iters = max(1, iters // 2)
+        elif parts < 256: parts *= 2
+    elif part == 0 and dt < target * 0.6:
+        if parts > 1: parts //= 2
+        else: iters = min(4096, iters * 2)
     if time.time() - last > a.every:
         last = time.time()
         acc = write()
         el = last - began
         print(f'RATE {el:.0f}s: {acc[0]:.4g} candidates, {acc[0] / el:.4g}/s; hit evaluations {acc[1]} '
               f'({acc[1] / max(acc[0], 1) * 1e9:.4g} per 1e9); chains that hit {acc[2]} ({acc[2] / max(acc[0], 1) * 1e9:.4g} per 1e9);'
-              f' restarts {acc[3]}; frontier {len(frontier)}; iters/launch {iters}; longest launch {longest * 1e3:.1f} ms')
+              f' restarts {acc[3]}; frontier {len(frontier)}; iters/launch {iters}, slices {parts}; longest launch {longest * 1e3:.1f} ms')
 acc = write()
 el = time.time() - began
 print(f'DONE {W}x{H} m{M} seed {a.seed:#x}: {el:.0f}s, {acc[0]:.4g} candidates ({acc[0] / el:.4g}/s); hit evaluations {acc[1]} '
