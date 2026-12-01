@@ -41,10 +41,10 @@ def spec_time(path):
 
 
 def frame_diff(sim, real):
-    """The first frame where tick, event or signals differ, or None."""
+    """The first frame where tick, event, signals or a command reply differ, or None."""
     for i, (a, b) in enumerate(zip(sim["frames"], real["frames"])):
-        if (a["tick"], a["event"], a["signals"]) != (b["tick"], b["event"], b["signals"]):
-            return f"frame {i}: sim {a['tick']} {a['event']!r} {a['signals']} / server {b['tick']} {b['event']!r} {b['signals']}"
+        if (a["tick"], a["event"], a["signals"], a.get("reply")) != (b["tick"], b["event"], b["signals"], b.get("reply")):
+            return f"frame {i}: sim {a['tick']} {a['event']!r} {a['signals']} {a.get('reply')!r} / server {b['tick']} {b['event']!r} {b['signals']} {b.get('reply')!r}"
     if len(sim["frames"]) != len(real["frames"]):
         return f"{len(sim['frames'])} frames / server {len(real['frames'])}"
     return None

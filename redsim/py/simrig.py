@@ -101,6 +101,12 @@ class SimRig:
                 raise Unsupported(f"command not modelled: {command}")
             n = self.sim.clone(rel(1), rel(4), rel(7), masked, mode, strict)
             return (n is not None), f"Successfully cloned {n} block(s)" if n else "No blocks were cloned"
+        if t[:2] == ["data", "get"] and t[2] == "block" and t[6:] == ["progress"]:
+            x, y, z = rel(3)
+            v = self.sim.piston_progress((x, y, z))
+            if v is None:
+                return False, "The target block is not a block entity"
+            return True, f"{x}, {y}, {z} has the following block data: {v!r}f"
         if t[0] in ("if", "unless"):
             # A chain of `if|unless block <x y z> <predicate>` clauses, optionally then `run ...`.
             i = 0
