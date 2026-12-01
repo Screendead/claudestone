@@ -1,4 +1,4 @@
-"""G1's twin against the real server: random planar layouts from the twin's own generator, run as
+"""G1's twin against the real server: random planar layouts (flat, or walls along x and z) from the twin's own generator, run as
 cases of the differential harness on a Docker satellite, every cell of both layers compared on
 every tick. A flagged case is compared up to the tick its flag was raised in; nothing after.
 
@@ -24,6 +24,8 @@ def slots(profile: str) -> list[tuple[int, int, int]]:
     w, h = g1.PROFILES[profile][:2]
     (ox, oy, oz), (sx, sy, sz) = ARENA
     px, pz, py = w + 2 + GAP, h + 2 + GAP, 2 + GAP
+    if g1.PROFILES[profile][13]:  # walls along x and along z share one slot
+        px = pz = py = max(w, h) + 2 + GAP
     return [(ox + 2 + a * px, oy + 2 + b * py, oz + 2 + c * pz)
             for b in range((sy - 4) // py) for c in range((sz - 4) // pz) for a in range((sx - 4) // px)]
 
@@ -90,6 +92,7 @@ def main(argv) -> int:
         "unflagged": len(unflagged), "flagged": len(judged) - len(unflagged),
         "unflagged_moved": sum(1 for r in unflagged if r["stats"]["moved"]),
         "unflagged_branched": sum(1 for r in unflagged if r["stats"]["branched"]),
+        "flag_counts": {f: sum(1 for r in judged if f in r["stats"]["flags"]) for f in g1.FLAGS},
         "compared_frames": sum(r["frames"] for r in judged),
         "differ": len(differ), "differ_unflagged": sum(1 for i in differ if not results[i]["stats"]["flags"]),
         "mismatches": {i: results[i] for i in differ[:50]},
