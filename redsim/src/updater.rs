@@ -15,6 +15,7 @@ pub enum Update {
     Multi { source: BlockPos, block: Block, skip: Option<Direction>, idx: usize },
 }
 
+#[derive(Clone)]
 pub struct NeighborUpdater {
     max_chained: i32,
     stack: Vec<Update>,

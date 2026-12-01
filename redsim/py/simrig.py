@@ -4,7 +4,7 @@ Like Rig it builds at an absolute origin (default: the main plot's), on the worl
 (sandstone up to y=55 under the plot), after a clear and FLUSH_TICKS ticks, with the build's
 own commands (Build.to_commands, so the spec's update pass). Inputs are redstone blocks set by
 `setblock` between ticks; snapshots read the same block predicates as Rig's probe functions.
-What the simulator does not port (levers, buttons, comparators' NBT, entities, data packs) raises
+What the simulator does not port (levers, buttons, entities, data packs, most block-entity NBT) raises
 Unsupported instead of guessing.
 
 Build the extension first: cargo build --release --features python, then
@@ -81,6 +81,18 @@ def _nbt_subset(want, have) -> bool:
     return want[0] == have[0] and want[1] == have[1]
 
 
+def _block_entity(nbt: str) -> dict:
+    """The block-entity NBT the simulator models: a comparator's OutputSignal, or one item in a
+    dispenser's slot 0."""
+    m = re.fullmatch(r"\{OutputSignal:(\d+)\}", nbt)
+    if m:
+        return {"output": int(m.group(1))}
+    m = re.fullmatch(r'\{Items:\[\{Slot:0b,id:"minecraft:(water_bucket|bucket)",count:1\}\]\}', nbt)
+    if m:
+        return {"item": m.group(1)}
+    raise Unsupported(f"NBT not modelled: {nbt}")
+
+
 FLOOR = "sandstone"  # the world's top layer (server.properties generator-settings), y <= 55
 FLOOR_Y = 55
 
@@ -106,7 +118,7 @@ class SimRig:
             raise Unsupported("data-pack functions (door probes) are not modelled")
         if build.entities:
             raise Unsupported("entities are not modelled")
-        bad = sorted({parse_state(s)[0] for s in build.blocks.values() if not redsim.Sim.supported(s)})
+        bad = sorted({parse_state(s)[0] for s in build.blocks.values() if not redsim.Sim.supported(s.split("{", 1)[0])})
         if bad:
             raise Unsupported("blocks not ported: " + ", ".join(bad))
         (lo, hi) = build.bounds()
@@ -139,9 +151,14 @@ class SimRig:
             return tuple(o + int(v[1:] or 0) for o, v in zip(self.origin, t[i:i + 3]))
 
         if t[0] == "setblock":
-            if "{" in t[4] or not redsim.Sim.supported(t[4]):
+            block, _, nbt = t[4].partition("{")
+            if not redsim.Sim.supported(block):
                 raise Unsupported(f"block not ported: {t[4]}")
-            ok = self.sim.setblock(rel(1), t[4], len(t) > 5 and t[5] == "strict")
+            strict = len(t) > 5 and t[5] == "strict"
+            if nbt:
+                ok = self.sim.setblock_nbt(rel(1), block, strict, **_block_entity("{" + nbt))
+            else:
+                ok = self.sim.setblock(rel(1), block, strict)
             return ok, "Changed the block" if ok else "Could not set the block"
         if t[0] == "clone":
             words = t[10:]

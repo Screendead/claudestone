@@ -2,6 +2,7 @@
 //! Blocks without an entry behave as BlockBehaviour's defaults; `supported` lists the blocks
 //! whose behaviour is fully ported, so a build using anything else can be refused.
 
+pub mod container;
 pub mod leaves;
 pub mod observer;
 pub mod piston;
@@ -33,6 +34,12 @@ pub enum Kind {
     Torch,
     Lamp,
     NoteBlock,
+    Dispenser,
+    Composter,
+    /// Waxed copper bulbs (the others oxidise, so tick at random).
+    CopperBulb,
+    /// Mangrove roots, which a dispenser waterlogs (see container.rs on fluids).
+    Roots,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
@@ -56,6 +63,9 @@ pub struct Kinds {
     pub observer: Block,
     pub redstone_wall_torch: Block,
     pub trapdoors: Vec<Block>,
+    pub composter: Block,
+    pub mangrove_roots: Block,
+    pub copper_bulbs: Vec<Block>,
 }
 
 /// Blocks whose default BlockBehaviour is their whole redstone-relevant behaviour.
@@ -91,6 +101,9 @@ pub fn kinds() -> &'static Kinds {
         kind[b("redstone_lamp").0 as usize] = Kind::Lamp;
         kind[b("note_block").0 as usize] = Kind::NoteBlock;
         kind[b("heavy_core").0 as usize] = Kind::Plain;
+        kind[b("dispenser").0 as usize] = Kind::Dispenser;
+        kind[b("composter").0 as usize] = Kind::Composter;
+        kind[b("mangrove_roots").0 as usize] = Kind::Roots;
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
@@ -103,6 +116,10 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::Trapdoor;
             } else if name.ends_with("_slab") || name.ends_with("_glazed_terracotta") {
                 kind[x] = Kind::Plain; // SlabBlock's only override is for water
+            } else if name.ends_with("_concrete") || name.ends_with("_stained_glass") {
+                kind[x] = Kind::Plain;
+            } else if name.ends_with("copper_bulb") {
+                kind[x] = Kind::CopperBulb; // supported() refuses the randomly ticking ones
             }
         }
         let trapdoors = (0..crate::state::BLOCK_COUNT as u16)
@@ -126,6 +143,9 @@ pub fn kinds() -> &'static Kinds {
             observer: b("observer"),
             redstone_wall_torch: b("redstone_wall_torch"),
             trapdoors,
+            composter: b("composter"),
+            mangrove_roots: b("mangrove_roots"),
+            copper_bulbs: (0..crate::state::BLOCK_COUNT as u16).map(Block).filter(|x| x.name().ends_with("copper_bulb")).collect(),
         }
     })
 }
@@ -138,7 +158,9 @@ pub fn kind(state: BlockState) -> Kind {
 /// refused: the harness runs random_tick_speed 3, and random ticks are not modelled. So are
 /// waterlogged ones: fluids are not modelled.
 pub fn supported(state: BlockState) -> bool {
-    kind(state) != Kind::Unported && !state.is_randomly_ticking() && state.get("waterlogged") != Some("true")
+    kind(state) != Kind::Unported
+        && !state.is_randomly_ticking()
+        && (state.get("waterlogged") != Some("true") || kind(state) == Kind::Roots)
 }
 
 pub fn is_redstone_conductor(_level: &Level, state: BlockState, _pos: BlockPos) -> bool {
@@ -191,6 +213,8 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::Torch => torch::neighbor_changed(level, state, pos),
         Kind::Lamp => leaves::lamp_neighbor_changed(level, state, pos),
         Kind::NoteBlock => leaves::note_neighbor_changed(level, state, pos),
+        Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
+        Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
         _ => {}
     }
 }
@@ -215,6 +239,8 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Diode => repeater::on_place(level, state, pos),
         Kind::Observer => observer::on_place(level, state, pos, old),
         Kind::Torch => torch::on_place(level, state, pos),
+        Kind::Composter => container::composter_on_place(level, state, pos),
+        Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
         _ => {}
     }
 }
@@ -244,6 +270,9 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Torch => torch::tick(level, state, pos),
         Kind::Lamp => leaves::lamp_tick(level, state, pos),
         Kind::Leaves => leaves::leaves_tick(level, state, pos),
+        Kind::Dispenser => container::dispenser_tick(level, state, pos),
+        Kind::Composter => container::composter_tick(level, state, pos),
+        Kind::CopperBulb | Kind::Roots => {}
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
@@ -298,7 +327,7 @@ pub fn new_block_entity(pos: BlockPos, state: BlockState) -> Option<BlockEntity>
     if state.is(kinds().moving_piston) {
         return None; // MovingPistonBlock.newBlockEntity: its entity comes only from setBlockEntity
     }
-    Some(BlockEntity { pos, state, removed: false, piston: None, output: 0 })
+    Some(BlockEntity { pos, state, removed: false, piston: None, output: 0, item: 0 })
 }
 /// BlockState.getTicker is non-null (on the server).
 pub fn has_ticker(state: BlockState) -> bool {
