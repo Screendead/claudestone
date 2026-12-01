@@ -198,6 +198,38 @@ cells a move leaves were not shown by any of 9,000 cases, which is why the pisto
 and the pieces listed above. The two priority faults are shown by about one case in 1,500: a run of 10^5 is
 what finds a fault that rare, and a run of 10^3 is not.
 
+**Found and fixed on 2026-12-01.** No generated case has differed from the server in a frame. Three faults
+were found other ways, and each fix has a test that fails without it:
+
+| Fault | How it showed | Fix | Held by |
+|---|---|---|---|
+| The simulator refused the support shape of a moving honey block or trapdoor: a skip, not a difference | 8 `door` cases skipped in the run's first hour; the first generator's `door` seeds 0 to 24, replayed on that build, give the 8 refusals among 18,750 cases (7 honey, 1 trapdoor) | `shape.rs`: both shapes, as the game has them | `directed`'s `moving_shapes`: 238 cases, a dust, diode or torch set on or against the block while it moves; the unfixed build refuses 119, and the server agrees with the fixed one on all 238 (`oracle/regressions/moving_shapes/`) |
+| A comparator cloned beside a comparator: the clone marks its block entity changed, which tells the comparators beside it before the clone's own neighbour updates | `events` on 750 cases: 6 parted, all in the placement's update pass, none in a frame | `commands.rs`: the clone's block-entity pass | `oracle/orders/`: two cases with the server's order of every update, where the unfixed build parts at event 133. No frame shows this fault, so the agent's log is the only evidence of it; the seven cases' frames agree on a server without the agent before and after (`oracle/regressions/comparator_clone/`) |
+| A dispenser placed with the update pass lost its item: the clone made its block entity anew, empty | reading the clone's block-entity pass for the fix above; a dispenser with a water bucket facing mangrove roots, placed with updates, never fired in the simulator | `commands.rs`: the pass keeps the item | `oracle/regressions/dispenser_clone/`: the server waterlogs the roots at tick 6, as the fixed build does; the unfixed build fails the test |
+
+After the second fix `events` compared 3,000 more cases, 1,000 a tier: 5,497,858 of the server's events, and
+every case had every scheduled tick, block event, neighbour update and shape update in the server's order.
+A comparator that holds an output, and a moving piston, are still refused by the clone: no case can clone
+one, so no server run has shown its copy.
+
+**Doors.** `doors` on 2026-12-01, on the simulator of the run below: 40 of the 98 tests of our
+own doors in `library/door` make a case, and all 40 are the same as the server in every cell of
+every tick (`oracle/results/doors.json`); the longest are the 16x16 door's band slices, 9,780 ticks of 9,920
+cells. `events` on the 24 smallest of them: 114,549 of the server's events, every case in the server's
+order. The other 58 make no case: 48 hold droppers, 7 use a `fill` step, 2 click a lever, 1 reads a wave. The whole 16x16 doors are among them, so the
+door half of the convergence gate waits for droppers, hoppers and levers in the simulator.
+
+**The run.** `oracle/results/convergence.json`, 17:50 on 2026-12-01, three and then four satellites sharing the desktop with other work (about 81,000 cases an hour):
+
+| Tier | Judged, all builds | Differ | Per 10^5 | Skipped | Escaped | Consecutive on the last build |
+|---|---|---|---|---|---|---|
+| `logic` | 79,250 | 0 | 0 | 0 | 0 | 26,500 of 100,000 |
+| `piston` | 79,242 | 0 | 0 | 0 | 8 | 26,498 of 100,000 |
+| `door` | 79,205 | 0 | 0 | 8 | 37 | 26,494 of 100,000 |
+
+237,697 cases over seven builds of the simulator and three of the generator, and none differs. With none in n cases the rate is below 3 x 10^5 / n per 10^5 at 95%: about 4 per 10^5 in each tier so far. The 8 skips are the shape refusals above; an escaped case pushed a block out of its box. The gate of 10^5 consecutive cases a tier is not reached: the count began again with each fix, and the job goes on.
+
+
 ## Measured (2026-12-01, one Docker satellite unless said)
 
 | Run | Rule | Result |

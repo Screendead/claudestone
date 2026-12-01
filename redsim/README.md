@@ -68,3 +68,8 @@ run against the real classes).
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
 - Whole library (`--all-supported`): 979 tests agree, none disagree; 614 of them match every
   frame and 365 have a server trace older than their spec, so only their verdict is compared.
+- Convergence run (`docs/ORACLE.md`, `scripts.converge`): 237,697 random cases in three tiers judged against
+  Docker satellites, every cell of every tick, none differing; the update order of 3,000 more equal to the
+  microscope's log event for event; 40 tests of `library/door` equal in every cell of every tick. Found on
+  the way and fixed: the shapes of a moving honey block and trapdoor, and two faults in the clone command's
+  block-entity pass (a comparator's neighbours, a dispenser's item).

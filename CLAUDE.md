@@ -55,6 +55,7 @@ python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: cand
 python -m scripts.converge {run,status [--write]} [--sats a,b]   # the Rust simulator against the server on random cases, tier by tier; never ends
 python -m scripts.jobs start converge . --local -- .venv/bin/python -m scripts.converge run   # the same, day and night
 python -m scripts.converge {bank [FILE...],shrink FILE...,directed,doors [SPEC...] [--write]} [--sats a,b]   # found cases, hand-made sets, library/door
+python -m scripts.converge events [FILE...] [--tier T --seed N --count N] [--write] --sats dsatN   # update order against the microscope on dsatN
 python redsim/tools/seeded_faults.py [--count N] [--write]   # offline: which faults written into the simulator the generator's cases show
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)
 python -m scripts.watch {off,on} [player]...  # opt players out of / back into being watched (in game: /trigger watch_off, /trigger watch_on)
@@ -364,7 +365,10 @@ trace → `package` data pack.
   `server/oracle/convergence.json`, a seed never used twice, a tier's clean run counted from 0 when the
   binary or the generator changes), writes each difference to `oracle/found/<signature>/` whole and
   shrunk, and `bank` moves a found case the simulator now agrees on, with a server's trace, to
-  `oracle/regressions/`, which `redsim/tests/regressions.rs` replays offline. `full` and `basic` are the
+  `oracle/regressions/`, which `redsim/tests/regressions.rs` replays offline. `events` compares the order
+  of every update with the microscope's log, the simulator's journal written in the same lines; where no
+  frame shows a fault, `events --write` keeps the server's order in `oracle/orders/` and the same test file
+  holds the journal to it. `full` and `basic` are the
   calibration's profiles: their draws must not change (`docs/ORACLE.md`).
 - `redstone/rcon.py`: the server writes every RCON client's output into one shared buffer
   (`DedicatedServer.runCommand`), so two clients' commands at once get each other's replies.
