@@ -113,13 +113,15 @@ def shrunk(case: dict, verdict: dict, sats: list[str], budget: float, subject: s
     the servers judge the rest, from that cut if they confirm it and from the whole case if not."""
     began = time.time()
     first = client.run(sats[0], {"subject": subject, "offline": {"case": case, "verdict": verdict, "budget": budget / 3}})["case"]
-    again = judge(sats, subject)([first])[0]
-    confirmed = again.get("signature") == verdict["signature"]
-    log(f"the subject alone leaves {len(first['blocks'])} blocks; the server {'confirms' if confirmed else 'does not confirm'} them")
-    s = shrink.Shrinker(first if confirmed else case, again if confirmed else verdict, judge(sats, subject),
-                        budget - (time.time() - began), log)
+    # What the subject needs may not stand on a server (a diode's floor) or may leave out the other
+    # side of a race: try it with the case's blocks around it too, the fewest first.
+    cuts = [first] + [shrink.grown(case, first, r) for r in shrink.RADII]
+    again = judge(sats, subject)(cuts)
+    start = next(((c, v) for c, v in zip(cuts, again) if v.get("signature") == verdict["signature"]), (case, verdict))
+    log(f"the subject alone leaves {len(first['blocks'])} blocks; the server confirms a cut of {len(start[0]['blocks'])}")
+    s = shrink.Shrinker(*start, judge(sats, subject), budget - (time.time() - began), log)
     s.run()
-    s.tested += 1
+    s.tested += len(cuts)
     return s
 
 
@@ -248,7 +250,8 @@ def c3_cases(count: int = 50) -> dict[str, dict]:
             continue
         spec = fileformat.load(path)
         cells = {n: spec.input_cells(n) for n in sorted(spec.inputs)}
-        if not cells or spec.build.entities or len(spec.build.blocks) > 400:
+        if (not cells or spec.build.entities or len(spec.build.blocks) > 400
+                or cases_module.excluded(list(spec.build.blocks.values()))):
             continue
         inputs = [[t, *pos, "minecraft:redstone_block" if on else "minecraft:air", False]
                   for i, n in enumerate(cells) for pos in cells[n] for t, on in ((20 + 4 * i, 1), (44 + 4 * i, 0))]
@@ -309,10 +312,10 @@ def c6(sats):
     cases = generate.batch(6, 250)
     run = client.run(sats[0], {"cases": cases, "runs": [{"cases": list(range(len(cases))), "traces": False, "readouts": True}]})["runs"][0]
     r = run["readouts"]
-    get, file = r["get_s"] + r["parse_s"], r["save_s"] + r["file_s"]
+    get, file = r["get_s"] + r["parse_s"], r["file_s"]
     return {"pass": r["same"], "frames": r["frames"], "megabytes_of_text": round(r["chars"] / 1e6, 2),
             "data_get_s": round(get, 3), "save_and_file_s": round(file, 3), "faster": "data get" if get <= file else "save and file",
-            "parts": {k: round(v, 3) for k, v in r.items() if k.endswith("_s")}}
+            "parts": {k: round(v, 3) for k, v in r.items() if k in ("get_s", "parse_s", "file_s")}}
 
 
 def c7(sats):
@@ -333,6 +336,11 @@ def c7(sats):
 def c8(sats):
     """1,000 cases alone against the same cases packed 250 to a world, at the same coordinates."""
     cases = generate.batch(8, 1000)
+    # The tripwire itself: a piston at the edge of a box pushes a block out of it.
+    out = {"origin": [140, 72, 140], "place": "strict", "ticks": 10, "tripwire": True, "box": [[-2, -2, -2], [3, 2, 2]],
+           "blocks": [[2, 0, 0, "piston[facing=east,extended=false]"], [3, 0, 0, "stone"]],
+           "inputs": [[2, 1, 0, 0, "redstone_block", False]]}
+    tripped = solo([out], sats[:1], None, traces=True)[0]["trace"]["escaped"]
     began = time.time()
     together = packed(cases, sats)
     middle = time.time()
@@ -341,7 +349,8 @@ def c8(sats):
     escaped = {i for i, r in enumerate(together) if r["trace"]["escaped"] is not None}
     differ = [i for i in range(len(cases)) if i not in escaped and not diff.same_traces(together[i]["trace"], alone[i]["trace"])]
     changing = sum(1 for r in together if r["trace"]["changes"])
-    return {"pass": not differ and len(cases) == 1000, "cases": len(cases), "compared": len(cases) - len(escaped),
+    return {"pass": not differ and len(cases) == 1000 and tripped is not None, "tripwire_fired_at_tick": tripped,
+            "cases": len(cases), "compared": len(cases) - len(escaped),
             "escaped": len(escaped), "escaped_alone_too": sum(1 for i in escaped if alone[i]["trace"]["escaped"] is not None),
             "mismatches": len(differ), "first_mismatches": differ[:10], "cases_that_change": changing,
             "packed_s": round(middle - began, 1), "alone_s": round(time.time() - middle, 1)}

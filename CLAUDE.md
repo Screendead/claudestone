@@ -42,6 +42,10 @@ python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--resume CMD] -- 
 python -m scripts.jobs {status [<name>],stop <name>,log <name> [-n N]}
 python -m scripts.status                 # jobs, search CPUs, servers, plots, RAM and plan usage on one screen
 python -m scripts.blockdata              # regenerate redstone/blocks.json after a server upgrade
+python -m scripts.oracle calibrate [C1 ...] [--sats dsat1,dsat2]   # the differential harness's calibration runs, into oracle/results/
+python -m scripts.oracle seeded [--sats ...] [--budget S]   # seeded-fault test: the old simulator against the server on oracle/directed/
+python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N]   # random planar cases, packed
+python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)
 python -m scripts.watch {off,on} [player]...  # opt players out of / back into being watched (in game: /trigger watch_off, /trigger watch_on)
 python -m scripts.watch poses [--seconds N]   # read-only: each watch camera's steps, reversals, jerk
@@ -312,6 +316,23 @@ trace → `package` data pack.
   in the trace.
 - `redstone/remote.py`: runs a spec test in a Docker satellite's container (`serve`) and
   drives it from the laptop (`RemoteRig`); see the Docker satellite paragraphs above.
+- `redstone/oracle/`: the differential harness, which compares a simulator (a subject) with the real server
+  cell by cell, tick by tick, on Docker satellites only (`docs/ORACLE.md`). A case is JSON: blocks at a fixed
+  absolute origin (never moved: dust order depends on position), `strict` or update-pass placement, setblock
+  inputs by tick, and a box of captured cells. `pack.py` writes one data pack per job (namespace `o`, storage
+  `o:f`): a `#minecraft:tick` function, gated on game time, appends every box cell's state code (`states.py`,
+  from `blocks.json`) and block-entity NBT to storage on every tick of a `tick sprint`, sets the inputs, and
+  trips a wire when a block enters the shell around a box; decoders are shared by all cells. `driver.py` runs
+  the job in the container (`client.py` sends it as `remote.py` sends a test, holding the dsat's rig.lock),
+  reads the frames every 25 ticks (a save and the storage's file for many, `data get` for few), and at
+  checkpoints reads pending scheduled ticks from the region files (`region.py`; a chunk is touched first, or
+  its file keeps old delays). `generate.py` makes seeded planar cases in both wall orientations and their
+  slots; `diff.py` finds the first cell that differs and its signature (the bucket); `shrink.py` is batched
+  delta debugging at the case's own coordinates, after a first cut judged by the subject alone;
+  `cases.py` turns a spec test of drive, wait and `run: setblock` steps into a case. The job disables and
+  deletes its pack and restores the gamerules it set (`random_tick_speed 0`, `block_drops false`, a raised
+  `max_command_sequence_length`) when it ends. `scripts/door2/subject.py` is the old Python simulator as a
+  subject; `oracle/` holds the directed and control cases, shrunk cases and results.
 - `redstone/rcon.py`: the server writes every RCON client's output into one shared buffer
   (`DedicatedServer.runCommand`), so two clients' commands at once get each other's replies.
   `Rcon.cmd` takes `server/rcon.<port>.lock` for each command, across processes. Anything

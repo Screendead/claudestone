@@ -95,6 +95,12 @@ def _shell(case: dict) -> list[str]:
 
 
 def case_functions(j: int, case: dict) -> dict[str, str]:
+    lo, hi = case["box"]
+    outside = [p[:3] for p in [*case["blocks"], *(e[1:4] for e in case["inputs"])]
+               if not all(a <= v <= b for a, v, b in zip(lo, p[:3], hi))]
+    if outside:
+        # Clearing a case clears its box: a block outside it would stay for the next run.
+        raise ValueError(f"case {j}: {outside[:3]} outside its box {case['box']}")
     where = cells(case)
     cap = [f"data modify storage {STORE} w set value {{i:{j},c:[{','.join('0' * len(where))}],be:[],e:0b}}",
            f"execute store result storage {STORE} w.k int 1 run scoreboard players get #k {NS}"]
