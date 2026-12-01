@@ -1,0 +1,40 @@
+name: idiom_piston_serves_two_rows
+description: 'A retracted piston is a movable block, so a pusher shoved one cell sideways between its own strokes does the work of two: one piston pushes the block in each of two rows.'
+traits: [piston_based, entityless, flat, tick_accurate]
+palette:
+  .: air
+  a: {input: a}
+  b: {input: b}
+  f: {input: f}
+  W: piston[facing=east]
+  E: piston[facing=west]
+  M: {name: pusher, block: 'piston[facing=south]'}
+  K: stone
+layers:
+  0: |
+    ..ff..
+    aWM.Eb
+    ..KK..
+    ......
+tests:
+- name: one pusher pushes both rows, shoved across in between, and goes home
+  steps:
+  - drive: {f: 1}
+  - wait: 4
+  - drive: {f: 0}
+  - wait: 4
+  - check: if block ~2 ~0 ~3 stone
+  - check: if block ~3 ~0 ~2 stone
+  - drive: {a: 1}
+  - wait: 4
+  - drive: {a: 0}
+  - wait: 4
+  - check: if block ~3 ~0 ~1 piston[facing=south,extended=false]
+  - drive: {f: 1}
+  - wait: 4
+  - drive: {f: 0}
+  - wait: 4
+  - check: if block ~3 ~0 ~3 stone
+  - drive: {b: 1}
+  - wait: 4
+  - check: if block ~2 ~0 ~1 piston[facing=south,extended=false]

@@ -1,0 +1,35 @@
+name: idiom_pushed_block_closes_wire
+description: 'A block a piston pushes into a one-cell gap between a repeater and dust carries the signal across while it sits there: the moved block is the switch contact, so signal AND piston is had without a gate.'
+traits: [piston_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  s: {input: s}
+  g: {input: g}
+  S: sticky_piston[facing=south]
+  K: stone
+  R: repeater[facing=west]
+  d: {output: out, block: redstone_wire}
+layers:
+  0: |
+    ....
+    ....
+    ....
+    .=.=
+  1: |
+    ..g.
+    ..S.
+    ..K.
+    sR.d
+tests:
+- name: out is s and g
+  truth_table: |
+    s g | out
+    0 0 | 0
+    1 0 | 0
+    1 1 | 1
+    0 1 | 0
+    1 1 | 1
+    1 0 | 0
+    0 0 | 0
+  delay: 3

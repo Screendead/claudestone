@@ -1,0 +1,46 @@
+name: idiom_blocked_piston_interlock
+description: 'A piston left powered against a line it cannot move waits for the workpiece: pulling one block out of the line arms it, and it fires on the next update it hears, so the blocks being moved are the sequencing logic.'
+traits: [piston_based, entityless, flat, tick_accurate]
+palette:
+  .: air
+  a: {input: a}
+  u: {input: u}
+  g: {input: g}
+  P: {name: ram, block: 'piston[facing=east]'}
+  K: stone
+  J: {name: key, block: stone}
+  B: obsidian
+  G: sticky_piston[facing=north,extended=true]
+  H: piston_head[facing=north,type=sticky]
+layers:
+  0: |
+    .u...
+    aPKJB
+    ...H.
+    ...G.
+    ...g.
+update_pass: strict
+tests:
+- name: with the key block in the line an update does nothing
+  initial: {a: 1, g: 1}
+  steps:
+  - check: if block ~1 ~0 ~1 piston[extended=false]
+  - drive: {u: 1}
+  - wait: 4
+  - check: if block ~1 ~0 ~1 piston[extended=false]
+  - drive: {u: 0}
+  - wait: 4
+  - check: if block ~1 ~0 ~1 piston[extended=false]
+- name: key pulled out, the ram waits for an update and then fires
+  initial: {a: 1, g: 1}
+  steps:
+  - drive: {g: 0}
+  - wait: 6
+  - check: if block ~3 ~0 ~2 stone
+  - check: if block ~3 ~0 ~1 air
+  - check: if block ~1 ~0 ~1 piston[extended=false]
+  - drive: {u: 1}
+  - wait: 1
+  - check: if block ~1 ~0 ~1 piston[extended=true]
+  - wait: 3
+  - check: if block ~3 ~0 ~1 stone

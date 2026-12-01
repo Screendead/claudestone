@@ -103,6 +103,47 @@ Both refuse a spec the simulator does not model (levers, buttons, entities, `doo
 "scheduled tick <- scheduled tick" links without the block's own on/off changes in between. The chain is what made the cell re-check, which is not always everything
 holding it; the power line shows what holds it.
 
+## The pattern book: one block, several jobs
+
+`docs/PATTERNS.md` lists the merges that make a build compact, each proven by a minimal
+`library/mechanics/idiom_*` spec: a shoved line of unlike blocks that re-programs every reader
+beside it, a travelling row of observers as a wireless pulse, a powered piston locked by the
+blocks another piston moves, a pushed block as a switch contact, one fed block firing three
+pistons, a piston that times the next stage itself, a pusher shoved between its own strokes, a
+dispenser as wire and delay, a rail line over a piston. Read it before choosing an
+architecture, and again when `scripts.duty` shows one-job blocks.
+
+```sh
+python -m scripts.patterns                      # every idiom: principle, what it merges, its spec
+python -m scripts.patterns <name>               # one entry: example, cause chain, needs, failure modes
+python -m scripts.patterns --for <spec>         # the spec's one-job blocks and the idioms that give each a second job
+python -m scripts.patterns --score <spec>...    # jobs per block, job kinds per block, share with 2+, idle share, fill
+python -m scripts.patterns --check              # each entry's key block still does what the book says (redsim)
+```
+
+```
+$ python -m scripts.patterns --for door16_shuttle_band
+door16_shuttle_band: 22 blocks, 1.41 job kinds per block, 41% with 2 or more, 23% idle, fill 10%
+
+4 block(s) that only 'moved': quartz_block @5,1,3, quartz_block @5,2,3, quartz_block @6,1,3, quartz_block @6,2,3
+  stroke_column: payload of the stroke + power source for two pistons (one direct, one by quasi-connectivity) + position signal for a comparator.
+  travelling_observer_row: payload of the stroke + pulse source for two consumers + (for the row) the bus that would have joined them.
+  blocked_piston_interlock: door block (payload of another piston) + lock of this piston; the constant power needs no switching.
+  pushed_block_closes_wire: payload of a piston + conductor + AND gate.
+
+2 block(s) that only 'moves': sticky_piston @3,1,5, sticky_piston @3,2,5
+  piston_reports_itself: mover + timing element + start signal of the next stage (and its stop signal).
+  piston_serves_two_rows: mover + payload.
+...
+5 idle block(s) (no job in these tests): remove them, or give them one
+```
+
+"Job kinds" are `scripts.duty`'s jobs with targets ignored, so fan-out does not count as
+merging. A new idiom is an entry in `docs/PATTERNS.md` in the same shape (the `**Spec:**` line
+names the spec, the key block and the job kinds `--check` must find on it; `**Second job
+for:**` lists the one-job kinds it absorbs) plus its `idiom_<name>` spec, proven with
+`REDSTONE_SERVER=<satellite> REDSTONE_PLOT=mechanics_N python -m scripts.try idiom_<name>`.
+
 ## File
 
 `library/<family>/<name>.redstone.yaml`; `name` is unique across the library.
@@ -278,7 +319,10 @@ Without `same`, each cell of a hole is its own unknown over the hole's states. `
 states for `--minimise blocks` (default: air 0, anything else 1; `default:` changes the rest).
 Groups (`redstone/holes.py` GROUPS): `@air @solid @glass @dust @air_or_dust @air_or_solid
 @repeater @repeater1 @comparator @diode @torch @observer @piston @sticky_piston
-@redstone_block @sticky @wiring @any`. `@solid` is stone, standing for any full conductive
+@redstone_block @sticky @wiring @any`, and one per pattern-book idiom that is a single-cell
+choice: `@stroke_column` (solid, redstone block, composter), `@pulse_row` (solid or observer),
+`@reporter` (air or observer), `@line_stop` (air, solid, obsidian);
+`sketches/mechanics/idiom_stroke_column_sketch` uses the first. `@solid` is stone, standing for any full conductive
 block; name a block outright when it must be that block (slime, obsidian). A hole can't be a
 named cell, an input or in a door's doorway. States redsim does not simulate are left out,
 and the run says so.

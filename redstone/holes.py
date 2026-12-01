@@ -37,6 +37,11 @@ GROUPS = {
     "redstone_block": ["redstone_block"],
     "sticky": ["slime_block", "honey_block"],
     "wiring": ["air", "@solid", "@dust", "@torch", "@repeater1", "@comparator"],
+    # Cells of the pattern book's idioms (docs/PATTERNS.md).
+    "stroke_column": ["@solid", "redstone_block", "composter[level=4]"],
+    "pulse_row": ["@solid", "observer[facing=*]"],
+    "reporter": ["air", "observer[facing=*]"],
+    "line_stop": ["air", "@solid", "obsidian"],
     "any": ["air", "@solid", "glass", "obsidian", "redstone_block", "@sticky", "@dust", "@torch", "@diode",
             "@observer", "@piston", "@sticky_piston"],
 }
