@@ -1,6 +1,7 @@
 """The differential harness offline: codes, pack text, readers, the diff and the shrinker.
 What a server does with them is measured by `python -m scripts.oracle calibrate`."""
 
+import json
 import struct
 
 import pytest
@@ -206,3 +207,25 @@ def test_generated_batches_repeat_and_stand_apart():
             # Each box, with its signals' reach beyond the shell, clear of the next one's.
             assert any(lo[k] - hi2[k] > generate.GAP - 2 or lo2[k] - hi[k] > generate.GAP - 2 for k in range(3))
     assert {c["wall"] for c in a} == {"x", "z"} and {c["place"] for c in a} == {"strict", "all"}
+
+
+def test_agent_ticks_read_as_a_region_file_lists_them(tmp_path, monkeypatch):
+    from redstone.oracle import microscope
+
+    monkeypatch.setattr(microscope, "DIR", tmp_path / "none")
+    with pytest.raises(RuntimeError, match="without the agent"):
+        microscope.arm(True)
+    monkeypatch.setattr(microscope, "DIR", tmp_path)
+    microscope.arm(True)
+    assert (tmp_path / "on").exists()
+    tick = lambda x, z, o, t: {"i": "minecraft:repeater", "x": x, "y": 73, "z": z, "t": t, "p": -1, "o": o}
+    # The agent lists ticks in the order they will run; a region file chunk by chunk, each in sub-tick order.
+    (tmp_path / "ticks.jsonl").write_text('{"g":7,"block_ticks":[]}\n' + json.dumps(
+        {"g": 8, "block_ticks": [tick(141, 140, 9, 1), tick(130, 140, 12, 2), tick(142, 140, 4, 3), tick(500, 0, 1, 1)]}) + "\n")
+    found = microscope.pending(8, [(8, 8)])
+    assert [(t["x"], t["t"]) for t in found] == [(142, 3), (141, 1), (130, 2)] and "o" not in found[0]
+    assert microscope.pending(7, [(8, 8)]) == []
+    with pytest.raises(RuntimeError, match="nothing for game time 9"):
+        microscope.pending(9, [(8, 8)])
+    microscope.arm(False)
+    assert not (tmp_path / "on").exists()
