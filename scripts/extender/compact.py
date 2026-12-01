@@ -50,11 +50,14 @@ Mechanics relied on (docs/MECHANICS.md): piston_qc_shared_side_input, piston_lan
 pull_origin_air_at_event, piston_quasi_connectivity_bud, honey_block_does_not_conduct.
 """
 
+import json
 import sys
+from pathlib import Path
 
 from redstone.build import Build
 from redstone.fileformat import Spec, dump
 from redstone.library import LIBRARY, SUFFIX
+from redstone.rotate import rotate_pos, rotate_state
 
 ROD = 3
 HEIGHTS = (0, 2, 4, 6)
@@ -275,36 +278,120 @@ def design() -> dict:
     return d
 
 
-def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 80, down: int = 120) -> Spec:
-    """The whole build on one input: a lever on the input block's north face, or a fixture repeater in its place."""
-    at = lambda p: (p[0] + 7, p[1] + 2, p[2] + 2)
+TIMELINE = Path(__file__).with_name("compact_timeline.json")
+QUIET = 70
+CODE = {"M": "moving_piston", "E": "sticky_piston[facing=up,extended=true]", "p": PISTON,
+        "h": "piston_head[facing=up,type=sticky]", "H": "honey_block", "Q": "quartz_block", ".": "air"}
+
+
+def chunks(conds: list, limit: int = 900) -> list:
+    out, cur = [], ""
+    for c in conds:
+        if cur and len(cur) + len(c) + 1 > limit:
+            out.append(cur)
+            cur = ""
+        cur = f"{cur} {c}".strip()
+    return [{"check": c} for c in out + ([cur] if cur else [])]
+
+
+def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 140, down: int = 180, turns: int = 0,
+              reload: bool = False) -> Spec:
+    """The whole build on one input: a lever on the input block's north face, or a fixture repeater in its
+    place, turned `turns` quarter turns. Each cycle checks every column cell against the timeline the game gave
+    (compact_timeline.json) at every tick where the column changes and the tick before; at rest it checks every
+    repeater, observer and note block, that nothing stands above the floor outside the column, and 100 gt
+    later the column again."""
     blocks = design()
     fl = floor(ROD, -7, 3)
     extra = {LEVER_CELL: "lever[face=wall,facing=north,powered=false]"} if lever else {
         LEVER_CELL: "repeater[facing=north,delay=1]", (2, -2, -1): STONE}
+    R = lambda q: rotate_pos(q, turns)
+    allc = [R(q) for q in list(blocks) + list(fl) + list(extra) + [(2, -1, -2), (2, -2, -1)]]
+    lo = [min(c[i] for c in allc) for i in range(3)]
+    at = lambda q: tuple(a - b for a, b in zip(R(q), lo))
     spec = Spec(name, Build(), description=(
-        "A compact upward 4-block sticky-piston extender in one vertical slice: four stacked sticky pistons under a "
-        "3-block honey rod, level repeaters on one side, a note-block pulse splitter and its burst generator on the "
-        f"other. Driven by {'a lever' if lever else 'a repeater'} on the input block."))
-    for p, st in (blocks | fl | extra).items():
-        spec.build.place(at(p), st)
-    spec.fixtures |= {at(p) for p in fl}
+        "A compact upward 4-block sticky-piston extender in one vertical slice 11 wide: four stacked sticky pistons "
+        "under a 3-block honey rod, level repeaters on one side, a note-block pulse splitter and its burst generator "
+        f"on the other. Extension 13 gt, retraction 50 gt after the {'lever click' if lever else 'input repeater'}."
+        + (f" Turned {90 * turns} degrees." if turns else "")))
+    for q, st in (blocks | fl | extra).items():
+        spec.build.place(at(q), rotate_state(st, turns))
+    spec.fixtures |= {at(q) for q in fl}
     spec.update_pass = "strict"  # a placement update on a watched block would start the burst
     if lever:
         spec.named["lever"] = at(LEVER_CELL)
     else:
-        spec.fixtures |= {at(p) for p in extra}
+        spec.fixtures |= {at(q) for q in extra}
+        spec.named["rep"] = at(LEVER_CELL)
         spec.inputs["in"] = at((2, -1, -2))
-    for q, st in blocks.items():
-        if st.startswith("repeater"):
-            spec.named["r_{}_{}".format(*q).replace("-", "m")] = at(q)
-    col = lambda ext: {q: st for q, st in column(ROD, ext).items() if q[1] >= 0}
-    steps = []
-    for _ in range(cycles):
-        steps += [{"use": "lever"} if lever else {"drive": {"in": 1}}, {"wait": up}] + rest_check(col(True), at)
-        steps += [{"use": "lever"} if lever else {"drive": {"in": 0}}, {"wait": down}] + rest_check(col(False), at)
-    steps += [{"wait": 100}] + rest_check(col(False), at)
-    spec.tests = [{"name": f"{cycles} cycles", "settle": 80, "steps": steps}]
+    tl = json.loads(TIMELINE.read_text())["lever" if lever else "repeater"]
+    cell = lambda q: "~{} ~{} ~{}".format(*at(q))
+    column_at = lambda col: chunks([f"if block {cell((0, y, 0))} {CODE[c]}" for y, c in enumerate(col)])
+    hold_reps = {q for q in holds() if blocks[q].startswith("repeater")}
+
+    def rest(on: bool) -> list:
+        conds = []
+        for q, st in sorted(blocks.items()):
+            kind = st.split("[")[0]
+            if kind == "repeater":
+                conds.append(f"if block {cell(q)} repeater[powered={'true' if on and q in hold_reps else 'false'}]")
+            elif kind == "observer":
+                conds.append(f"if block {cell(q)} observer[powered=false]")
+            elif kind == "note_block":
+                conds.append(f"if block {cell(q)} note_block[powered={'true' if on and q == (1, -1, 0) else 'false'}]")
+        return chunks(conds)
+
+    def above_floor() -> list:
+        # every cell above the floor except the column's own: air (compared with the empty sky 40 above)
+        y0, y1 = floor_y() + 1, floor_y() + 5
+        out = []
+        for a, b in (((-7, y0, -2), (-1, y1, 2)), ((1, y0, -2), (3, y1, 2)), ((0, y0, -2), (0, y1, -1)),
+                     ((0, y0, 1), (0, y1, 2))):
+            pa, pb = at(a), at(b)
+            l = [min(u, v) for u, v in zip(pa, pb)]
+            h = [max(u, v) for u, v in zip(pa, pb)]
+            out.append({"check": "if blocks ~{} ~{} ~{} ~{} ~{} ~{} ".format(*l, *h)
+                        + "~{} ~{} ~{} all".format(l[0], l[1] + 40, l[2])})
+        return out
+
+    def cycle(reloading: bool) -> list:
+        steps = []
+        for rising, hold in ((True, up), (False, down)):
+            changes = tl["rise" if rising else "fall"]
+            steps.append({"use": "lever"} if lever else {"drive": {"in": int(rising)}})
+            end = changes[-1][0]
+            quiet = max(end + 5, QUIET)  # the burst runs after both edges; every part is at rest once it is over
+            ticks = sorted({t for t, _ in changes[1:]} | {t - 1 for t, _ in changes[1:]} | set(range(end, end + 6))
+                           | {quiet, end + 100})
+            now = 0
+            for t in ticks:
+                col = max((c for c in changes if c[0] <= t), key=lambda c: c[0])[1]
+                if t > now:
+                    steps.append({"wait": t - now})
+                    now = t
+                steps += column_at(col)
+                if t == quiet:
+                    steps += rest(rising) + above_floor()
+            if reloading:
+                # Satellites only: `forceload remove all` on main would drop every plot's forceload. Unload every
+                # chunk (a satellite has no players), check one is gone, load the build back and check the column
+                # and every part again a tick and 100 ticks later
+                hi = [max(q[i] for q in spec.build.blocks) for i in range(3)]
+                probe = cell((0, 0, 0))
+                again = column_at(changes[-1][1]) + rest(rising)
+                steps += [{"run": "forceload remove all"}, {"wait": 5}, {"check": f"unless loaded {probe}"},
+                          {"run": f"forceload add ~-1 ~-1 ~{hi[0] + 1} ~{hi[2] + 1}"},
+                          {"repeat": {"times": 200, "steps": [{"wait": 1}]}}, {"check": f"if loaded {probe}"}]
+                steps += again + [{"wait": 100}] + again + [{"wait": 20}]
+            else:
+                steps.append({"wait": hold - now})
+        return steps
+
+    spec.tests = [{"name": f"{cycles} cycles", "settle": 80,
+                   "steps": [{"repeat": {"times": cycles, "steps": cycle(False)}}]}]
+    if reload:
+        spec.tests.append({"name": "chunk reload at rest", "settle": 80,
+                           "steps": [{"repeat": {"times": 2, "steps": cycle(True)}}]})
     return spec
 
 
@@ -364,8 +451,8 @@ if __name__ == "__main__":
         kw = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
         write(driver_spec(order=order, **kw))
     elif what == "full":
-        write(full_spec(False, "extender_up4_compact", cycles=int(sys.argv[2]) if len(sys.argv) > 2 else 3))
-        write(full_spec(True, "extender_up4_compact_lever", cycles=int(sys.argv[2]) if len(sys.argv) > 2 else 3))
+        write(full_spec(False, "extender_up4_compact"))
+        write(full_spec(True, "extender_up4_compact_lever"))
     elif what == "split":
         write(split_spec(**{k: int(v) for k, v in (a.split("=") for a in sys.argv[2:])}))
     elif what == "burst":
