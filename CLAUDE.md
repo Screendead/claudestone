@@ -67,7 +67,7 @@ against the blocks, fixtures excluded, by `tests/test_traits.py`; the rest are t
 designer's claim. `docs/AUTHORING.md` is the
 self-contained brief for designing a variant; keep it in step with the format and tools.
 `docs/MECHANICS.md` catalogues verified 26.3 mechanics, each proven by a spec in
-`library/mechanics/`. `docs/WINS.md` banks true wins, where we beat the community best against rebuilt `ref_<author>_<design>` specs.
+`library/mechanics/`. `docs/rules/` holds the community record ruleset (full rules and the plain summary); every record attempt is designed and judged against it. `docs/WINS.md` banks true wins, where we beat the community best against rebuilt `ref_<author>_<design>` specs.
 `githooks/pre-commit` (enabled by `git config core.hooksPath githooks`) runs `scripts.lint` on
 staged library specs and fails if regenerating `library/INDEX.md` (`python -m scripts.index --tracked`, committed and staged specs only)
 changes it, so stage the regenerated index with the spec.
