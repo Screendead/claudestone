@@ -8,6 +8,7 @@
       progress as RATE lines; door_frontier_<W>x<H>_<seed>.json is rewritten as it goes.
       --miss 0 --hit 0 restarts every iteration: independent random candidates.
   --phase P --settle S: phases of P ticks, toggles and events in the first P - S (default 16 and 4).
+  --drive: score firing candidates as the driver commands of a flat harness case (every hit placeable).
   --from CAND.json [--perturb K]: every restart starts from this candidate (door.py's JSON, its geo
       used in place of --geo and --phase) after K random moves; a firing candidate then mutates by
       compaction moves. Output names gain _seeded.
@@ -37,6 +38,7 @@ ap.add_argument('--phase', type=int, default=16)
 ap.add_argument('--settle', type=int, default=4)
 ap.add_argument('--from', dest='seed_cand')
 ap.add_argument('--perturb', type=int, default=0)
+ap.add_argument('--drive', action='store_true')
 ap.add_argument('--out', default='.', help='directory for the .bin and frontier files')
 a = ap.parse_args()
 import door  # noqa: E402  (the candidate layout and its JSON; the twin's library is not built here)
@@ -44,9 +46,10 @@ seed_json = json.load(open(a.seed_cand)) if a.seed_cand else None
 if seed_json:
     a.geo, a.phase = seed_json['geo'][:3], door.full(seed_json['geo'])[3]
     a.settle = a.phase - door.full(seed_json['geo'])[4]
+    a.drive = a.drive or bool(door.full(seed_json['geo'])[5])
 W, H, M = a.geo
-GEO = (W, H, M, a.phase, a.phase - a.settle)
-TAG = f'{W}x{H}' + ('_seeded' if seed_json else '')
+GEO = (W, H, M, a.phase, a.phase - a.settle, int(a.drive))
+TAG = f'{W}x{H}' + ('_seeded' if seed_json else '') + ('_drive' if a.drive else '')
 CAP = 1 << 15
 NMET = 10  # energy, box, r0, c0, r1, c1, pistons, open_t, close_t, chain
 
@@ -56,13 +59,13 @@ extern "C" __global__ void init(unsigned long long seed, unsigned long long id0,
   long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) door_chain_init(&ch[i], seed, id0 + i);
 }
-extern "C" __global__ void step(int w, int h, int m, int phase, int cmdt, int miss, int hitlim, int perturb, const door_cand *seed,
+extern "C" __global__ void step(int w, int h, int m, int phase, int cmdt, int drive, int miss, int hitlim, int perturb, const door_cand *seed,
                                 int has_seed, door_chain *chains, long long i0, long long n, int iters,
                                 door_cand *rec, int *met, unsigned int *nrec, unsigned int cap, unsigned long long *acc) {
   long long i = i0 + (long long)blockIdx.x * blockDim.x + threadIdx.x;  // chains i0..n-1
   unsigned long long ev = 0, hits = 0, found = 0, rs = 0;
   if (i < n) {
-    const door_geo g = {w, h, m, phase, cmdt};
+    const door_geo g = {w, h, m, phase, cmdt, drive};
     const door_lim L = {miss, hitlim, perturb};
     door_chain ch = chains[i];
     unsigned int e0 = ch.evals, h0 = ch.hits, f0 = ch.found, r0 = ch.restarts;
@@ -118,7 +121,7 @@ class Chains:
     def step(self, iters, lim, lo=0, hi=None):
         hi = self.n if hi is None else hi
         self.nrec.fill(0)
-        k_step(blocks(hi - lo), (a.block,), (np.int32(W), np.int32(H), np.int32(M), np.int32(GEO[3]), np.int32(GEO[4]), np.int32(lim[0]),
+        k_step(blocks(hi - lo), (a.block,), (np.int32(W), np.int32(H), np.int32(M), np.int32(GEO[3]), np.int32(GEO[4]), np.int32(GEO[5]), np.int32(lim[0]),
                                              np.int32(lim[1]), np.int32(a.perturb), self.seed, np.int32(seed_json is not None), self.ch,
                                              np.int64(lo), np.int64(hi), np.int32(iters), self.rec, self.met, self.nrec, np.uint32(CAP), self.acc))
         cp.cuda.Device().synchronize()
