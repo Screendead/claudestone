@@ -252,6 +252,109 @@ cmp gpu/gpurun/g1_gpu_wall.bin gpu/twin/twin_g1_wall.bin
 python gpu/g1_authority.py --oracle . --sat dsat6 --profile wall --seed 2 --count 10000
 ```
 
+# Door screen: flush doors in one wall plane (2026-12-01)
+
+**Code:** `door.h` holds the whole screen. The kernel (`door_gpu.py`, NVRTC) and the twins
+(`door_twin.c` on pthreads, `doorlib.c` through `door.py`) all compile that same file.
+`door_authority.py` checks the hits.
+
+**What a candidate is.**
+- **Layout:** a W x H doorway in a vertical wall plane with an M-cell margin, inside G1's obsidian ring.
+- **Closed board:** the doorway is all stone. Every other region cell is air, stone, slime, honey, a piston or a sticky piston.
+  - A piston may rest extended with its head, and then its driver is on.
+  - So at rest a piston is extended exactly when it is driven.
+- **Schedules:** an open schedule and a close schedule. Each entry toggles the driver behind a cell.
+  - Each phase lasts 16 ticks, with toggles allowed in ticks 0–11.
+  - The close schedule is either the open one mirrored (reversed, at mirrored ticks) or its own list.
+- **Simulation:** one timeline of 32 ticks using G1's own steps, in `g1_run`'s order.
+
+**What counts as a hit.**
+- Nothing is flagged.
+- After the open phase, nothing is moving and every doorway cell is air.
+- After the close phase, every cell and driver equals the closed board.
+
+**Scoring.**
+- **Box:** the 2D bounding box of every non-air cell in every frame, plus the doorway. Depth is 2 (the plane plus the driver layer behind it), and wiring is not modelled.
+- **Ties:** broken by piston count, then by open time plus close time.
+- **Open time:** ticks from the first open toggle until the doorway stays air.
+- **Close time:** ticks from the first close toggle until the whole board stays closed.
+- **Frontier:** the set of hits that no other hit beats on box, pistons and ticks.
+
+**Search.**
+- **Chains:** one annealing chain per thread. Each chain is a pure function of (seed, id), with integer-only acceptance: a worse candidate is taken with chance 2^-(dE/4).
+- **Energy:**
+  - a miss scores 4096 + 32 per doorway cell left + 8 per cell not restored;
+  - a hit scores 8 per box cell + 4 per piston + 2 per block + 1 per tick;
+  - a flagged candidate is never taken.
+- **Restarts:** a chain restarts after 1000 iterations without improvement while missing, or 8000 after a hit (searches here used 3000 for 3x3 and 4x4).
+- **Seeding:** half of all restarts are seeded with an extended sticky piston two cells out from each doorway edge cell, aimed at it.
+  - Top and bottom rows pull vertically.
+  - Middle rows pull sideways, so side pullers never stack (stacked pullers would be flagged for quasi-connectivity).
+- **Trim:** on the CPU, frontier hits are pared down greedily before the server check. Any block or toggle whose loss keeps the candidate a hit, ranked no worse, is dropped.
+
+**Model gap closed on the way.** G1 ran its quasi-connectivity check only after each tick's commands. So a closed board with a driven piston directly above a piston escaped the flag when both drivers were cleared in tick 0, yet the server would keep the lower piston extended. The screen now checks the start board as well, and `door_fix` retracts such pistons.
+
+## Proof chain (COMPUTED)
+1. **Kernel equals twin.** 16,384 chains × 256 iterations (with a chain's state crossing kernel launches), at 2x2 and at 3x3. `door_gpu_<W>x<H>.bin` from the GPU and the laptop's `door_twin` output are byte-identical (`cmp`) for both sizes.
+2. **Replay.** Each frontier hit is replayed through the twin (`door.score`, same metrics) and through `g1.fire`, as the firing schedule of the same commands. In the replay the doorway is air and nothing is moving at tick 16, and the board equals the closed board at tick 32. Every checked hit passed.
+3. **Server.** `door_authority.py` places each hit as a harness case on a Docker satellite, twice: as a wall along x and as a wall along z.
+   - The closed board and its redstone blocks are placed strict, then the toggles run as inputs.
+   - Every cell of both layers is compared with the twin on all 33 frames.
+   - Control set (`results/door_authority_control_2x2.json`): a hand-built 2x2 door and 8 seeded 2x2 hits. 18 of 18 cases identical.
+   - The control set also shows that a powered closed state places stably.
+   - 2x2 frontier after trim (`results/door_authority_frontier_2x2.json`): 4 of 4 cases identical.
+
+## Screens (COMPUTED, M = 4, seed 0x5EED for annealing and 0x77 for random-only runs)
+"Candidate" means one evaluation; annealing steps and restarts are included. A random-only run
+restarts every iteration, so each candidate is an independent draw, half of them seeded.
+
+| Doorway | Run | Candidates | GPU rate | Hit evaluations per 1e9 | Chains reaching a hit per 1e9 | Frontier (box, pistons, open+close ticks) |
+|---|---|---|---|---|---|---|
+| 2x2 | annealing, 168k chains, 150 s | 2.53e8 | 1.68e6/s | 1.65e8 | 2.25e5 | (12, 4, 4) |
+| 2x2 | random only, 60 s | 5.92e6 | 9.9e4/s (host-bound) | 1.29e8 | — | (12, 4, 4) |
+| 3x3 | annealing, 42k chains, 300 s | 1.22e9 | 4.06e6/s | 0 | 0 | none |
+| 3x3 | random only, 60 s | 3.14e8 | 5.22e6/s | 0 | — | none |
+| 4x4 | annealing, 42k chains, 300 s | 1.18e9 | 3.93e6/s | 0 | 0 | none |
+| 4x4 | random only, 60 s | 3.19e8 | 5.32e6/s | 0 | — | none |
+
+Notes on the table:
+- **2x2 rate:** most 2x2 candidates hit, and a hit is evaluated a second time to track its box. The host also handles each frontier record. That is why the 2x2 rate is lower.
+- **Random-only 2x2 run:** almost every draw hits and is copied back, so the run is bound by the host's Python record handling.
+- **Longest kernel step:** 63–71 ms in the annealing runs, including the copy-back of records. A launch steps a slice of the chains, so the step stays under 100 ms. The random-only 2x2 step peaked at 278 ms, almost all of it the copy-back of 32k hit records.
+
+**Best 2x2 door, server-confirmed.** Found by the GPU on its own, and identical to the hand-built control:
+- 4 sticky pistons in a 2 x 6 box (12 cells; 24 with the driver layer).
+- Open in 1 tick, close in 3 ticks.
+- Closed state: the pistons are extended and driven. Turning their drivers off pulls the door blocks up and down out of the doorway.
+```
+ Pv+  Pv+      P = sticky piston, + extended and driven; v ^ facing down, up
+ Hv   Hv       H = sticky head
+[St ][St ]     doorway, stone
+[St ][St ]
+ H^   H^
+ P^+  P^+
+```
+Before trim, the GPU frontier also held 24- and 63-cell variants: one pulled the top row sideways, the others carried idle blocks. Trim reduces them to the same design or one that ranks lower.
+
+**3x3 and 4x4: no hit in about 1.2e9 annealed candidates each (COMPUTED).**
+- On the twin, 3x3 chains get down to one doorway cell left: the center (COMPUTED, 2,048 chains × 5,000 iterations).
+- In one plane the center stone has to travel two cells along a row or column whose edge stone has just been pulled into its path. That needs a multi-stage mechanism, such as a double extender, which single-cell mutations do not assemble (INFERRED).
+- What might change this (INFERRED, untested):
+  - door blocks of slime or honey;
+  - a second plane;
+  - seeds that place two-stage pullers;
+  - phases longer than 16 ticks.
+
+## How to rerun the door screen
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --gpus -- sh -c 'python3 door_gpu.py verify 16384 --iters 256 --geo 2 2 4 && python3 door_gpu.py verify 16384 --iters 256 --geo 3 3 4'
+cc -O3 -pthread -o gpu/build/door_twin gpu/door_twin.c && gpu/build/door_twin 16384 256 6 gpu/build/twin_2x2.bin 2 2 4
+cmp gpu/gpurun/door_gpu_2x2.bin gpu/build/twin_2x2.bin
+python -m scripts.remote_run gpu/gpurun --jobs 2 --gpus -- python3 door_gpu.py search --geo 3 3 4 --seconds 300 --chains 41984 --miss 3000
+python gpu/door_authority.py gpu/gpurun/door_frontier_2x2_5eed.json --trim --oracle . --sat dsat4 --tag frontier_2x2
+```
+
 # G2, the wiring evaluator: results (2026-12-01)
 
 **Code:** `g2.h` holds the whole model, the netlist compiler and the random layouts. `g2_gpu.py`
