@@ -581,6 +581,7 @@ class Router:
         self.banned: set = set()
         self.out_cost = out_cost  # extra cost for a cell outside the fixed parts' box
         self.group_tries = 12
+        self.per_state = 4
         self.reserved, self.reserve_cost = set(), 3.0
         fixed = [q for q in prob.spec.build.blocks if q not in prob.spec.fixtures]
         self.box = (tuple(min(q[i] for q in fixed) for i in range(3)), tuple(max(q[i] for q in fixed) for i in range(3)))
@@ -661,10 +662,13 @@ class Router:
             path = _path(node)
             on_path = {q.pos for q in path}
             for nxt in self._expand(node, used, on_path, T, g):
-                key = (nxt.pos, nxt.tick, nxt.el, node.pos)
-                if best.get(key, 1e9) <= nxt.cost:
+                # paths avoid themselves, so a cheaper path to the same state does not make this
+                # one useless: keep a few per state
+                key = (nxt.pos, nxt.tick, nxt.el)
+                n_seen = best.get(key, 0)
+                if n_seen >= self.per_state:
                     continue
-                best[key] = nxt.cost
+                best[key] = n_seen + 1
                 nxt.seq = seq
                 seq += 1
                 cand = _path(nxt)
