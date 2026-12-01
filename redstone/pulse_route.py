@@ -225,14 +225,39 @@ def events_from_pulses(spec, pulses: list[dict]) -> list[dict]:
                                          for e in events], (0, 0, 0), (0, 0, 0))
         zero = run.ops[k][3]
         for pl in pulses:
+            if pl.get("op", "both") not in ("both", ("open", "close")[k]):
+                continue
             for rel in pl["at"]:
                 events.append({"tick": zero + rel, "piston": list(pl["piston"]), "fire": "extend"})
-                events.append({"tick": zero + rel + pl.get("length", 2), "piston": list(pl["piston"]), "fire": "retract"})
+                if pl.get("length", 2) is not None:  # None: extend and hold
+                    events.append({"tick": zero + rel + pl.get("length", 2), "piston": list(pl["piston"]),
+                                   "fire": "retract"})
     return sorted(events, key=lambda e: e["tick"])
 
 
-def read_schedule(spec_path, data: dict) -> list[dict]:
-    """Schedule events from timing's {"events": [...]} or relative {"pulses": [...]}."""
+def pulses_from_trains(data: dict, lead: int) -> list[dict]:
+    """scripts.pulses' schedule ({"events", "trains": {"open", "close"}, "toggle"}) as pulses
+    `lead` ticks after each input edge: its trains start at fixed ticks, not at the edges."""
+    t_open, t_close = data["trains"]["open"], data["trains"]["close"]
+    out = []
+    for name, start, end in (("open", t_open, t_close), ("close", t_close, 10**9)):
+        evs = sorted((e for e in data["events"] if start <= e["tick"] < end), key=lambda e: e["tick"])
+        for i, e in enumerate(evs):
+            if e["fire"] != "extend":
+                continue
+            off = next((f["tick"] for f in evs[i + 1:] if f["piston"] == e["piston"] and f["fire"] == "retract"), None)
+            out.append({"piston": e["piston"], "at": [e["tick"] - start + lead], "op": name,
+                        "length": (off - e["tick"]) if off is not None else None})
+    if data.get("toggle"):  # one train for both edges
+        out = [dict(p, op="both") for p in out if p["op"] == "open"]
+    return out
+
+
+def read_schedule(spec_path, data: dict, lead: int = 4) -> list[dict]:
+    """Schedule events from timing's {"events": [...]}, scripts.pulses' trains (each started
+    `lead` ticks after its input edge) or pulses relative to each edge {"pulses": [...]}."""
+    if "trains" in data:
+        data = {"pulses": pulses_from_trains(data, lead)}
     if "events" in data:
         return data["events"]
     if "pulses" in data:
@@ -884,6 +909,26 @@ class Router:
             if log:
                 log(f"  {prob.targets[i].label()}: +{len(cand)} " + " ".join(e.label() for e in reversed(cand)))
         return els, out, failed
+
+
+def earliest(prob: Problem, pos: Pos) -> int | None:
+    """A lower bound on the tick after the input edge that wiring through the free cells could
+    power `pos`: an observer, the note block it powers and a trapdoor beside that carry a change
+    three cells in 2 gt, and nothing the router places is faster."""
+    from collections import deque
+    dist = {prob.source: 0}
+    todo = deque([prob.source])
+    goal = {q for z in (pos, add(pos, UP)) for q in nbrs(z)}
+    best = None
+    while todo:
+        c = todo.popleft()
+        for n in nbrs(c):
+            if n in prob.free and n not in dist:
+                dist[n] = dist[c] + 1
+                if n in goal and (best is None or dist[n] < best):
+                    best = dist[n]
+                todo.append(n)
+    return None if best is None else 2 * -(-best // 3)
 
 
 def downstream(els, start: El) -> dict:

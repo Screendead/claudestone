@@ -9,8 +9,9 @@
 <spec> is a door spec holding the fixed parts: pistons, door blocks, the hallway and the input
 fixture (`--strip` makes one from a wired door). With `--seeded`, wiring already in it is kept
 and the router adds the rest. The schedule is scripts.timing's JSON ({"events": [{"tick",
-"piston", "fire"}]}, door_cycle ticks, as `timing --extract` writes them) or pulses relative to
-each input edge ({"pulses": [{"piston": [x, y, z], "at": [6, 18], "length": 2}]}). The router
+"piston", "fire"}]}, door_cycle ticks, as `timing --extract` writes them), scripts.pulses --json
+(its trains start --lead ticks after each input edge), or pulses relative to each input edge
+({"pulses": [{"piston": [x, y, z], "at": [6, 18], "length": 2}]}). The router
 replays it with the pistons scripted, routes a pulse to every extend and retract on time from
 the input (observers, note blocks, iron trapdoors, repeaters), runs the wired build on redsim
 unscripted, bans what redsim shows at fault and routes again, with restarts until --seconds,
@@ -154,6 +155,8 @@ def main(argv=None) -> int:
     ap.add_argument("--region", help="the cells the router may use, x,y,z:x,y,z (default: the plane of the doorway)")
     ap.add_argument("--grow", type=int, default=1, help="cells around the fixed parts' box (default 1)")
     ap.add_argument("--kinds", default="obs,note,trap,rep")
+    ap.add_argument("--lead", type=int, default=4,
+                    help="for a scripts.pulses schedule: ticks from each input edge to its train's first pulse (default 4)")
     ap.add_argument("--seconds", type=float, default=60, help="search time per job (default 60)")
     ap.add_argument("--jobs", type=int, default=4, help="parallel searches, one seed each (default 4)")
     ap.add_argument("--first", action="store_true", help="stop each job at its first routing redsim passes")
@@ -172,7 +175,7 @@ def main(argv=None) -> int:
         return 0
     if not a.schedule:
         ap.error("--schedule is required")
-    schedule = pr.read_schedule(path, json.loads(Path(a.schedule).read_text()))
+    schedule = pr.read_schedule(path, json.loads(Path(a.schedule).read_text()), a.lead)
     seeded = a.seeded or a.check
     kinds = tuple(a.kinds.split(","))
     prob = pr.load_problem(path, schedule, a.region, a.grow, seeded)
@@ -220,7 +223,11 @@ def main(argv=None) -> int:
         print("not served:")
         why_spec = spec if out_path is None else fileformat.load(out_path)
         for tg, arr in bad[:4]:
-            print(f"  {tg.label()} (got {arr}); scripts.why:")
+            soon = pr.earliest(prob, tg.pos)
+            print(f"  {tg.label()} (got {arr}); "
+                  + (f"nothing the router places reaches it before +{soon}" if soon is not None
+                     else "no free cell beside it is reachable from the input")
+                  + "; scripts.why on the routing:")
             print("\n".join(why_lines(out_path or path, why_spec, tg)))
     return 0 if not bad and not extra else 1
 
