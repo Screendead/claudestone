@@ -44,6 +44,8 @@ def generated_extenders():
     yield compact.driver_spec()
     yield compact.burst_spec()
     yield compact.split_spec()
+    yield compact.full_spec(False, "extender_up4_compact")
+    yield compact.full_spec(True, "extender_up4_compact_lever")
     yield stack.driver_spec(True, G=q.G, first=q.first, plen=q.plen)
     yield stack.driver_spec(False, G=q.G, first=q.first, plen=q.plen)
     yield layout.full_spec(layout.Params(), False, "extender_up4_rod")[0]

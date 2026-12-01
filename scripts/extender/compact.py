@@ -229,6 +229,85 @@ def split_spec(name: str = "extender_up4_compact_split_drivers", k0: int = 6, z:
     return spec
 
 
+GLOW = "glowstone"
+DUST = "redstone_wire[east=side,west=side,north=side,south=side]"
+LEVER_CELL, INPUT_BLOCK = (2, -1, -1), (2, -1, 0)
+
+
+def ladder() -> dict:
+    """East of the level repeaters: the input block under a dust ladder on glowstone, so the lever's level reaches
+    all four level repeaters in the same tick, and a note block beside the input block that an observer under the
+    column watches: it hands each lever edge to the west side as a 2 gt pulse."""
+    b = {INPUT_BLOCK: STONE, (2, 0, 0): DUST, (1, -1, 0): "note_block", (0, -1, 0): "observer[facing=east]"}
+    for y in (1, 3, 5):
+        b[(2, y, 0)] = GLOW
+        b[(2, y + 1, 0)] = DUST
+        b[(3, y - 1, 0)] = GLOW
+        b[(3, y, 0)] = DUST
+    return b
+
+
+def burst_generator() -> dict:
+    """West, under and beside the splitter. The edge pulse runs west under three repeaters (note block, two
+    observers, a block with dust on it). East of the dust, repeaters of 4, 1 and 4 ticks give source 0 one 8 gt
+    pulse that ends 2 gt after phase A's second pulse. Above the dust an observer starts three 4-tick repeaters
+    running west; observers on the first and third fire on both edges of the 8 gt pulse, four pulses 8 gt apart,
+    onto a dust line that feeds the splitter's repeater."""
+    b = {(-1, -1, 0): "note_block", (-2, -1, 0): "observer[facing=east]", (-3, -1, 0): "observer[facing=east]",
+         (-4, -1, 0): STONE, (-4, 0, 0): DUST_EW,
+         (-3, 0, 0): "repeater[facing=west,delay=4]", (-2, 0, 0): "repeater[facing=west,delay=1]",
+         (-1, 0, 0): "repeater[facing=west,delay=4]",
+         (-4, 1, 0): "observer[facing=down]", (-4, 2, 0): STONE,
+         (-4, 4, 0): "repeater[facing=west,delay=1]", (-4, 3, 0): STONE}
+    for x in (-5, -6, -7):
+        b[(x, 2, 0)] = "repeater[facing=east,delay=4]"
+        b[(x, 1, 0)] = STONE
+        b[(x, 4, 0)] = DUST_EW
+    b |= {(-5, 3, 0): "observer[facing=down]", (-7, 3, 0): "observer[facing=down]", (-6, 3, 0): STONE}
+    return b
+
+
+def design() -> dict:
+    d = column() | holds() | splitter() | ladder() | burst_generator()
+    d[(1, -1, 0)] = "note_block"
+    del d[(0, -1, 0)]
+    d[(0, -1, 0)] = "observer[facing=east]"
+    return d
+
+
+def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 80, down: int = 120) -> Spec:
+    """The whole build on one input: a lever on the input block's north face, or a fixture repeater in its place."""
+    at = lambda p: (p[0] + 7, p[1] + 2, p[2] + 2)
+    blocks = design()
+    fl = floor(ROD, -7, 3)
+    extra = {LEVER_CELL: "lever[face=wall,facing=north,powered=false]"} if lever else {
+        LEVER_CELL: "repeater[facing=north,delay=1]", (2, -2, -1): STONE}
+    spec = Spec(name, Build(), description=(
+        "A compact upward 4-block sticky-piston extender in one vertical slice: four stacked sticky pistons under a "
+        "3-block honey rod, level repeaters on one side, a note-block pulse splitter and its burst generator on the "
+        f"other. Driven by {'a lever' if lever else 'a repeater'} on the input block."))
+    for p, st in (blocks | fl | extra).items():
+        spec.build.place(at(p), st)
+    spec.fixtures |= {at(p) for p in fl}
+    spec.update_pass = "strict"  # a placement update on a watched block would start the burst
+    if lever:
+        spec.named["lever"] = at(LEVER_CELL)
+    else:
+        spec.fixtures |= {at(p) for p in extra}
+        spec.inputs["in"] = at((2, -1, -2))
+    for q, st in blocks.items():
+        if st.startswith("repeater"):
+            spec.named["r_{}_{}".format(*q).replace("-", "m")] = at(q)
+    col = lambda ext: {q: st for q, st in column(ROD, ext).items() if q[1] >= 0}
+    steps = []
+    for _ in range(cycles):
+        steps += [{"use": "lever"} if lever else {"drive": {"in": 1}}, {"wait": up}] + rest_check(col(True), at)
+        steps += [{"use": "lever"} if lever else {"drive": {"in": 0}}, {"wait": down}] + rest_check(col(False), at)
+    steps += [{"wait": 100}] + rest_check(col(False), at)
+    spec.tests = [{"name": f"{cycles} cycles", "settle": 80, "steps": steps}]
+    return spec
+
+
 def program_spec(name: str, rise: str, fall: str, rod: int = ROD, cycles: int = 2, tail: int = 30) -> Spec:
     """The column with a repeater source per name used in the two programs, east (e<h>) or west (w<h>) of the
     column at height h. A program is space-separated events `<source>@<gt>` (on and stay on), `<source>@<gt>-`
@@ -284,6 +363,9 @@ if __name__ == "__main__":
         order = sys.argv[2] if len(sys.argv) > 2 else "642424"
         kw = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
         write(driver_spec(order=order, **kw))
+    elif what == "full":
+        write(full_spec(False, "extender_up4_compact", cycles=int(sys.argv[2]) if len(sys.argv) > 2 else 3))
+        write(full_spec(True, "extender_up4_compact_lever", cycles=int(sys.argv[2]) if len(sys.argv) > 2 else 3))
     elif what == "split":
         write(split_spec(**{k: int(v) for k, v in (a.split("=") for a in sys.argv[2:])}))
     elif what == "burst":
