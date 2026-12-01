@@ -166,14 +166,14 @@ def dominated(p, q):  # q dominates p
 
 def consider(cand_bytes, met):
     e, box, r0, c0, r1, c1, pistons, ot, ct, chain = (int(x) for x in met)
+    pt = (box, pistons, ot + ct)
+    if any(dominated(pt, f['point']) or f['point'] == pt for f in frontier.values()):
+        return  # decided by its metrics alone: seeded chains send many records
     d = door.from_bytes(bytes(cand_bytes))
     k = key_of(d, r0, c0, r1, c1)
     if k in seen:
         return
     seen.add(k)
-    pt = (box, pistons, ot + ct)
-    if any(dominated(pt, f['point']) or f['point'] == pt for f in frontier.values()):
-        return
     entry = {'point': pt, 'box': box, 'bbox': [r0, c0, r1, c1], 'pistons': pistons, 'open_t': ot, 'close_t': ct,
              'found_s': round(time.time() - began, 1), 'seed': a.seed, 'chain': chain,
              'cand': door.to_json(geo, d), 'picture': door.picture(geo, d, (r0, c0, r1, c1)), 'commands': door.commands(d, geo)}
