@@ -360,3 +360,57 @@ non-decreasing function of the source's level (dust is the best source level les
   - `two_inputs` 4
   - `mixed`, `stale`, `unnotified`, `burnout`, `overflow`, `no_rest` 0
 - Without the phase order, `member` alone flags about 3% of cases.
+
+## Speed (not settled: the 12-thread twin could not run)
+| Run | Cases/s |
+|---|---|
+| GPU, 10^7, launches of 2^15 ids (block 32, 16 blocks an SM), 2 reps | 4.986e5, 5.014e5; longest launch 72 ms |
+| GPU, cases built only (layout, netlist, rest state), 10^7 | 5.27e6 |
+| Laptop twin, 1 core, 3 x 10^5 | 4.05e4 |
+| Laptop twin, 6 threads, 10^6 | 2.31e5 |
+| Desktop twin, 12 threads | not run |
+
+- The desktop twin needs the desktop's search CPU slots, and all 12 were held by the search-size
+  jobs (k = 4 and k = 8) for the whole session.
+  - The command, ready to run: `python -m scripts.remote_run gpu/g2twin --jobs 12 --memory 4g -- sh run.sh
+    sh -c './g2_twin verify 1e6 12 twin_g2.bin && ./g2_twin bench 1e7 12 && ./g2_twin bench 1e6 1'`
+    (after `sh gpu/g2_make.sh`).
+  - It gives the 3x verdict, and a third witness: its `twin_g2.bin` must equal `g2_gpu.bin` (`cmp`).
+- **Bounds, none of them measured on the desktop:**
+  - Against 12 uncontended laptop cores (4.86e5), the GPU is **1.0x**.
+  - G1 found a desktop thread worth 0.47 of a laptop core, and 12 desktop threads worth 6.3 one-thread
+    runs. That would put the desktop twin near 1.2e5 and the GPU near **4x**. This is an estimate only.
+  - Until the twin runs, the 3x bar is not shown.
+- **Where the GPU loses:**
+  - It builds cases (layout, netlist and rest state) at 5.27e6/s, but runs their 60 ticks at about a
+    tenth of that.
+  - The case state lives in local memory (4,480 bytes a thread, 72 registers). Throughput rises with
+    resident threads up to 512 an SM and is flat beyond it, at any block shape.
+  - Preferring L1 changed nothing. Walking dust and readers from their own lists, and a fast path for
+    groups that move no level, gained 10%, with the same bytes out.
+
+## How to rerun G2
+```
+sh gpu/g2_make.sh
+python -m scripts.remote_run gpu/g2run --gpus --jobs 2 --memory 4g -- sh -c 'python3 g2_gpu.py verify 1e6 && python3 g2_gpu.py bench 1e7'
+python -m scripts.remote_run gpu/g2twin --jobs 12 --memory 4g -- sh run.sh sh -c './g2_twin verify 1e6 12 twin_g2.bin && ./g2_twin bench 1e7 12 && ./g2_twin bench 1e6 1'
+cmp gpu/g2run/g2_gpu.bin gpu/g2twin/twin_g2.bin
+(cd redsim && cargo build --release --bin g2ref)
+python gpu/g2_authority.py redsim --seed 7 --count 10200 --origins 3 --mirror
+python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
+```
+
+## Next, by what the data says
+- **Comparator priority:** the load barely exercises it (the mutation went unseen). Add a motif of a
+  comparator feeding a diode beside other ticks of its tick.
+- **Lamps:** most flags are `lamp_race`. A lamp holds no signal, so the possible second tick could
+  be followed exactly (two lamp states), not flagged.
+- **Observers:** an observer's pulse is a scheduled tick (priority 0, 2 ticks) set off by a shape
+  update, not a neighbour update. Its watched cell is static here, so the same set argument applies
+  once shape updates are in the masks. It is the natural next part.
+- **Drivers beside dust:** a driver changes a wire's shape, which the netlist fixes at compile time.
+  Two shapes per wire (driver on, driver off) would admit it.
+- **Pistons:** they hand off to G1. The netlist's notify masks give the update that `checkIfExtend`
+  needs, but block events and moving blocks change the netlist itself.
+- **Speed:** shrink the hot state (a node record of a few bytes), and run each tick's groups for all
+  of a warp's cases in step, before taking the ratio again.
