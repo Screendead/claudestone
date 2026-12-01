@@ -163,4 +163,10 @@ class SimRig:
 
     @property
     def display(self):
+        """Where spec.run sends a plot's status-sign text: nowhere."""
         return self
+
+    def cmd(self, command: str) -> str:
+        if command.startswith("data merge entity") or command.startswith("title"):
+            return ""
+        raise Unsupported(f"command not modelled: {command}")

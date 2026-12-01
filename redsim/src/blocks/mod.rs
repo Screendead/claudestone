@@ -86,9 +86,10 @@ pub fn kind(state: BlockState) -> Kind {
     kinds().kind[state.block().0 as usize]
 }
 
-/// Whether the simulator ports this block's behaviour completely.
+/// Whether the simulator ports this block's behaviour completely. Randomly ticking states are
+/// refused: the harness runs random_tick_speed 3, and random ticks are not modelled.
 pub fn supported(state: BlockState) -> bool {
-    kind(state) != Kind::Unported
+    kind(state) != Kind::Unported && !state.is_randomly_ticking()
 }
 
 pub fn is_redstone_conductor(_level: &Level, state: BlockState, _pos: BlockPos) -> bool {

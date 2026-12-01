@@ -83,7 +83,7 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
     let span = (max.x - min.x, max.y - min.y, max.z - min.z);
     let dmax = BlockPos::new(dest.x + span.0, dest.y + span.1, dest.z + span.2);
     let intersects = !(dmax.x < min.x || dest.x > max.x || dmax.y < min.y || dest.y > max.y || dmax.z < min.z || dest.z > max.z);
-    if mode != CloneMode::Force && intersects {
+    if mode == CloneMode::Normal && intersects {
         return None; // ERROR_OVERLAP
     }
     let offset = (dest.x - min.x, dest.y - min.y, dest.z - min.z);
