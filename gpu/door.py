@@ -1,0 +1,192 @@
+"""The door screen's CPU twin from Python (ctypes over doorlib.c, built on first use): candidates as
+JSON, their scores and frames, their firing schedules for g1.fire, and harness cases for the server.
+
+A candidate's JSON: geo [w, h, m]; cells, the closed board as {index: rest value} of the non-air
+region cells; open and close, toggles [phase tick, cell] in order (close is null when mirrored).
+"""
+
+import ctypes
+import subprocess
+from pathlib import Path
+
+import g1
+
+HERE = Path(__file__).resolve().parent
+LIB = HERE / "build" / "doorlib.so"
+N, CELLS = g1.N, g1.CELLS
+SLOTS, PHASE = 16, 16
+TICKS = 2 * PHASE
+RES = ("flags", "flag_tick", "hit", "door_left", "moving", "mismatch", "open_t", "close_t", "box", "r0", "c0", "r1", "c1",
+       "pistons", "energy")
+
+
+class Cand(ctypes.Structure):
+    _fields_ = [("cell", ctypes.c_ubyte * CELLS), ("no", ctypes.c_ubyte), ("nc", ctypes.c_ubyte), ("mirror", ctypes.c_ubyte),
+                ("pad", ctypes.c_ubyte), ("ot", ctypes.c_ubyte * SLOTS), ("oc", ctypes.c_ubyte * SLOTS),
+                ("ct", ctypes.c_ubyte * SLOTS), ("cc", ctypes.c_ubyte * SLOTS)]
+
+
+def lib():
+    if not hasattr(lib, "so"):
+        sources = [HERE / "g1.h", HERE / "door.h", HERE / "doorlib.c"]
+        if not LIB.exists() or LIB.stat().st_mtime < max(s.stat().st_mtime for s in sources):
+            LIB.parent.mkdir(exist_ok=True)
+            subprocess.run(["cc", "-O2", "-shared", "-fPIC", "-o", str(LIB), str(HERE / "doorlib.c")], check=True)
+        lib.so = ctypes.CDLL(str(LIB))
+        sz = (ctypes.c_int * 3)()
+        lib.so.door_sizes(sz)
+        assert sz[0] == ctypes.sizeof(Cand), (sz[0], ctypes.sizeof(Cand))
+    return lib.so
+
+
+def region(geo, i):
+    w, h, m = geo
+    r, c = divmod(i, N)
+    return 1 <= r <= h + 2 * m and 1 <= c <= w + 2 * m
+
+
+def doorway(geo, i):
+    w, h, m = geo
+    r, c = divmod(i, N)
+    return m < r <= m + h and m < c <= m + w
+
+
+def cand(geo, cells: dict, open_, close=None, fix=True) -> Cand:
+    d = Cand()
+    for i in range(CELLS):
+        d.cell[i] = cells.get(i, g1.K_AIR) if region(geo, i) else g1.K_OBS
+    d.no, d.mirror = len(open_), close is None
+    for k, (t, c) in enumerate(open_):
+        d.ot[k], d.oc[k] = t, c
+    if close is not None:
+        d.nc = len(close)
+        for k, (t, c) in enumerate(close):
+            d.ct[k], d.cc[k] = t, c
+    if fix:
+        lib().door_fix_c((ctypes.c_int * 3)(*geo), ctypes.byref(d))
+    return d
+
+
+def from_bytes(b: bytes) -> Cand:
+    return Cand.from_buffer_copy(b)
+
+
+def to_json(geo, d: Cand) -> dict:
+    return {"geo": list(geo), "cells": {str(i): d.cell[i] for i in range(CELLS) if region(geo, i) and d.cell[i] != g1.K_AIR},
+            "open": [[d.ot[k], d.oc[k]] for k in range(d.no)],
+            "close": None if d.mirror else [[d.ct[k], d.cc[k]] for k in range(d.nc)]}
+
+
+def from_json(j: dict) -> tuple:
+    geo = tuple(j["geo"])
+    return geo, cand(geo, {int(i): v for i, v in j["cells"].items()}, j["open"], j["close"], fix=False)
+
+
+def score(geo, d: Cand, frames=False):
+    o = (ctypes.c_int * 15)()
+    fr, fd = ((ctypes.c_ushort * (CELLS * (TICKS + 1)))(), (ctypes.c_ubyte * (CELLS * (TICKS + 1)))()) if frames else (None, None)
+    lib().door_score_c((ctypes.c_int * 3)(*geo), ctypes.byref(d), o, fr, fd)
+    r = dict(zip(RES, o))
+    r["flags"] = [f for i, f in enumerate(g1.FLAGS) if r["flags"] >> i & 1]
+    return (r, fr, fd) if frames else r
+
+
+def schedules(d: Cand):
+    """The toggles of each phase as the evaluator runs them."""
+    op = [(d.ot[k], d.oc[k]) for k in range(d.no)]
+    if d.mirror:
+        last = op[-1][0] if op else 0
+        cl = [(last - t, c) for t, c in reversed(op)]
+    else:
+        cl = [(d.ct[k], d.cc[k]) for k in range(d.nc)]
+    return op, cl
+
+
+def commands(d: Cand):
+    """[(global tick, cell, on)] in order: a toggle sets the driver behind its cell if none is there."""
+    drv = {i for i in range(CELLS) if d.cell[i] & 7 in (g1.K_PISTON, g1.K_STICKY) and d.cell[i] & g1.C_EXT}
+    out = []
+    for ph, sched in enumerate(schedules(d)):
+        for t, c in sched:
+            on = c not in drv
+            (drv.add if on else drv.discard)(c)
+            out.append((ph * PHASE + t, c, int(on)))
+    return out
+
+
+def fire_events(d: Cand):
+    """The firing schedule of a candidate's commands, for g1.fire: each command's event, in order."""
+    return [(t, c, 0 if on else 1) for t, c, on in commands(d)]
+
+
+GLYPH = {g1.K_AIR: "..", g1.K_OBS: "##", g1.K_STONE: "St", g1.K_SLIME: "Sl", g1.K_HONEY: "Ho"}
+ARROW = "v^<>"  # facings 0..3: down, up, -col, +col
+
+
+def glyph(v: int) -> str:
+    k = v & 7
+    if k in GLYPH:
+        return GLYPH[k]
+    a = ARROW[v >> 3 & 3]
+    if k == g1.K_HEAD:
+        return ("H" if v & g1.C_EXT else "h") + a
+    return ("P" if k == g1.K_STICKY else "p") + a + ("+" if v & g1.C_EXT else "")
+
+
+def picture(geo, d: Cand, box=None) -> list[str]:
+    """The closed board, top row first. p/P piston/sticky (+ extended and driven), h/H heads,
+    St stone, Sl slime, Ho honey; arrows give facing; the doorway's cells are in brackets."""
+    w, h, m = geo
+    r0, c0, r1, c1 = box or (1, 1, h + 2 * m, w + 2 * m)
+    rows = []
+    for r in range(r1, r0 - 1, -1):
+        cells = []
+        for c in range(c0, c1 + 1):
+            i = r * N + c
+            s = glyph(d.cell[i])
+            cells.append(f"[{s:3}]" if doorway(geo, i) else f" {s:3} ")
+        rows.append("".join(cells).rstrip())
+    return rows
+
+
+# ---- harness cases ----------------------------------------------------------------------------
+
+def case(geo, d: Cand, plane: str, origin) -> dict:
+    """The candidate as one harness case: the closed board and its drivers placed strict, then the
+    open and close commands on one timeline of 2 * PHASE ticks."""
+    w, h, m = geo
+    faces, at = g1.PLANES[plane]
+    rw, rh = w + 2 * m, h + 2 * m
+    blocks = []
+    for i in range(CELLS):
+        r, c = divmod(i, N)
+        if c > rw + 1 or r > rh + 1 or d.cell[i] == g1.K_AIR:
+            continue
+        blocks.append([*at(c, r, 1), g1.state_of(d.cell[i], faces)])
+        if d.cell[i] & 7 in (g1.K_PISTON, g1.K_STICKY) and d.cell[i] & g1.C_EXT:
+            blocks.append([*at(c, r, 0), "redstone_block"])
+    blocks.sort()
+    inputs = [[t, *at(c % N, c // N, 0), "redstone_block" if on else "air", False] for t, c, on in commands(d)]
+    return {"origin": list(origin), "place": "strict", "ticks": TICKS, "tripwire": True, "blocks": blocks, "inputs": inputs,
+            "box": [[0, 0, 0], list(at(rw + 1, rh + 1, 1))], "g1": {"profile": "wall", "plane": plane}}
+
+
+def twin_frames(geo, d: Cand, plane: str):
+    """The twin's frames of the case, as g1.run gives them: {local cell: view} per frame, up to the
+    end or the tick a flag was raised in; and the score."""
+    w, h, m = geo
+    faces, at = g1.PLANES[plane]
+    r, fr, fd = score(geo, d, frames=True)
+    last = TICKS if not r["flags"] else r["flag_tick"]
+    out = []
+    for k in range(last + 1):
+        f = {}
+        for rr in range(h + 2 * m + 2):
+            for c in range(w + 2 * m + 2):
+                i = rr * N + c
+                if (v := g1._model_view(fr[k * CELLS + i], k, faces)) != g1.AIR:
+                    f[at(c, rr, 1)] = v
+                if fd[k * CELLS + i]:
+                    f[at(c, rr, 0)] = ("redstone_block", ())
+        out.append(f)
+    return out, r
