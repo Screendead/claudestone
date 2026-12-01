@@ -44,6 +44,11 @@ run against the real classes).
   drive) both predict all 15 observed outcomes at three origins: main (sat3, 2026-11-21, from
   events.jsonl), the old mux plot (240,56,-96; 2026-09-30, inferred from showroom.log and
   plots.py), and mechanics_4 (370,56,-270), predicted blind and then run on dsat2 (5 of 5).
-- SimRig: 51 library tests built from ported blocks run through spec.run in their own plots and
-  agree with the server's verdict; 48 of them also match every frame of the server's trace (3
-  server traces predate their spec); 86 tests need blocks or steps not ported yet.
+- Piston tier (`run_specs.py --piston-tier`, every mechanics spec with a piston, slime, honey or
+  observer): 154 tests agree with the server's verdict and match every frame of its trace
+  (traces taken on a Docker satellite on 2026-12-01 where the old ones predated their spec);
+  44 need blocks or steps not ported (containers, shelves, copper, pressure plates, rails, and
+  one check for a dropped item entity). The ten wave-2 mechanics specs (40 tests, on the
+  mechanics-wave2 branch) agree frame for frame too; the nine resolver checks pass as cargo tests.
+- Whole library (`--all-supported`): 844 tests agree, none disagree; 545 of them match every
+  frame and 299 have a server trace older than their spec, so only their verdict is compared.
