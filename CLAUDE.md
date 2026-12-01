@@ -39,6 +39,7 @@ python -m tools.plane_door PICTURE.txt > <spec>.redstone.yaml   # a one-plane do
 python -m scripts.patterns [<name> | --for <spec> | --score <spec>... | --check]   # the pattern book (docs/PATTERNS.md): multi-duty idioms, and which fit a spec's one-job blocks
 python -m scripts.why_check --sat dsatN <spec>...   # redsim's causal log against the microscope's update order
 python -m scripts.timing <spec> [--test T] [--png F] [--extract F.json | --edit "x,y,z: 26->28; ..." | --schedule F.json | --trace]   # tick chart of piston firings; replay an edited firing schedule (redsim)
+python -m scripts.pulses <spec> [--toggle] [--max-ops N] [--width 2] [--no-holds] [--json F.json]   # a door's piston firing order (exhaustive to N ops) and shortest gaps (redsim)
 python -m scripts.render <spec> [--layers] [--iso] [--front] [--frames <test> [--sim]] [--colour duty --duty FILE] [--side-by-side A B]   # PNG/GIF pictures of a build for a vision model (renders/, offline)
 python -m scripts.journal {add,search,list,show}   # design notebook: ideas tried and why they failed (database set by $REDSTONE_JOURNAL)
 python -m scripts.servers {start,stop,status} [laptop|docker|all]   # satellites
@@ -56,7 +57,8 @@ python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subje
 python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
 python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
-python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--write [PATH]]   # fill a sketch's holes: every fill against its tests (redsim), best first; docs/AUTHORING.md
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--grow-all] [--write [PATH]]   # fill a sketch's holes (grow: N adds up to N cells in a region): every fill against its tests (redsim), best first, else the nearest misses with a score; docs/AUTHORING.md
+python -m scripts.fill <spec> --score     # share of the screen's checks a concrete spec holds (partial credit to anneal on)
 python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
@@ -127,7 +129,8 @@ satellite if one ran it). Every other plot on main is a showroom (`redstone/show
 called from conftest teardown with plain commands, no main lock): each variant ever tested
 there stands in its own slot under a `text_display` label (tags `showroom`, `<plot>`,
 `sr_<spec>`; green/red/yellow for passed/failed/not fully run). `ref_*` specs stand only in
-`references`, labelled `<folder>: <spec>`, and nothing else does; a redraw drops misplaced
+`references`, labelled `<folder>: <spec>`, and nothing else does; specs from `$REDSTONE_SPEC_PATH`
+(outside `library/`, possibly private) never stand on main; a redraw drops misplaced
 entries and those whose file is gone. Slots, sizes and results
 are in `server/showroom/<plot>.json`, errors in `server/showroom.log`;
 `python -m scripts.showroom rebuild [<plot>]` redraws from those files and the library.

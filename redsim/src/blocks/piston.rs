@@ -16,6 +16,13 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos) {
 }
 
 pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockState) {
+    if level.scripted && !old.is(state.block()) && level.get_block_entity(pos).is_none() {
+        if let Some(i) = level.on_landing.iter().position(|(p, _)| *p == pos) {
+            if fire(level, pos, level.on_landing[i].1) {
+                level.on_landing.remove(i);
+            }
+        }
+    }
     if !level.scripted && !old.is(state.block()) && level.get_block_entity(pos).is_none() {
         check_if_extend(level, pos, state);
     }
