@@ -209,15 +209,13 @@ def test_generated_batches_repeat_and_stand_apart():
     assert {c["wall"] for c in a} == {"x", "z"} and {c["place"] for c in a} == {"strict", "all"}
 
 
-def test_agent_ticks_read_as_a_region_file_lists_them(tmp_path, monkeypatch):
+def test_agent_lists_read_as_a_region_file_and_checked_against_each_other(tmp_path, monkeypatch):
     from redstone.oracle import microscope
 
     monkeypatch.setattr(microscope, "DIR", tmp_path / "none")
     with pytest.raises(RuntimeError, match="without the agent"):
         microscope.arm(True)
     monkeypatch.setattr(microscope, "DIR", tmp_path)
-    microscope.arm(True)
-    assert (tmp_path / "on").exists()
     tick = lambda x, z, o, t: {"i": "minecraft:repeater", "x": x, "y": 73, "z": z, "t": t, "p": -1, "o": o}
     # The agent lists ticks in the order they will run; a region file chunk by chunk, each in sub-tick order.
     (tmp_path / "ticks.jsonl").write_text('{"g":7,"block_ticks":[]}\n' + json.dumps(
@@ -227,5 +225,23 @@ def test_agent_ticks_read_as_a_region_file_lists_them(tmp_path, monkeypatch):
     assert microscope.pending(7, [(8, 8)]) == []
     with pytest.raises(RuntimeError, match="nothing for game time 9"):
         microscope.pending(9, [(8, 8)])
-    microscope.arm(False)
-    assert not (tmp_path / "on").exists()
+
+    # Armed at game time 7: the placement, then level ticks 0 and 1, then a command before tick 2.
+    (tmp_path / "events.log").write_text("\n".join([
+        "T 7", "N 141 73 140 minecraft:repeater minecraft:stone", "P 141 73 140 minecraft:repeater 2 -1 9", "T 7",
+        "L", "U 141 73 140 east 142 73 140 minecraft:air", "T 8",
+        "P 9 9 9 minecraft:oak_leaves 1 0 15", "L", "S 500 73 0 minecraft:repeater", "S 141 73 140 minecraft:repeater", "S 9 9 9 minecraft:oak_leaves",
+        "Q 3 4 5 minecraft:piston 0 2", "E 3 4 5 minecraft:piston 0 2", "P 3 4 6 minecraft:oak_leaves 1 0 16", "T 9",
+        "P 1 2 3 minecraft:observer 1 -3 20", "T 9", "L", "S 1 2 3 minecraft:observer", "S 3 4 6 minecraft:oak_leaves", "T 10"]) + "\n")
+    seen = microscope.events(7)
+    assert sorted(seen) == [-1, 0, 1, 2] and seen[-1][0] == seen[-1][-1] == "T 7" and seen[0] == ["L", "U 141 73 140 east 142 73 140 minecraft:air", "T 8"]
+    assert seen[1][-3:] == ["T 9", "P 1 2 3 minecraft:observer 1 -3 20", "T 9"]
+    leaves = {"i": "minecraft:oak_leaves", "x": 3, "y": 4, "z": 6, "t": 1, "p": 0, "o": 16}
+    due = {**microscope.listed(), 9: [leaves], 10: []}
+    # Tick 0 ran nothing and none was due. Tick 1 ran the two listed a tick from due, the older first, then the one an input
+    # scheduled before the level tick began. Tick 2 ran the one a command scheduled, of a higher priority, first.
+    assert microscope.run_order(7, 2, due, seen) == {"ticks_checked": 3, "ticks_skipped": 0, "ticks_out_of_order": 0,
+                                                     "scheduled_ticks_run": 5, "events": 13}
+    swapped = {**seen, 2: ["L", "S 3 4 6 minecraft:oak_leaves", "S 1 2 3 minecraft:observer", "T 10"]}
+    assert microscope.run_order(7, 2, due, swapped)["ticks_out_of_order"] == 1
+    assert microscope.run_order(7, 2, {**due, 9: [{**leaves, "t": 0}]}, seen)["ticks_skipped"] == 1

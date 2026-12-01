@@ -9,6 +9,19 @@ While /srv/microscope/on exists in the container the agent appends a line a tick
 /srv/microscope/ticks.jsonl: {"g": game time, "block_ticks": [{i, x, y, z, t, p, o}]}, the
 block ticks pending when the tick ended in the order they will run (t: ticks until due, p:
 priority, o: sub-tick order).
+
+While /srv/microscope/log exists it appends to /srv/microscope/events.log what the overworld
+does, in the order it does it, a line each:
+
+    S x y z block                       a scheduled tick runs
+    P x y z block delay priority order  a tick is scheduled
+    Q x y z block a b                   a block event is queued
+    E x y z block a b                   a block event runs
+    N x y z block changed               the block at x y z is told a neighbour, of block `changed`, changed
+    U x y z direction nx ny nz block    the block at x y z is told its neighbour at nx ny nz is now `block`
+    L                                   a level tick that will run begins: what precedes it in its
+                                        server tick, a function or a command did
+    T time                              a server tick ended at this game time
 """
 
 import fcntl
@@ -72,29 +85,85 @@ def start(name: str, timeout: float = 120) -> str:
 
 
 def loaded(name: str) -> bool:
-    """Whether satellite `name`'s server hooked the level tick."""
+    """Whether satellite `name`'s server took the agent's hooks, in all three classes."""
     from .. import docker_sats
 
-    return b"[microscope] hooked" in docker_sats.docker("logs", name, merge=True, check=False).stdout
+    return docker_sats.docker("logs", name, merge=True, check=False).stdout.count(b"[microscope] hooked") == 3
 
 
 # ---- in the container -----------------------------------------------------------------------
 
-def arm(on: bool) -> None:
+def arm(ticks: bool, events: bool = False) -> None:
+    """Start or stop the agent's two lists. A list starts empty, and is there to read once this returns."""
     if not DIR.is_dir():
         raise RuntimeError("this server runs without the agent: start it with redstone.oracle.microscope")
-    (DIR / "on").touch() if on else (DIR / "on").unlink(missing_ok=True)
+    for wanted, flag, out in ((ticks, "on", "ticks.jsonl"), (events, "log", "events.log")):
+        if not wanted:
+            (DIR / flag).unlink(missing_ok=True)
+            continue
+        (DIR / out).unlink(missing_ok=True)
+        (DIR / flag).touch()
+        # The agent looks at the end of each server tick, frozen or not.
+        deadline = time.time() + 5
+        while not (DIR / out).exists():
+            if time.time() > deadline:
+                raise RuntimeError(f"the agent did not start {out}")
+            time.sleep(0.001)
+
+
+def listed() -> dict[int, list[dict]]:
+    """The agent's pending block ticks by game time, each list in the order the ticks will run."""
+    return {entry["g"]: entry["block_ticks"] for entry in map(json.loads, (DIR / "ticks.jsonl").read_text().splitlines())}
 
 
 def pending(gametime: int, chunks: list[tuple[int, int]]) -> list[dict]:
     """The agent's block ticks at the end of the tick that made the game time `gametime`, as a
     region file lists them: {i, p, t, x, y, z}, chunk by chunk, each chunk's in sub-tick order."""
-    lines = (DIR / "ticks.jsonl").read_text().splitlines()
-    found = next((entry for entry in map(json.loads, reversed(lines)) if entry["g"] == gametime), None)
+    found = listed().get(gametime)
     if found is None:
         raise RuntimeError(f"the agent wrote nothing for game time {gametime}")
     return [{k: v for k, v in tick.items() if k != "o"} for chunk in chunks
-            for tick in sorted((t for t in found["block_ticks"] if (t["x"] >> 4, t["z"] >> 4) == chunk), key=lambda t: t["o"])]
+            for tick in sorted((t for t in found if (t["x"] >> 4, t["z"] >> 4) == chunk), key=lambda t: t["o"])]
+
+
+def events(start: int) -> dict[int, list[str]]:
+    """The agent's event lines by level tick, for a run armed at game time `start`: -1 holds
+    what happened before the first tick (the placement), k what happened between frame k and
+    frame k + 1: tick k's inputs and level tick k, then its `T` line, then whatever commands
+    did before the next tick, each server tick of them closed by a `T` line of its own."""
+    out: dict[int, list[str]] = {}
+    held: list[str] = []
+    for line in (DIR / "events.log").read_text().splitlines():
+        held.append(line)
+        if line.startswith("T "):
+            out.setdefault(int(line[2:]) - start - 1, []).extend(held)
+            held = []
+    return out
+
+
+def run_order(start: int, ticks: int, due: dict[int, list[dict]], seen: dict[int, list[str]]) -> dict:
+    """The agent's two lists against each other: the scheduled ticks level tick k ran, in the
+    order it ran them, must be the ticks listed as one tick from due when the tick before
+    ended, with those scheduled a tick ahead or less since (by the placement, a command or an
+    input, before the level tick began), in order of priority and then of scheduling. A tick
+    before which one was overdue is left out of the count."""
+    checked = skipped = wrong = ran = 0
+    for k in range(ticks + 1):
+        lines, before, listing = seen.get(k, []), seen.get(k - 1, []), due.get(start + k)
+        if listing is None or any(t["t"] < 1 for t in listing):
+            skipped += 1
+            continue
+        since = before[next((n for n, line in enumerate(before) if line[0] == "T"), len(before)):]
+        since += lines[:next((n for n, line in enumerate(lines) if line[0] == "L"), 0)]
+        late = [line.split() for line in since if line[0] == "P"]
+        expected = sorted([(t["p"], t["o"], [str(t["x"]), str(t["y"]), str(t["z"]), t["i"]]) for t in listing if t["t"] == 1]
+                          + [(int(f[6]), int(f[7]), f[1:5]) for f in late if int(f[5]) <= 1])
+        runs = [line.split()[1:5] for line in lines if line[0] == "S"]
+        checked += 1
+        ran += len(runs)
+        wrong += runs != [tick for _, _, tick in expected]
+    return {"ticks_checked": checked, "ticks_skipped": skipped, "ticks_out_of_order": wrong, "scheduled_ticks_run": ran,
+            "events": sum(line[0] not in "LT" for lines in seen.values() for line in lines)}
 
 
 if __name__ == "__main__":
