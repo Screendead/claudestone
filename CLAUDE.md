@@ -338,9 +338,12 @@ trace → `package` data pack.
   down) when it starts, when it ends and after a run that tripped a wire. It disables and deletes its pack
   and restores the gamerules it set (`random_tick_speed 0`, `block_drops false`, a raised
   `max_command_sequence_length`) and the tick rate when it ends. `microscope.py` and `tools/microscope/` are
-  the microscope, a Java agent that adds one call at each return of `ServerLevel.tick` and, while
+  the microscope, a Java agent that adds calls to its probe in seven methods (`Agent.HOOKS`) and, while
   `/srv/microscope/on` exists, writes the block ticks pending at the end of every tick to
-  `/srv/microscope/ticks.jsonl`; a run with `microscope: true` carries them at each checkpoint. It is built
+  `/srv/microscope/ticks.jsonl` (a run with `microscope: true` carries them at each checkpoint) and, while
+  `/srv/microscope/log` exists, every scheduled tick, block event, neighbour update and shape update in the
+  order the server makes them to `/srv/microscope/events.log` (`microscope: "events"` returns them by level
+  tick, `"check"` only the two lists checked against each other). It is built
   on the laptop against `server/versions/` and `server/libraries/` into `server/microscope/`, and `start`
   replaces a dsat's container with one that loads it (no AOT cache then, so about 10 s to boot). It is never
   the judge and no test loads it: stop that dsat when done, since pytest takes any running one. `scripts/door2/subject.py` is the old Python simulator as a

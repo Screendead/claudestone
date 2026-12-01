@@ -91,26 +91,33 @@ kept was the missing support rule, not the dot.
 
 Commands show block states. They do not show the queues, so a difference is found as "tick t, cell c" and
 its cause is guessed. The microscope (`tools/microscope/`, `redstone/oracle/microscope.py`) is a Java agent
-in the same, otherwise unmodified server: it adds one call at each return of `ServerLevel.tick`, and while
-`/srv/microscope/on` exists it appends a line a tick to `/srv/microscope/ticks.jsonl` with the game time and
-every pending block tick in the order it will run (block, position, ticks until due, priority, sub-tick
-order). It reads the level and writes only that file. A run with `microscope: true` arms it and carries its
-list at each checkpoint as `agent_ticks`, beside the region file's `block_ticks`.
+in the same, otherwise unmodified server. It adds calls to its own probe in seven methods, reads the level
+and writes only its own two files:
+
+- **Pending ticks.** While `/srv/microscope/on` exists, a line a tick in `/srv/microscope/ticks.jsonl`: the
+  game time and every pending block tick in the order it will run (block, position, ticks until due,
+  priority, sub-tick order). A run with `microscope: true` arms it and carries its list at each checkpoint as
+  `agent_ticks`, beside the region file's `block_ticks`.
+- **The order of everything.** While `/srv/microscope/log` exists, a line in `/srv/microscope/events.log` for
+  each thing the overworld does, in the order it does it: a scheduled tick run (`S`) or scheduled (`P`, with
+  delay, priority and order), a block event queued (`Q`) or run (`E`), a neighbour update delivered (`N`: the
+  block told, and the block that changed), a shape update (`U`: the block told, the direction and the
+  neighbour's new block), `L` where a level tick begins and `T` with the game time where a server tick ends.
+  A run with `microscope: "events"` returns the lines by level tick: under -1 the placement, under k what
+  happened between frame k and frame k + 1. `"check"` returns only the check below.
+
+The two lists check each other (`microscope.run_order`): the scheduled ticks a level tick ran, in the order it
+ran them, must be those listed as one tick from due when the tick before ended, with any scheduled since
+before the level tick began, by priority and then by order of scheduling.
 
 It is never the judge. A difference found with it is run again on a server without it, and no test or proof
 loads it. `start` replaces a satellite's container with one whose server loads the jar (built on the laptop,
 since the image has no compiler); the AOT cache is off under an agent, so that server takes about 10 s to
 boot. Stop the satellite when done: pytest takes any running one. The transformer's class names no game
-class, or the verifier loads `ServerLevel` with it before the transformer is added and the hook never lands.
+class, or the verifier loads `ServerLevel` with it before the transformer is added and the hooks never land;
+the server's log says which methods took their hooks, and `start`'s caller can ask with `microscope.loaded`.
 
-Its gate on 2026-12-01 (`oracle/results/microscope.json`), 10,000 generated cases, 250 to a world, on one
-satellite with the agent listing every tick and on one without it, 453 s:
-
-| Check | Result |
-|---|---|
-| frames of the two servers, every cell of every tick | the same in all 10,000 cases (1 escaped on both) |
-| saved worlds of the two servers at ticks 5, 12, 20, 33 and 47 | the same at all 200 checkpoints |
-| the agent's pending block ticks against the region files', in order | the same at all 200 checkpoints; 194 held ticks, 3,052 in all |
+MICROSCOPE_RESULTS
 
 ## Measured (2026-12-01, one Docker satellite unless said)
 
