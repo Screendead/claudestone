@@ -38,7 +38,7 @@ python -m redstone.docker_sats {start,stop,status} [dsatN]...   # Docker satelli
 python -m scripts.satellite_image        # rebuild the Docker satellite image on the desktop
 python -m scripts.remote_run <dir> [--jobs N] [--gpus] -- <cmd> [args]...   # a CPU-heavy search, on the desktop
 python -m scripts.remote_keep -- <cmd> [args]...   # rerun a resumable desktop job after each desktop drop
-python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--resume CMD] -- <cmd>...   # a detached desktop job
+python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--memory SIZE] [--resume CMD] -- <cmd>...   # a detached desktop job
 python -m scripts.jobs {status [<name>],stop <name>,log <name> [-n N]}
 python -m scripts.status                 # jobs, search CPUs, servers, plots, RAM and plan usage on one screen
 python -m scripts.blockdata              # regenerate redstone/blocks.json after a server upgrade
@@ -225,8 +225,8 @@ there is pip-installed once per content (`rr-pip-*`), output streams back live, 
 code is the command's, and new or changed files are copied back into the dir. `--jobs N`
 gives the container N CPUs and N GB; all runs together hold at most `REDSTONE_SEARCH_CPUS`
 (default 12) of the desktop VM's 14 CPUs, via slot locks in `server/remote_run/`; `--gpus` adds
-`docker --gpus all` (the desktop's RTX 3090, 24 GB; not slot-counted, and keep `--memory` at 4g
-or less, since the VM has ~12.5 GB). Ctrl-C,
+`docker --gpus all` (the desktop's RTX 3090, 24 GB). A GPU run holds the single GPU lock instead of search
+CPU slots, so it never waits behind CPU searches; it takes at most 2 CPUs and 4 GB (default 4g), since the VM has ~12.5 GB. Ctrl-C,
 SIGTERM or a killed process stops the container (its stdin closes); an unreachable desktop
 is an error, never a local run.
 `scripts.remote_keep` runs a local command (usually a script that rebuilds its resume state from
