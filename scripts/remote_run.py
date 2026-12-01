@@ -14,7 +14,9 @@ The container may use N CPUs and N GB (--memory to change). All runs together ho
 $REDSTONE_SEARCH_CPUS (default 12) of the desktop's 14 Docker CPUs, so the dsats keep
 headroom; a run waits here for its CPUs. Ctrl-C or a killed process stops the container
 (its stdin closes). An unreachable desktop is an error: nothing runs locally. --gpus gives the
-container the desktop's GPU (docker --gpus all); it is not a slot, so two such runs share it.
+container the desktop's GPU (docker --gpus all). A GPU run holds the one GPU lock instead of search
+CPUs, so it never queues behind CPU searches; it may use at most 2 CPUs and 4 GB (default 4g), since
+the VM's ~12.7 GB is what binds. A second GPU run waits for the first.
 """
 
 import argparse
@@ -25,6 +27,7 @@ import io
 import json
 import os
 import queue
+import re
 import signal
 import subprocess
 import sys
@@ -43,6 +46,8 @@ WORKER = Path(__file__).with_name("remote_run_worker.py")
 BOOT = "exec(__import__('base64').b64decode(__import__('sys').stdin.buffer.readline()))"
 SLOTS = ROOT / "remote_run"
 TOTAL_CPUS = int(os.environ.get("REDSTONE_SEARCH_CPUS", "12"))
+GPU_CPUS = 2
+GPU_MEMORY_GB = 4
 SKIP = {"__pycache__", ".git", ".venv", "venv", "node_modules"}
 SILENCE = 30  # the worker sends a heartbeat every 5 s
 # A few seconds for a small dir. Now and then the container never sees stdin that was
@@ -115,6 +120,26 @@ def take_cpus(n: int, total: int = TOTAL_CPUS, slots: Path | None = None, say=pr
             say(f"remote_run: waiting for {n} of the desktop's {total} search CPUs", file=sys.stderr)
             told = True
         time.sleep(1)
+
+
+def take_gpu(slots: Path | None = None, say=print) -> list:
+    """Hold the GPU lock, waiting for any other GPU run to finish."""
+    slots = slots or SLOTS
+    slots.mkdir(parents=True, exist_ok=True)
+    f = open(slots / "gpu.lock", "a")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        say("remote_run: waiting for the desktop's GPU", file=sys.stderr)
+        fcntl.flock(f, fcntl.LOCK_EX)
+    return [f]
+
+
+def gib(size: str) -> float:
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([kmg]?)b?", size.strip().lower())
+    if not m:
+        raise SystemExit(f"remote_run: cannot read --memory {size}")
+    return float(m.group(1)) / {"k": 1024 ** 2, "m": 1024, "g": 1, "": 1024 ** 3}[m.group(2)]
 
 
 def docker_run_argv(host: str, name: str, volumes: list[str], cpus: int | None = None,
@@ -304,10 +329,16 @@ def main(argv: list[str]) -> int:
         print("remote_run: no desktop configured: set REDSTONE_DOCKER_HOST or write user@host to server/docker_host",
               file=sys.stderr)
         return 255
-    held = take_cpus(a.jobs)
+    memory = a.memory or (f"{GPU_MEMORY_GB}g" if a.gpus else f"{a.jobs}g")
+    if a.gpus:
+        if a.jobs > GPU_CPUS or gib(memory) > GPU_MEMORY_GB:
+            raise SystemExit(f"remote_run: a GPU run takes at most {GPU_CPUS} CPUs and {GPU_MEMORY_GB}g")
+        held = take_gpu()
+    else:
+        held = take_cpus(a.jobs)
     signal.signal(signal.SIGTERM, _interrupt)
     try:
-        return execute(host, a.dir.resolve(), cmd, a.jobs, a.memory or f"{a.jobs}g", gpus=a.gpus)
+        return execute(host, a.dir.resolve(), cmd, a.jobs, memory, gpus=a.gpus)
     except Unreachable as e:
         print(f"remote_run: {e}", file=sys.stderr)
         return 255
