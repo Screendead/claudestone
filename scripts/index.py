@@ -35,7 +35,7 @@ def tracked() -> set[Path]:
 def main(argv: list[str]) -> None:
     keep = tracked() if "--tracked" in argv else None
     folders = defaultdict(list)
-    for p in paths():
+    for p in paths(extra=False):
         if keep is not None and p.resolve() not in keep:
             continue
         folders[p.parent.name].append(fileformat.load(p))
