@@ -17,6 +17,15 @@ SIMPLER = [("sticky_piston", "piston"), ("slime_block", "stone"), ("honey_block"
            ("cobblestone", "stone")]
 
 
+def grown(case: dict, cut: dict, r: int) -> dict:
+    """`cut` with the blocks of `case` within r cells of any of its blocks or inputs, and the
+    inputs of `case` in its ticks, in a box that holds them all."""
+    core = [b[:3] for b in cut["blocks"]] + [e[1:4] for e in cut["inputs"]]
+    near = [b for b in case["blocks"] if any(max(abs(b[0] - x), abs(b[1] - y), abs(b[2] - z)) <= r for x, y, z in core)]
+    inputs = [e for e in case["inputs"] if e[0] < cut["ticks"]]
+    return cases_module.boxed({**cut, "blocks": near, "inputs": inputs}, 2, not case.get("tripwire", True))
+
+
 class Shrinker:
     def __init__(self, case: dict, verdict: dict, judge, budget: float = 600, log=lambda text: None):
         self.case, self.verdict, self.judge, self.log = case, verdict, judge, log

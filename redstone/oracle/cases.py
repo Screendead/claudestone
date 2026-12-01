@@ -11,6 +11,14 @@ from .diff import Unsupported
 SETBLOCK = re.compile(r"setblock ~(-?\d*) ~(-?\d*) ~(-?\d*) (\S+)( strict)?$")
 IGNORED = ("check", "level", "expect", "log")  # steps that only read
 AFTER = 10  # ticks kept after the last step
+# Blocks whose behaviour depends on the time of day, a random number, a fluid or an entity:
+# a run of them is not repeatable tick for tick, so they are in no case.
+EXCLUDED = ("daylight_detector", "dispenser", "dropper", "crafter", "water", "lava", "tnt", "sculk_sensor",
+            "calibrated_sculk_sensor")
+
+
+def excluded(states: list[str]) -> list[str]:
+    return sorted({s.split("[")[0].removeprefix("minecraft:") for s in states} & set(EXCLUDED))
 
 
 def home(spec: Spec) -> list[int]:
@@ -52,6 +60,8 @@ def boxed(case: dict, margin: int = 1, ground: bool = True) -> dict:
 def from_spec(spec: Spec, test: dict, margin: int = 1) -> dict:
     if spec.build.entities:
         raise Unsupported("entities")
+    if out := excluded(list(spec.build.blocks.values())):
+        raise Unsupported(", ".join(out))
     inputs, ticks = schedule(spec, test)
     blocks = sorted([x, y, z, state.removeprefix("minecraft:")] for (x, y, z), state in spec.build.blocks.items())
     return boxed({"origin": home(spec), "blocks": blocks, "place": spec.update_pass, "inputs": sorted(inputs),

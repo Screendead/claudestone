@@ -16,7 +16,9 @@ import gzip
 import importlib
 import json
 import shutil
+import struct
 import time
+import zlib
 from pathlib import Path
 
 from ..harness import FLUSH_TICKS, WARP_RATE, Rig, checked
@@ -86,6 +88,7 @@ class Driver:
         self.level = self.rig.datapacks.parent
         self.chunks = [(x, z) for x in range(lo[0] >> 4, (hi[0] >> 4) + 1) for z in range(lo[2] >> 4, (hi[2] >> 4) + 1)]
         self.ys = (lo[1], hi[1])
+        self.reads = 0
         self.subject = importlib.import_module(job["subject"]) if job.get("subject") else None
 
     def cmd(self, command: str) -> str:
@@ -157,14 +160,29 @@ class Driver:
         is the faster way for many (measured: 6250 frames of 144 cells, 0.6 s against 2.7 s),
         `data get` for few, where the save itself is the cost."""
         with self.r.sequence():
-            if values >= FILE_READ:
-                self.cmd("save-all flush")
-                saved = region.nbt(gzip.decompress((self.level / "data" / NS / "command_storage.dat").read_bytes()))
-                frames = saved["data"]["contents"]["f"]["fr"]
-            else:
+            frames = self.saved_frames() if values >= FILE_READ else None
+            if frames is None:
                 frames = snbt.reply(self.cmd(f"data get storage {STORE} fr")) or []
             self.cmd(f"data modify storage {STORE} fr set value []")
         return frames
+
+    def saved_frames(self) -> list[dict] | None:
+        """The frames from the storage's file after a save, or None if the file does not show
+        this save within a few seconds: the server writes it after `save-all flush` returns,
+        so a mark set just before the save says which write a file is."""
+        self.reads += 1
+        self.cmd(f"data modify storage {STORE} mark set value {self.reads}")
+        self.cmd("save-all flush")
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                held = region.nbt(gzip.decompress((self.level / "data" / NS / "command_storage.dat").read_bytes()))
+                if held["data"]["contents"]["f"].get("mark") == self.reads:
+                    return held["data"]["contents"]["f"]["fr"]
+            except (OSError, EOFError, ValueError, KeyError, IndexError, struct.error, zlib.error):
+                pass
+            time.sleep(0.01)
+        return None
 
     def readouts(self) -> dict:
         """Seconds to get the waiting frames each way: `data get storage` and its parsing, or
@@ -174,12 +192,11 @@ class Driver:
         b = time.time()
         frames = snbt.reply(text) or []
         c = time.time()
-        self.cmd("save-all flush")
-        d = time.time()
-        saved = region.nbt(gzip.decompress((self.level / "data" / NS / "command_storage.dat").read_bytes()))
+        d = c
+        saved = self.saved_frames()
         e = time.time()
-        same = saved["data"]["contents"]["f"]["fr"] == frames
-        return {"frames": len(frames), "chars": len(text), "get_s": b - a, "parse_s": c - b, "save_s": d - c,
+        same = saved == frames
+        return {"frames": len(frames), "chars": len(text), "get_s": b - a, "parse_s": c - b, "save_s": 0.0,
                 "file_s": e - d, "same": same}
 
     def checkpoint(self) -> dict:
