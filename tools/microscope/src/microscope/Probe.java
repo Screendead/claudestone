@@ -83,45 +83,71 @@ public final class Probe {
     }
 
     public static void tickRun(Object level, Object pos, Object block) {
-        if (events != null && level == world) {
-            write("S", pos, id((Block) block));
+        try {
+            if (events != null && level == world) {
+                write("S", pos, id((Block) block));
+            }
+        } catch (Throwable t) {
+            stop(t);
         }
     }
 
     public static void tickScheduled(Object ticks, Object tick) {
-        // The queue drops a tick for a block that already has one.
-        if (events != null && ticks == blockTicks && !world.getBlockTicks().hasScheduledTick(((ScheduledTick<?>) tick).pos(), (Block) ((ScheduledTick<?>) tick).type())) {
-            ScheduledTick<?> scheduled = (ScheduledTick<?>) tick;
-            write("P", scheduled.pos(), id((Block) scheduled.type()) + " " + (scheduled.triggerTick() - world.getGameTime()) + " "
-                + scheduled.priority().getValue() + " " + scheduled.subTickOrder());
+        try {
+            if (events != null && ticks == blockTicks) {
+                ScheduledTick<?> scheduled = (ScheduledTick<?>) tick;
+                // The queue drops a tick for a block that already has one.
+                if (!world.getBlockTicks().hasScheduledTick(scheduled.pos(), (Block) scheduled.type())) {
+                    write("P", scheduled.pos(), id((Block) scheduled.type()) + " " + (scheduled.triggerTick() - world.getGameTime()) + " "
+                        + scheduled.priority().getValue() + " " + scheduled.subTickOrder());
+                }
+            }
+        } catch (Throwable t) {
+            stop(t);
         }
     }
 
     public static void eventQueued(Object level, Object pos, Object block, int a, int b) {
-        if (events != null && level == world) {
-            write("Q", pos, id((Block) block) + " " + a + " " + b);
+        try {
+            if (events != null && level == world) {
+                write("Q", pos, id((Block) block) + " " + a + " " + b);
+            }
+        } catch (Throwable t) {
+            stop(t);
         }
     }
 
     public static void eventRun(Object level, Object data) {
-        if (events != null && level == world) {
-            BlockEventData event = (BlockEventData) data;
-            write("E", event.pos(), id(event.block()) + " " + event.paramA() + " " + event.paramB());
+        try {
+            if (events != null && level == world) {
+                BlockEventData event = (BlockEventData) data;
+                write("E", event.pos(), id(event.block()) + " " + event.paramA() + " " + event.paramB());
+            }
+        } catch (Throwable t) {
+            stop(t);
         }
     }
 
     /** The block `state` at `pos` is told that a neighbour, of block `changed`, changed. */
     public static void neighborUpdate(Object level, Object state, Object pos, Object changed, Object orientation, boolean movedByPiston) {
-        if (events != null && level == world) {
-            write("N", pos, id(((BlockState) state).getBlock()) + " " + id((Block) changed));
+        try {
+            if (events != null && level == world) {
+                write("N", pos, id(((BlockState) state).getBlock()) + " " + id((Block) changed));
+            }
+        } catch (Throwable t) {
+            stop(t);
         }
     }
 
     /** The block at `pos` is told that its neighbour in `direction`, at `neighborPos`, is now `neighborState`. */
     public static void shapeUpdate(Object level, Object direction, Object pos, Object neighborPos, Object neighborState, int flags, int limit) {
-        if (events != null && level == world) {
-            BlockPos from = (BlockPos) neighborPos;
-            write("U", pos, direction + " " + from.getX() + " " + from.getY() + " " + from.getZ() + " " + id(((BlockState) neighborState).getBlock()));
+        try {
+            if (events != null && level == world) {
+                BlockPos from = (BlockPos) neighborPos;
+                write("U", pos, direction + " " + from.getX() + " " + from.getY() + " " + from.getZ() + " " + id(((BlockState) neighborState).getBlock()));
+            }
+        } catch (Throwable t) {
+            stop(t);
         }
     }
 
@@ -129,14 +155,10 @@ public final class Probe {
         return BuiltInRegistries.BLOCK.getKey(block).toString();
     }
 
-    private static void write(String kind, Object at, String rest) {
-        try {
-            BlockPos pos = (BlockPos) at;
-            events.write(kind + " " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " " + rest + "\n");
-            unmarked = true;
-        } catch (Throwable t) {
-            stop(t);
-        }
+    private static void write(String kind, Object at, String rest) throws IOException {
+        BlockPos pos = (BlockPos) at;
+        events.write(kind + " " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " " + rest + "\n");
+        unmarked = true;
     }
 
     private static BufferedWriter closed(BufferedWriter writer) throws IOException {
