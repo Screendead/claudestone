@@ -45,6 +45,7 @@ extern "C" __global__ void run(unsigned long long seed, unsigned long long id0, 
   }
 }'''
 kern = cp.RawKernel(src, 'run')
+kern.preferred_shared_memory_carveout = 0  # no shared memory used: all of it as L1, for the per-thread state
 props = cp.cuda.runtime.getDeviceProperties(0)
 GRID = props['multiProcessorCount'] * a.per_sm
 print(props['name'].decode(), 'SMs', props['multiProcessorCount'], 'block', a.block, 'per SM', a.per_sm, 'regs', kern.num_regs,

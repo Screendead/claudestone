@@ -64,6 +64,8 @@ typedef struct {
   unsigned char al[G2_MAXN], bl[G2_MAXN];
   unsigned char term[G2_MAXT];                 // bit 7: the value is dust power (else a source level); bits 0-6 the node
   unsigned long long nm[G2_MAXN];              // nodes told when this node changes
+  unsigned char dl[G2_MAXN], rl[G2_MAXN];      // the dust nodes, and the readers (repeaters, comparators, torches, lamps)
+  int nd, nr;
   unsigned char on[G2_MAXN], lock[G2_MAXN], out[G2_MAXN], lvl[G2_MAXN], dust[G2_MAXN], A[G2_MAXN], B[G2_MAXN];
   short pend[G2_MAXN];                         // pending scheduled tick (game time), -1 none
   signed char pp[G2_MAXN], dp[G2_MAXN];        // its priority; the priority of the tick due now
@@ -183,7 +185,11 @@ G2_FN void g2_compile(g2_case *k) {
       k->side4[n] = 0; k->pri[n] = 0;
     }
   }
-  for (int n = 0; n < k->n; n++) if (k->kind[n] == K_DUST) k->side4[n] = (unsigned char)g2_shape(k, k->cell[n]);
+  k->nd = k->nr = 0;
+  for (int n = 0; n < k->n; n++) {
+    if (k->kind[n] == K_DUST) { k->side4[n] = (unsigned char)g2_shape(k, k->cell[n]); k->dl[k->nd++] = (unsigned char)n; }
+    else if (g2_reader(k->kind[n])) k->rl[k->nr++] = (unsigned char)n;
+  }
   for (int n = 0; n < k->n; n++) {
     int p = k->cell[n], kind = k->kind[n], f = k->dir[n];
     k->ao[n] = (unsigned short)k->nt;
@@ -276,24 +282,21 @@ G2_FN int g2_tval(const unsigned char *lvl, const unsigned char *dust, unsigned 
 // so 16 sweeps reach it), then every reader's inputs. Returns 0 if the dust did not settle.
 G2_FN int g2_eval(const g2_case *k, const unsigned char *lvl, unsigned char *dust, unsigned char *A, unsigned char *B) {
   int n = k->n, ok = 0;
-  for (int i = 0; i < n; i++) dust[i] = 0;
+  for (int i = 0; i < n; i++) { dust[i] = 0; A[i] = 0; B[i] = 0; }
   for (int sweep = 0; sweep < 17 && !ok; sweep++) {
     ok = 1;
-    for (int i = 0; i < n; i++) {
-      if (k->kind[i] != K_DUST) continue;
-      int v = 0, w = 0;
+    for (int di = 0; di < k->nd; di++) {
+      int i = k->dl[di], v = 0, w = 0;
       for (int j = k->ao[i]; j < k->ao[i] + k->al[i]; j++) { int x = lvl[k->term[j] & 127]; v = x > v ? x : v; }
       for (int j = k->bo[i]; j < k->bo[i] + k->bl[i]; j++) { int x = dust[k->term[j] & 127]; w = x > w ? x : w; }
       if (w - 1 > v) v = w - 1;
       if (v != dust[i]) { dust[i] = (unsigned char)v; ok = 0; }
     }
   }
-  for (int i = 0; i < n; i++) {
-    int a = 0, b = 0;
-    if (k->kind[i] != K_DUST && k->kind[i] != K_DRV) {
-      for (int j = k->ao[i]; j < k->ao[i] + k->al[i]; j++) { int x = g2_tval(lvl, dust, k->term[j]); a = x > a ? x : a; }
-      for (int j = k->bo[i]; j < k->bo[i] + k->bl[i]; j++) { int x = g2_tval(lvl, dust, k->term[j]); b = x > b ? x : b; }
-    }
+  for (int ri = 0; ri < k->nr; ri++) {
+    int i = k->rl[ri], a = 0, b = 0;
+    for (int j = k->ao[i]; j < k->ao[i] + k->al[i]; j++) { int x = g2_tval(lvl, dust, k->term[j]); a = x > a ? x : a; }
+    for (int j = k->bo[i]; j < k->bo[i] + k->bl[i]; j++) { int x = g2_tval(lvl, dust, k->term[j]); b = x > b ? x : b; }
     A[i] = (unsigned char)a; B[i] = (unsigned char)b;
   }
   return ok;
