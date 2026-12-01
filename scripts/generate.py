@@ -21,6 +21,8 @@ FOLDER = {"pla_xor": "xor", "full_adder": "full_adder",
 
 
 def destination(name: str):
+    if name.startswith("extender_up4"):
+        return LIBRARY / "door" / f"{name}{SUFFIX}"
     return LIBRARY / FOLDER.get(name, "builds") / f"{name}{SUFFIX}"
 
 
@@ -33,6 +35,13 @@ def generated(slow: bool = True):
     yield from generated_circuits(slow)
     yield from generated_cpu(slow)
     yield out_display()
+    yield from generated_extenders()
+
+
+def generated_extenders():
+    from scripts.extender import stack
+    yield stack.driver_spec(True)
+    yield stack.driver_spec(False)
 
 
 def generated_plas():
