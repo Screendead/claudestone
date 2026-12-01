@@ -246,6 +246,8 @@ G1_FN unsigned long long g1_next(unsigned long long *s) { *s += G1_GOLDEN; retur
 G1_FN int g1_below(unsigned long long *s, int n) { return (int)(((g1_next(s) >> 32) * (unsigned long long)n) >> 32); }
 
 typedef struct { int w, h, ticks, quiet, p_on, max_len; unsigned char weight[7]; } g1_params;
+// Door-sized: a 12 x 11 interior, 40 ticks. g1.py's PROFILES["door"] holds the same numbers.
+#define G1_DOOR {12, 11, 40, 8, 128, 6, {40, 16, 12, 12, 10, 10, 0}}
 
 // A w x h interior at (1..w, 1..h), ringed with obsidian; cells off the ring are obsidian too.
 G1_FN void g1_layout(g1_board *b, const g1_params *p, unsigned long long *s) {
@@ -316,7 +318,7 @@ G1_FN unsigned long long g1_hash(const g1_board *b) {
   for (int i = 0; i < G1_CELLS; i++) h = g1_mix(h ^ ((unsigned long long)b->c[i] << 1 | (b->drv[i] != 0)) ^ (unsigned long long)i << 20);
   return h;
 }
-// One schedule from (seed, id): layout, generated run, and a 32-byte record:
+// One schedule from (seed, id): layout, generated run, and a 32-byte result:
 // final-board hash, flags | flag tick << 8, commands, blocks moved, branches, events.
 typedef struct { unsigned long long hash; unsigned int flags, cmds, moved, branched, events, pad; } g1_out;
 G1_FN void g1_one(const g1_params *p, unsigned long long seed, unsigned long long id, g1_out *o) {
@@ -328,4 +330,7 @@ G1_FN void g1_one(const g1_params *p, unsigned long long seed, unsigned long lon
   o->flags = (unsigned)b.flags | (unsigned)(b.flag_tick & 0xFF) << 8;
   o->cmds = (unsigned)n; o->moved = (unsigned)b.moved; o->branched = (unsigned)b.branched; o->events = (unsigned)b.events;
   o->pad = 0;
+}
+G1_FN unsigned long long g1_check(const g1_out *o, unsigned long long id) {
+  return g1_mix(o->hash ^ id * G1_GOLDEN ^ (unsigned long long)o->flags << 32 ^ (unsigned long long)o->moved << 48 ^ o->branched);
 }
