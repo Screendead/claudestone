@@ -40,6 +40,9 @@ satellite unless noted, pulses 2 gt wide, times in gt after the first source's c
   wide and on 1, 2 at 6 gt wide it fails;
 - with the sources falling top-down, each fall can be followed by its own fetches (6 falls, 4 falls, pulse 6;
   2 falls, pulses 4 then 5; 0 falls, pulses 2, 3, 4): it passes.
+On the split driver spec (split_spec: the four level repeaters on one input, the note-block splitter on a burst
+input, source 0 on a third; 2 cycles each): the burst may start 6 gt later; source 0 may get one long pulse that
+ends on the same tick as the short one instead; a burst at 0, 8, 12, 20 fails (the period has to stay 8 gt).
 Every pulse in these programs lands after its source's level has risen on the other input edge, so a sequencer
 that makes the same pulses on both edges and ORs them with the level needs no edge detector.
 
@@ -150,25 +153,87 @@ def driver_spec(name: str = "extender_up4_compact_wild_drivers", order: str = "6
     return spec
 
 
+def events(prog: str) -> list:
+    ev = []
+    for tok in prog.split():
+        src, when = tok.split("@")
+        if when.endswith("-"):
+            ev.append((int(when[:-1]), src, False))
+        elif ":" in when:
+            t, w = map(int, when.split(":"))
+            ev += [(t, src, True), (t + w, src, False)]
+        else:
+            ev.append((int(when), src, True))
+    return ev
+
+
+STONE = "stone"
+DUST_EW = "redstone_wire[east=side,west=side,north=none,south=none]"
+
+
+def holds() -> dict:
+    """East of the column: one repeater per source, delays 1 to 4 bottom-up, so one level on all four inputs
+    rises and falls 2 gt apart."""
+    b = {}
+    for i, h in enumerate(HEIGHTS):
+        b[(1, h, 0)] = f"repeater[facing=east,delay={i + 1}]"
+        b[(1, h - 1, 0)] = "obsidian"
+    return b
+
+
+def splitter() -> dict:
+    """West of the column: a pulse on the note block at (-3, 4) reaches source 4 through dust and one repeater
+    (phase A), and sources 6 and 2 through an observer and two repeaters each (phase B, 4 gt later, same width)."""
+    b = {(-3, 4, 0): "note_block", (-2, 4, 0): DUST_EW, (-2, 3, 0): STONE,
+         (-1, 4, 0): "repeater[facing=west,delay=1]", (-1, 3, 0): "obsidian",
+         (-3, 5, 0): "observer[facing=down]", (-3, 6, 0): STONE,
+         (-3, 3, 0): "observer[facing=up]", (-3, 2, 0): STONE}
+    for h in (6, 2):
+        b[(-2, h, 0)] = "repeater[facing=west,delay=1]"
+        b[(-1, h, 0)] = "repeater[facing=west,delay=1]"
+        b[(-2, h - 1, 0)] = STONE
+        b[(-1, h - 1, 0)] = "obsidian"
+    return b
+
+
+def split_spec(name: str = "extender_up4_compact_split_drivers", k0: int = 6, z: int = 16, cycles: int = 3,
+               rise_pulses: bool = True, burst: str = "") -> Spec:
+    """The column with its level repeaters and pulse splitter, on three harness inputs: the level L (all four
+    hold repeaters), the burst K (a fixture repeater into the note block) and the single pulse Z (source 0)."""
+    at = lambda p: (p[0] + 5, p[1] + 1, p[2] + 2)
+    spec = Spec(name, Build(), description=(
+        "Driver level of a compact upward 4-block sticky-piston extender (3-block honey rod) with its level repeaters "
+        "and pulse splitter: one level input on four repeaters (delays 1 to 4), a burst input of four 2 gt pulses 8 gt "
+        "apart into a note block that feeds source 4 directly and sources 6 and 2 through observers 4 gt later, and "
+        "one pulse on source 0. The same pulses follow both level edges."))
+    blocks = column() | floor(ROD, -5, 2) | holds() | splitter()
+    blocks |= {(-4, 4, 0): "repeater[facing=west,delay=1]", (-4, 3, 0): STONE,
+               (-1, 0, 0): "repeater[facing=west,delay=1]", (-1, -1, 0): STONE}
+    fix = set(floor(ROD, -5, 2)) | {(-4, 4, 0), (-4, 3, 0)}
+    for p, st in blocks.items():
+        spec.build.place(at(p), st)
+    spec.fixtures |= {at(p) for p in fix}
+    spec.extra_inputs["L"] = [at((2, h, 0)) for h in HEIGHTS]
+    spec.inputs["L"] = spec.extra_inputs["L"][0]
+    spec.inputs["K"] = at((-5, 4, 0))
+    spec.inputs["Z"] = at((-2, 0, 0))
+    burst = burst or " ".join(f"K@{k0 + 8 * i}:2" for i in range(4)) + f" Z@{z}:2"
+    rise = events("L@0 " + (burst if rise_pulses else ""))
+    fall = events("L@0- " + burst)
+    steps = []
+    for _ in range(cycles):
+        steps += steps_for(rise, 30) + rest_check(column(ROD, True), at)
+        steps += steps_for(fall, 30) + rest_check(column(ROD, False), at)
+    steps += [{"wait": 100}] + rest_check(column(ROD, False), at)
+    spec.tests = [{"name": f"{cycles} cycles", "settle": 20, "steps": steps}]
+    return spec
+
+
 def program_spec(name: str, rise: str, fall: str, rod: int = ROD, cycles: int = 2, tail: int = 30) -> Spec:
     """The column with a repeater source per name used in the two programs, east (e<h>) or west (w<h>) of the
     column at height h. A program is space-separated events `<source>@<gt>` (on and stay on), `<source>@<gt>-`
     (off) or `<source>@<gt>:<width>` (a pulse)."""
     at = lambda p: (p[0] + 3, p[1] + 1, p[2] + 2)
-
-    def events(prog):
-        ev = []
-        for tok in prog.split():
-            src, when = tok.split("@")
-            if when.endswith("-"):
-                ev.append((int(when[:-1]), src, False))
-            elif ":" in when:
-                t, w = map(int, when.split(":"))
-                ev += [(t, src, True), (t + w, src, False)]
-            else:
-                ev.append((int(when), src, True))
-        return ev
-
     rise_ev, fall_ev = events(rise), events(fall)
     spec = Spec(name, Build(), description=f"Driver-level program on the compact extender column. Rise: {rise}. Fall: {fall}.")
     blocks = column(rod) | floor(rod, -3, 3)
@@ -219,6 +284,8 @@ if __name__ == "__main__":
         order = sys.argv[2] if len(sys.argv) > 2 else "642424"
         kw = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
         write(driver_spec(order=order, **kw))
+    elif what == "split":
+        write(split_spec(**{k: int(v) for k, v in (a.split("=") for a in sys.argv[2:])}))
     elif what == "burst":
         write(burst_spec())
     elif what == "program":
