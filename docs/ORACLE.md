@@ -53,6 +53,26 @@ reported, bucketed, shrunk and confirmed, with no one in the loop:
 | `comparator_pulse` | a comparator facing a diode ticks before a repeater that turns off in the same tick | `comparator.powered` |
 | `dust_fork_pair` | dust updates in one fixed order; the server's order depends on position | `piston.extended` |
 
+An anchored shrink is the fallback when no smaller cut has the signature as its first difference: it keeps a
+candidate whose starting cell still differs with the signature at some tick, whatever differs elsewhere before.
+It gets through a cut the subject's other faults disturb (it knows no support rule, so a cut without floors
+differs at tick 0), at the price that another fault of the same cell and signature can take the first one's place.
+
+The seeded-fault test on 2026-12-01, four Docker satellites, a 420 s budget a shrink:
+
+| Case | Blocks | Ticks | Candidates run | Time | Signature is the first difference | Differs again in a swept world |
+|---|---|---|---|---|---|---|
+| `comparator_pulse` | 8 to 6 | 16 to 8 | 37 | 12.9 s | yes | yes |
+| `dust_fork_pair` | 110 to 34 | 36 to 23 | 1028 | 104.6 s | yes | yes |
+| `y12_rearm` | 548 to 97 | 126 to 91 | 1147 | 422.0 s | no, anchored | **no** |
+
+All three were reported and bucketed, and two shrunk to cases that differ the same way in a world swept clean,
+on two satellites. `y12_rearm` did not: its 97-block case showed the difference only in the world the shrink
+ran in. A case that stands on the ground has no tripwire and a run clears only its box, so a candidate whose
+pistons push a block out of the box leaves it for the next candidate. Until ground cases trip a wire above
+ground and a run clears as far as a piston can push, a shrink of a ground case with pistons is not to be
+trusted without the swept-world run, which `seeded` makes and fails on.
+
 ## Measured (2026-12-01, one Docker satellite unless said)
 
 | Run | Rule | Result |
