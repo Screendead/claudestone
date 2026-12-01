@@ -88,6 +88,16 @@ impl Direction {
     pub fn from_3d(v: u8) -> Direction {
         Self::VALUES[v as usize]
     }
+    pub const fn name(self) -> &'static str {
+        match self {
+            Down => "down",
+            Up => "up",
+            North => "north",
+            South => "south",
+            West => "west",
+            East => "east",
+        }
+    }
     pub fn by_name(s: &str) -> Option<Direction> {
         Some(match s {
             "down" => Down,

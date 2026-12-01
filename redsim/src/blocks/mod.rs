@@ -18,6 +18,8 @@ pub enum Kind {
     RedstoneBlock,
     Piston,
     StickyPiston,
+    MovingPiston,
+    PistonHead,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -44,7 +46,7 @@ const PLAIN: &[&str] = &[
     "white_wool", "sandstone", "oak_planks", "iron_block", "gold_block", "diamond_block", "emerald_block",
     "polished_andesite", "andesite", "granite", "diorite", "deepslate", "tuff", "calcite", "netherrack",
     "end_stone", "purpur_block", "prismarine", "terracotta", "white_terracotta", "glowstone", "sea_lantern",
-    "barrier",
+    "barrier", "slime_block", "honey_block",
 ];
 
 pub fn kinds() -> &'static Kinds {
@@ -61,6 +63,8 @@ pub fn kinds() -> &'static Kinds {
         kind[b("redstone_block").0 as usize] = Kind::RedstoneBlock;
         kind[b("piston").0 as usize] = Kind::Piston;
         kind[b("sticky_piston").0 as usize] = Kind::StickyPiston;
+        kind[b("moving_piston").0 as usize] = Kind::MovingPiston;
+        kind[b("piston_head").0 as usize] = Kind::PistonHead;
         let trapdoors = (0..crate::state::BLOCK_COUNT as u16)
             .map(Block)
             .filter(|x| x.name().ends_with("_trapdoor"))
@@ -131,6 +135,7 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
     match kind(state) {
         Kind::RedstoneWire => wire::neighbor_changed(level, state, pos, block, moved_by_piston),
         Kind::Piston | Kind::StickyPiston => piston::neighbor_changed(level, state, pos),
+        Kind::PistonHead => piston::head_neighbor_changed(level, state, pos, block),
         _ => {}
     }
 }
@@ -138,6 +143,7 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
 pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_pos: BlockPos, neighbor_state: BlockState) -> BlockState {
     match kind(state) {
         Kind::RedstoneWire => wire::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
+        Kind::PistonHead => piston::head_update_shape(level, state, pos, d),
         _ => state,
     }
 }
@@ -151,8 +157,10 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
 }
 
 pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos: BlockPos, moved_by_piston: bool) {
-    if let Kind::RedstoneWire = kind(state) {
-        wire::affect_neighbors_after_removal(level, state, pos, moved_by_piston)
+    match kind(state) {
+        Kind::RedstoneWire => wire::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::PistonHead => piston::head_affect_neighbors_after_removal(level, state, pos),
+        _ => {}
     }
 }
 
@@ -165,7 +173,7 @@ pub fn update_indirect_neighbour_shapes(level: &mut Level, state: BlockState, po
 /// BlockState.tick for a scheduled tick.
 pub fn tick(_level: &mut Level, state: BlockState, _pos: BlockPos) {
     match kind(state) {
-        Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston => {}
+        Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
 }
@@ -199,11 +207,15 @@ pub fn update_from_neighbour_shapes(level: &mut Level, state: BlockState, pos: B
     s
 }
 
-// Block-entity hooks: the moving piston's data and ticker, and containers, arrive with their tiers.
+// Block-entity hooks: the moving piston's; containers arrive with their tier.
 pub fn should_changed_state_keep_block_entity(_new: BlockState, _old: BlockState) -> bool {
     false
 }
-pub fn pre_remove_side_effects(_level: &mut Level, _be: usize, _pos: BlockPos, _old: BlockState) {}
+pub fn pre_remove_side_effects(level: &mut Level, be: usize, _pos: BlockPos, _old: BlockState) {
+    if level.be_arena[be].piston.is_some() {
+        piston::final_tick(level, be);
+    }
+}
 pub fn is_rail(_b: Block) -> bool {
     false
 }
@@ -212,12 +224,19 @@ pub fn block_entity_valid_for(be: &BlockEntity, state: BlockState) -> bool {
     be.state.block() == state.block()
 }
 pub fn new_block_entity(pos: BlockPos, state: BlockState) -> Option<BlockEntity> {
-    Some(BlockEntity { pos, state, removed: false })
+    if state.is(kinds().moving_piston) {
+        return None; // MovingPistonBlock.newBlockEntity: its entity comes only from setBlockEntity
+    }
+    Some(BlockEntity { pos, state, removed: false, piston: None })
 }
 /// BlockState.getTicker is non-null (on the server).
 pub fn has_ticker(state: BlockState) -> bool {
     state.is(kinds().moving_piston)
 }
-pub fn tick_block_entity(_level: &mut Level, _be: usize, _pos: BlockPos, state: BlockState) {
-    unimplemented!("block entity ticker for {}", state.block().name());
+pub fn tick_block_entity(level: &mut Level, be: usize, pos: BlockPos, state: BlockState) {
+    if level.be_arena[be].piston.is_some() {
+        piston::tick_moving(level, be, pos);
+    } else {
+        unimplemented!("block entity ticker for {}", state.block().name());
+    }
 }
