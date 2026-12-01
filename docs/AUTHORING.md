@@ -194,6 +194,81 @@ tests:
   cell. Block-entity NBT goes in the state:
   `'hopper[facing=down]{Items:[{id:"minecraft:redstone",count:1}]}'`.
 
+## Sketches: holes the search fills
+
+When you know the architecture but not every block, write the spec as usual and leave the
+cells you are unsure of as holes. `scripts.fill` tries every fill of them against the spec's
+own tests and tells you which ones work, which states each hole ever takes in a working fill,
+and where the rest fail. Keep sketches in `sketches/<family>/` (laid out like `library/`, so
+the plot is the same); `try` refuses a spec that still has holes.
+
+```yaml
+palette:
+  t: {hole: torch}             # every t cell belongs to hole `torch`
+  s: {hole: block}
+holes:
+  torch: {states: [air, '@torch', '@dust']}          # states, groups, [prop=*] wildcards
+  block: {states: [air, '@solid', glass], same: true} # same: one state for all its cells
+  feed:  {states: ['repeater[facing=*,delay=1]', '@dust'], cost: {'@dust': 0.5}}
+```
+
+Without `same`, each cell of a hole is its own unknown over the hole's states. `cost` weighs
+states for `--minimise blocks` (default: air 0, anything else 1; `default:` changes the rest).
+Groups (`redstone/holes.py` GROUPS): `@air @solid @glass @dust @air_or_dust @air_or_solid
+@repeater @repeater1 @comparator @diode @torch @observer @piston @sticky_piston
+@redstone_block @sticky @wiring @any`. `@solid` is stone, standing for any full conductive
+block; name a block outright when it must be that block (slime, obsidian). A hole can't be a
+named cell, an input or in a door's doorway. States redsim does not simulate are left out,
+and the run says so.
+
+```sh
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--write [PATH]]
+```
+
+It prints the space (the product of the alphabets), the best `--max` fills as your layers with
+the holes filled in, per hole the states seen in passing fills, and the commonest first
+failures of the rest. For example, `sketches/and/and_torch_flat_sketch` (and_torch_flat with
+both torches, the blocks they hang on and the block under the middle dust blanked):
+
+```
+and_torch_flat_sketch: 5 unknowns, 2,352 fills (7 x 7 x 4 x 4 x 3), simulated at the and plot's origin
+tried 2,352 of 2,352 fills in 0.6 s (redsim screen, then spec.run on SimRig, 6 processes): 1 pass every simulated test
+#1  blocks 5  volume 24
+  y=0     y=1
+  .=...   a-S).
+  ...So   ...m.
+  .=...   b-S).
+  torch (3,1,0) = ) redstone_wall_torch[facing=east]
+  ...
+first failures of the other 2,351:
+     1,737  logic: row 1 (a=0 b=0) wants out=0
+       588  logic: row 3 (a=1 b=1) wants out=1
+```
+
+Read it like this. "Proved empty" means every fill was run and none passes, so the holes
+can't be filled from those alphabets: widen an alphabet, add a hole or change the
+architecture. "Searched N, found none" means `--budget` stopped it first (fills are tried
+cheapest first, so a cheap answer turns up early). A hole whose passing fills all agree is
+settled. If one row dominates the failures, that is the row your architecture fails.
+
+How it decides. Every fill runs on redsim (exact for the ported blocks: dust, torches, diodes,
+observers, pistons, slime, honey, solids) at your plot's origin. Small spaces run each fill
+through `spec.run` on SimRig, as a server test would. From 20,000 fills on (or `--engine
+screen`), the Rust screen (`redsim/src/bin/fill.rs`, about 100,000 fills a second on six
+threads) first runs every fill on each test's fixed schedule and drops it at the first check
+it fails: a truth-table row's outputs once settled, an expect, level or wave step. Only the
+fills it passes go through `spec.run`. Tests SimRig can't run (`door_cycle`, levers, entities)
+are named in the output. A door's `door_cycle` is screened only: the doorway must be all air
+some ticks after the input rises and shut again after it falls, with no timing. So a door's
+fills are candidates until `try` passes them. A space the screen would take more than a minute
+over goes to the desktop through `remote_run` (one process per CPU) when it answers; `--local`
+keeps it here.
+
+`--write` saves the best fill as a concrete spec beside the sketch (`<name>_filled`, or the path
+you give), with your palette, layers and tests, and prints the `try` command that proves it
+on a satellite. A sketch outside `library/` needs `REDSTONE_SPEC_PATH`, and `--write` prints
+that too. Move the result into `library/` once it passes.
+
 ## Doors
 
 Piston doors live in `library/door/`, which builds in the `bigdoor` plot (112x64x112, room

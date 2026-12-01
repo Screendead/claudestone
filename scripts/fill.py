@@ -259,7 +259,7 @@ def main(argv=None) -> int:
     plot = plot_of(path)
     n = holes.space(vs)
     budget = int(a.budget) if a.budget else None
-    print(f"{spec.name}: {len(vs)} unknowns, {n:,} fills ({' x '.join(str(len(v.states)) for v in vs)}), "
+    print(f"{spec.name}: {len(vs)} unknown{'' if len(vs) == 1 else 's'}, {n:,} fills ({' x '.join(str(len(v.states)) for v in vs)}), "
           f"simulated at the {plot.name} plot's origin")
     for v in vs:
         dropped = f"; not simulated, left out: {', '.join(v.dropped)}" if v.dropped else ""

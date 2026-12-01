@@ -28,6 +28,8 @@ run against the real classes).
 - `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them;
   `setblock_with` loads block-entity NBT (a comparator's OutputSignal, a dispenser's item).
 - `src/bin/probe.rs`: the search-size probe's searcher (`scripts/probe`, CLAUDE.md).
+- `src/bin/fill.rs`: scripts.fill's screen: every fill of a sketch's holes on its tests' fixed
+  schedules (`scripts/fill_screen.py` writes the case; docs/AUTHORING.md).
 - `src/python.rs` + `py/simrig.py`: `import redsim`, and SimRig, the Rig surface that
   `redstone.spec.run` drives.
 - `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties).

@@ -48,6 +48,7 @@ python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subje
 python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
 python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--write [PATH]]   # fill a sketch's holes: every fill against its tests (redsim), best first; docs/AUTHORING.md
 python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
@@ -378,6 +379,11 @@ trace → `package` data pack.
 - `scripts/generate.py`: every generated library entry, including the full
   `two_digit_adder`. Edit generators here, then regenerate; don't hand-edit generated YAML.
   Hand-written specs (e.g. `latch`, basic gates) live only in `library/`.
+- `redstone/holes.py`, `scripts/fill.py`, `scripts/fill_screen.py`: sketches. A spec's `holes:`
+  cells take every state of their alphabets; `scripts.fill` runs the fills through `spec.run` on
+  SimRig, after the Rust screen (`redsim/src/bin/fill.rs`, the probe's machinery on the tests'
+  fixed schedules) for large spaces, and ranks the passing ones by cost. Sketches live in
+  `sketches/`, laid out like `library/`.
 - `scripts/probe/`: the search-size probe. A case is a door spec with some cells marked as
   slots; the Rust searcher (`redsim/src/bin/probe.rs`) empties k random slots per draw and runs
   every assignment from the alphabet (or a budget of them) in a random order, building as SimRig
