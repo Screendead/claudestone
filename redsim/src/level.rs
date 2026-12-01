@@ -55,6 +55,8 @@ pub struct BlockEntity {
     pub state: BlockState,
     pub removed: bool,
     pub piston: Option<PistonData>,
+    /// ComparatorBlockEntity.output.
+    pub output: i32,
 }
 
 /// PistonMovingBlockEntity's fields.

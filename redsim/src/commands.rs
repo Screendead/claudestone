@@ -87,6 +87,12 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         return None; // ERROR_OVERLAP
     }
     let offset = (dest.x - min.x, dest.y - min.y, dest.z - min.z);
+    for (p, &id) in &level.block_entities {
+        let inside = p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z;
+        if inside && level.be_arena[id].output != 0 {
+            unimplemented!("clone of a comparator holding an output (block-entity data is not copied)");
+        }
+    }
     struct Info {
         pos: BlockPos,
         state: BlockState,
