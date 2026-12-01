@@ -287,3 +287,10 @@ def test_a_door_cycle_and_a_repeat_become_an_input_schedule():
     inputs, ticks = cases.schedule(spec, {"settle": 2, "steps": [{"repeat": {"times": 2, "steps": [{"drive": {"door_in": 1}}, {"wait": 3},
                                                                                               {"drive": {"door_in": 0}}, {"wait": 1}]}}]})
     assert [e[0] for e in inputs] == [2, 5, 6, 9] and ticks == 20
+
+
+def test_a_dispenser_is_in_a_case_only_with_one_bucket():
+    bucket = 'minecraft:dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:water_bucket",count:1}]}'
+    assert cases.excluded([bucket, "stone"]) == []
+    assert cases.excluded(["minecraft:dispenser[facing=up]", bucket]) == ["dispenser"]
+    assert cases.excluded(['dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:arrow",count:2}]}', "tnt"]) == ["dispenser", "tnt"]
