@@ -208,7 +208,7 @@ def summarize(a, judge: str, results: dict, began: float) -> int:
     rest = [i for i, r in judged.items() if "not_at_rest" in r]
     act = Counter()
     for i in unflagged:
-        for key in ("rep", "cmp", "torch", "lamp", "dust", "locks", "mid", "multi"):
+        for key in ("rep", "cmp", "torch", "lamp", "dust", "obs", "locks", "mid", "multi"):
             act[key] += bool(judged[i]["stats"][key])
     summary = {
         "judge": judge, "profile": a.profile, "seed": a.seed, "first": a.first, "count": a.count,
