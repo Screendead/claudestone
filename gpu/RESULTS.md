@@ -495,8 +495,8 @@ Every figure below is for the header as merged, unless a line says otherwise.
   - Against 12 uncontended laptop cores (4.86e5), the GPU is **1.0x**.
   - G1 found a desktop thread worth 0.47 of a laptop core, and 12 desktop threads worth 6.3 one-thread
     runs. That would put the desktop twin near 1.2e5 and the GPU near **4x**. This is an estimate only.
-  - Until the twin runs, the 3x bar is not shown, and by the plan's rule the twin is the evaluator of
-    record.
+  - Until the twin runs, the 3x bar is not shown, and by the plan's rule the twin, not the kernel,
+    is the evaluator to use.
 - **Where the GPU loses:**
   - It builds cases (layout, netlist and rest state) at 5.27e6/s, but runs their 60 ticks at about a
     tenth of that.
