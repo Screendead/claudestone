@@ -10,3 +10,6 @@ pub mod level;
 pub mod state;
 pub mod ticks;
 pub mod updater;
+
+#[cfg(feature = "python")]
+pub mod python;
