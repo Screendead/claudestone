@@ -15,8 +15,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument('mode', choices=['verify', 'bench'])
 ap.add_argument('n', type=float, nargs='?', default=1e6)
 ap.add_argument('--reps', type=int, default=3)
-ap.add_argument('--launch', type=float, default=2**16)  # launches well under 100 ms
-ap.add_argument('--block', type=int, default=64)
+ap.add_argument('--launch', type=float, default=2**15)  # launches well under 100 ms
+ap.add_argument('--block', type=int, default=32)
+ap.add_argument('--per-sm', type=int, default=16)  # blocks per SM in the grid
 a = ap.parse_args()
 SEED = 0x5EED
 OUT = 48
@@ -45,8 +46,8 @@ extern "C" __global__ void run(unsigned long long seed, unsigned long long id0, 
 }'''
 kern = cp.RawKernel(src, 'run')
 props = cp.cuda.runtime.getDeviceProperties(0)
-GRID = props['multiProcessorCount'] * 16
-print(props['name'].decode(), 'SMs', props['multiProcessorCount'], 'block', a.block, 'regs', kern.num_regs,
+GRID = props['multiProcessorCount'] * a.per_sm
+print(props['name'].decode(), 'SMs', props['multiProcessorCount'], 'block', a.block, 'per SM', a.per_sm, 'regs', kern.num_regs,
       'local bytes', kern.local_size_bytes)
 
 

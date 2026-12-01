@@ -98,6 +98,7 @@ fn rest_check(case: &Case) -> usize {
 fn run(case: &Case, rest: bool, out: &mut impl Write) {
     let pending = if rest { rest_check(case) } else { 0 };
     let mut level = place(case);
+    level.journal_on = std::env::var("G2REF_JOURNAL").is_ok();
     let cells = cells(case);
     let (ox, oy, oz) = case.origin;
     let mut now: Vec<String> = cells.iter().map(|&p| value(&level, p)).collect();
@@ -113,6 +114,9 @@ fn run(case: &Case, rest: bool, out: &mut impl Write) {
             at += 1;
         }
         level.tick();
+        for line in std::mem::take(&mut level.journal) {
+            writeln!(out, "J {k} {line}").unwrap();
+        }
         for (i, &p) in cells.iter().enumerate() {
             let v = value(&level, p);
             if v != now[i] {

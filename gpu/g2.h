@@ -38,7 +38,7 @@
 #define G2_D 8
 #define G2_CELLS (G2_W * G2_H * G2_D)
 #define G2_MAXN 48
-#define G2_MAXT 1024
+#define G2_MAXT 256
 #define G2_MAXCMD 96
 #define G2_MAXDRV 3
 #define G2_MAXCOMP 32
@@ -340,6 +340,12 @@ G2_FN int g2_decide(const g2_case *k, int i, int a, int b) {
   }
   return r | on | out << 1;
 }
+// The trace hash takes every change of a node's state, with the tick it happened in.
+G2_FN unsigned long long g2_mix(unsigned long long z);
+G2_FN void g2_note(g2_case *k, int i) {
+  k->hash = g2_mix(k->hash ^ ((unsigned long long)i | (unsigned long long)k->on[i] << 6 | (unsigned long long)k->lock[i] << 7 |
+                              (unsigned long long)k->out[i] << 8 | (unsigned long long)k->dust[i] << 12 | (unsigned long long)k->t << 16));
+}
 G2_FN void g2_sched(g2_case *k, int z, int when, int prio) {
   if (k->pend[z] >= 0) return;  // LevelChunkTicks.schedule drops a second tick for the same block
   k->pend[z] = (short)when; k->pp[z] = (signed char)prio; k->ps[z] = (unsigned short)k->phase;
@@ -420,10 +426,18 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
     if ((decA && incA) || (decB && incB)) g2_flag(k, F_MIXED);
     if (affA && affB) g2_flag(k, F_TWOCH);
     if ((affA || affB) && !(N >> z & 1)) g2_flag(k, F_UNNOTIFIED);
-    if ((affA || affB) && !(mem >> z & 1) && !k->due[z] && k->pend[z] < 0 && g2_mismatch(k, z, k->A, k->B)) g2_flag(k, F_STALE);
-    // A lamp has no willTickThisTick guard: told by another member before its own tick runs, it
-    // schedules a second tick, 4 later; whether it was told before or after is the order's.
-    if (k->kind[z] == K_LAMP && (mem >> z & 1) && (N >> z & 1) && k->on[z] && !k->A[z] && k->pend[z] < 0) k->lamb[z] = (short)(G + 4);
+    // A lamp has no willTickThisTick guard. Lit with no power and no later tick queued (its own may
+    // be due now), it schedules a second tick, 4 later, if it is told while still unpowered: by
+    // another member before its own tick runs, or by a rising cascade before the power reaches it.
+    // Whether it is, is the order's: the second tick may or may not exist (lamb), which is judged
+    // when it would run.
+    if (k->kind[z] == K_LAMP) {
+      if ((N >> z & 1) && k->on[z] && !k->A[z] && k->pend[z] < 0 && ((mem >> z & 1) || incA)) {
+        if (k->lamb[z] >= 0 && k->lamb[z] != G + 4) g2_flag(k, F_LAMPRACE);
+        k->lamb[z] = (short)(G + 4);
+      }
+    } else if ((affA || affB) && !(mem >> z & 1) && !k->due[z] && k->pend[z] < 0 && g2_mismatch(k, z, k->A, k->B))
+      g2_flag(k, F_STALE);
   }
   for (int i = 0; i < n; i++) {
     int kind = k->kind[i];
@@ -433,8 +447,10 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
     }
     if (kind == K_CMP && out1[i] != k->out[i]) { k->ch_cmp++; if (out1[i] > 0 && out1[i] < 15) k->mid++; }
     if (kind == K_DUST && dust1[i] != k->dust[i]) { k->ch_dust++; if (dust1[i] > 0 && dust1[i] < 15) k->mid++; }
+    int moved = k->on[i] != on1[i] || k->out[i] != out1[i] || k->dust[i] != dust1[i];
     k->on[i] = on1[i]; k->out[i] = out1[i]; k->lvl[i] = lvl1[i];
     k->dust[i] = dust1[i]; k->A[i] = A1[i]; k->B[i] = B1[i];
+    if (moved) g2_note(k, i);
     if (mem >> i & 1) k->due[i] = 0;
   }
   for (int z = 0; z < n; z++) {
@@ -455,7 +471,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       case K_LAMP:
         if (k->on[z] && !a && k->pend[z] < 0 && k->lamb[z] > G) g2_flag(k, F_LAMPRACE);  // the extra tick would drop it
         if (k->on[z] && !a) g2_sched(k, z, G + 4, 0);
-        else if (!k->on[z] && a) { k->on[z] = 1; k->ch_lamp++; }
+        else if (!k->on[z] && a) { k->on[z] = 1; k->ch_lamp++; g2_note(k, z); }
         break;
     }
   }
@@ -463,7 +479,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
     if (k->kind[z] == K_REP) {
       int l = k->B[z] > 0;
       if (l && !k->lock[z]) k->locks++;
-      k->lock[z] = (unsigned char)l;
+      if (l != k->lock[z]) { k->lock[z] = (unsigned char)l; g2_note(k, z); }
     }
 }
 
@@ -734,7 +750,6 @@ G2_FN int g2_run(g2_case *k, const g2_params *p, unsigned long long *s, g2_cmd *
   for (k->t = 0; k->t < p->ticks && !k->flags; k->t++) {
     int t = k->t;
     if (frames) g2_frame(k, frames + t * G2_CELLS);
-    g2_mixstate(k);
     for (int j = 0; j < k->ndrv && !k->flags; j++) {
       int nd = k->nid[k->drv[j]];
       if (k->on[nd] && k->drv_off[j] == t) {

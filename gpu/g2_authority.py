@@ -122,7 +122,7 @@ def judge_redsim(a) -> int:
         ids = range(b0, min(b0 + per, a.first + a.count))
         batch, twin = [], {}
         for n, i in enumerate(ids):
-            origin = free[(i - a.first) % len(free)]
+            origin = free[(i - a.first) % a.per]  # the slot the server run gives it
             case, frames, stats = g2.case(a.profile, a.seed, i, origin)
             twin[i] = (g2.views(frames), stats)
             for s, (dx, dy, dz) in enumerate(SHIFTS[:a.origins]):
