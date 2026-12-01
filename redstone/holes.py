@@ -126,6 +126,9 @@ def variables(spec, supported=None) -> list[Var]:
             raise ValueError(f"hole {name}: none of its states is simulated ({', '.join(dropped)})")
         members = {k: set(expand(k, props)) for k in (hole.get("cost") or {}) if k != "default"}
         costs = [_cost(hole, s, members) for s in states]
+        # Cheapest first, so the screen's walk (by sum of state indices) tries cheap fills first.
+        order = sorted(range(len(states)), key=lambda i: costs[i])
+        states, costs = [states[i] for i in order], [costs[i] for i in order]
         cells = sorted(p for p, h in spec.hole_cells.items() if h == name)
         if not cells:
             raise ValueError(f"hole {name} has no cells in the layers")

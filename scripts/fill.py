@@ -38,7 +38,6 @@ from redstone.plots import MAIN, plot_for
 
 REPO = Path(__file__).resolve().parent.parent
 SKETCHES = REPO / "sketches"
-THROTTLE = Path.home() / "Library/Application Support/ClaudeThrottle/level"
 # Past this many fills, auto runs the Rust screen before spec.run.
 SCREEN_FROM = 20_000
 
@@ -185,11 +184,8 @@ def write(path: Path, out: Path, name: str, spec, vs, choice) -> None:
 # ---- the search -------------------------------------------------------------------------
 
 def jobs_default() -> int:
-    level = THROTTLE.read_text().strip() if THROTTLE.exists() else "full"
-    if level in ("background", "paused"):
-        return 1
-    n = os.cpu_count() or 2
-    return max(1, n // 2 if level == "gentle" else n - 2)
+    """Half the CPUs: the laptop is in use while this runs (and its workers run niced)."""
+    return max(1, (os.cpu_count() or 2) // 2)
 
 
 def search_python(path: Path, spec, vs, tests, budget: int | None, jobs: int, choices=None):
@@ -309,9 +305,17 @@ def main(argv=None) -> int:
         print(f"\n#{k}  blocks {holes.block_cost(vs, c):g}  volume {holes.volume(spec, vs, c)}")
         print("\n".join(render(path, spec, vs, c)))
 
+    if screened and not screened.all_hits:
+        print(f"  the screen kept only the first {len(screened.hits):,} fills that passed it: "
+              "the statistics below cover those")
+        complete = False
+    proves = not (screened and screened.door)
     if not passed:
-        if complete and not refused:
+        if complete and not refused and proves:
             print("\nno fill: proved empty (every fill of these alphabets fails a test)")
+        elif complete and not refused:
+            print("\nno fill passes the door screen; it is looser than door_cycle's own reading "
+                  "(fixed waits, loose timing), so this is not a proof")
         elif complete:
             print(f"\nno fill among the {tried - sum(refused.values()):,} the simulator ran; "
                   f"{sum(refused.values()):,} were refused, so it is not proved empty")

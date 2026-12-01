@@ -266,11 +266,14 @@ screen`), the Rust screen (`redsim/src/bin/fill.rs`, about 100,000 fills a secon
 threads) first runs every fill on each test's fixed schedule and drops it at the first check
 it fails: a truth-table row's outputs once settled, an expect, level or wave step. Only the
 fills it passes go through `spec.run`. Tests SimRig can't run (`door_cycle`, levers, entities)
-are named in the output. A door's `door_cycle` is screened only: the doorway must be all air
-some ticks after the input rises and shut again after it falls, with no timing. So a door's
-fills are candidates until `try` passes them. A space the screen would take more than a minute
-over goes to the desktop through `remote_run` (one process per CPU) when it answers; `--local`
-keeps it here.
+are named in the output. A door's `door_cycle` is screened only. The doorway must be all air
+once the input rises and shut again once it falls, both within a loose bound on `max_open` and
+`max_close` (reading R: 2 ticks for the repeater plus 2 spare), and still so 40 or more ticks
+later. A door's fills stay candidates until `try` passes them, and a door sketch with no
+survivors is never reported as proved empty. If the screen would take more than a minute,
+the space goes to the desktop through `remote_run` (one process per CPU), but only when the
+desktop answers and has search CPUs free. Otherwise it runs here and says so. `--remote`
+waits for CPUs and `--local` never asks.
 
 `--write` saves the best fill as a concrete spec beside the sketch (`<name>_filled`, or the path
 you give), with your palette, layers and tests, and prints the `try` command that proves it

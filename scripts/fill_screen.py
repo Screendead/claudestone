@@ -16,7 +16,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,6 +35,13 @@ FLOOR, FLOOR_Y = "sandstone", 55  # as SimRig builds the world under a plot
 REMOTE_AFTER = 60.0
 
 
+# Tick 0 of door_cycle is the fixture repeater's output change, DOOR_LEAD ticks after its drive
+# cell is set. A door's R time counts to its last block landing; on door_2x2_flush the doorway
+# is all air 2 ticks before R on opening and shut on R on closing (redsim, R 4 on a satellite),
+# so DOOR_SLACK more ticks keeps the timing check a loose bound, never a tight one.
+DOOR_LEAD, DOOR_SLACK = 2, 2
+
+
 def door_half(dc: dict) -> int:
     return 2 * max(dc.get("max_open", 10), dc.get("max_close", 10), 10) + 20
 
@@ -50,6 +56,7 @@ class Screened:
     refused: dict[str, int] = field(default_factory=dict)
     seconds: float = 0.0
     where: str = "local"
+    door: bool = False  # a door_cycle was screened: its rejections are not a proof
 
 
 class Case:
@@ -57,6 +64,7 @@ class Case:
         self.lines: list[str] = []
         self.what: list[str] = []  # op id -> what its check wants, for the failure report
         self.wants = 0
+        self.door = False
 
     def op(self, kind: str, *words, what: str = "") -> None:
         self.lines.append(f"{kind} {len(self.what)} " + " ".join(map(str, words)))
@@ -97,6 +105,9 @@ def _steps(case: Case, spec, steps: list, label: str) -> bool:
             for name, v in arg.items():
                 _on(case, spec, name, bool(v), f"{label}: expect {name}={int(bool(v))}")
         elif kind == "level":
+            if any(signal(spec.build.blocks[spec.named[n]]) is None
+                   or signal(spec.build.blocks[spec.named[n]])[1] != "analog" for n in arg):
+                return False  # a comparator's level is its block entity's, which the screen can't read
             for name, v in arg.items():
                 _want(case, spec, name, int(v), int(v), f"{label}: level {name}={v}")
         elif kind == "wave":
@@ -142,7 +153,7 @@ def compile_case(spec, vs, plot) -> tuple[Case, list[str]]:
         blocks = dict(s.build.blocks)
         for name, on in (test.get("initial") or {}).items():
             if on:
-                for p in spec_module._cells(spec, name, "tile" in test):
+                for p in spec_module._cells(s, name, "tile" in test):
                     blocks[p] = "minecraft:redstone_block"
         start = len(case.lines)
         ox, oy, oz = plot.origin
@@ -158,7 +169,10 @@ def compile_case(spec, vs, plot) -> tuple[Case, list[str]]:
         checks = case.wants
         case.op("tick", test.get("settle", spec_module._settle(test)))
         if "door_cycle" in test:
-            _door(case, spec, test, label, set(hole_cells))
+            if "input" in (spec.door or {}):
+                _door(case, spec, test, label, set(hole_cells))
+            else:
+                left_out.append(f"{label}: a door worked by a lever, which the screen can't click")
         if "truth_table" in test:
             _table(case, s, test, label)
         if "steps" in test:
@@ -206,16 +220,25 @@ def _door(case, spec, test, label, hole_cells):
         shut.append((p, " ".join(f"{i}:1" for i in ids)))
     half = door_half(dc)
     first_open = d.get("initial", "closed") == "closed"
+    timed = dc.get("reading", "R") == "R"
+    case.door = True
     for c in range(dc.get("cycles", 1)):
         for on, opened in ((True, first_open), (False, not first_open)):
             for pos in spec.input_cells(d["input"]):
                 case.op("drive", *pos, int(on))
-            case.op("tick", half)
             state = "open" if opened else "shut"
+            bound = dc.get("max_open" if opened else "max_close")
+            waited = 0
+            if timed and bound is not None:
+                waited = DOOR_LEAD + bound + DOOR_SLACK
+                case.op("tick", waited)
+                for p, preds in shut:
+                    case.op("want", *p, 1, 1, "minecraft:air:1" if opened else preds,
+                            what=f"{label}: cycle {c + 1}, doorway {state} within max_{'open' if opened else 'close'} {bound}")
+            case.op("tick", half - waited)
             for p, preds in shut:
                 what = f"{label}: cycle {c + 1}, doorway {state} {half} ticks after the input {'rose' if on else 'fell'}"
                 case.op("want", *p, 1, 1, "minecraft:air:1" if opened else preds, what=what)
-
 
 # ---- running it -------------------------------------------------------------------------
 
@@ -248,7 +271,28 @@ def _remote_ok() -> bool:
     return bool(docker_sats.configured_host()) and not docker_sats.DOWN_FILE.exists() and shutil.which("ssh") is not None
 
 
+def free_cpus() -> int:
+    """Desktop search CPUs free right now (remote_run's slot locks, tried without waiting)."""
+    import fcntl
+    from scripts.remote_run import SLOTS, TOTAL_CPUS
+    free = 0
+    for i in range(TOTAL_CPUS):
+        path = SLOTS / f"cpu{i}.lock"
+        if not path.exists():
+            free += 1
+            continue
+        with open(path, "a") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(f, fcntl.LOCK_UN)
+                free += 1
+            except BlockingIOError:
+                pass
+    return free
+
+
 def run(path: Path, spec, vs, plot, budget: int | None, remote: bool, local: bool, jobs: int) -> Screened:
+    remote_asked = remote
     case, left_out = compile_case(spec, vs, plot)
     for why in left_out:
         print(f"  screen: {why}")
@@ -262,22 +306,29 @@ def run(path: Path, spec, vs, plot, budget: int | None, remote: bool, local: boo
         cf = Path(tmp) / "case.txt"
         cf.write_text(text)
         if not remote:
-            t = time.monotonic()
             probe = json.loads(subprocess.run([str(binary), str(cf), "--budget", "256"], capture_output=True,
                                               text=True, check=True).stdout)
-            rate = probe["evaluated"] / max(time.monotonic() - t, 1e-3)
+            rate = probe["evaluated"] / max(probe["seconds"], 1e-3)
             estimate = want / rate / max(jobs, 1)
-            remote = not local and estimate > REMOTE_AFTER and _remote_ok()
+            free = free_cpus() if not local and estimate > REMOTE_AFTER and _remote_ok() else 0
+            remote = free >= 2
             if estimate > REMOTE_AFTER:
-                print(f"  screen: about {estimate:.0f} s here at {rate:,.0f} fills/s a thread"
-                      + ("; sending it to the desktop" if remote else ""))
+                print(f"  screen: about {estimate:.0f} s here at {rate:,.0f} fills/s a thread; "
+                      + (f"sending it to the desktop ({free} search CPUs free)" if remote else
+                         "running it here (" + ("--local" if local else "no desktop search CPUs free" if _remote_ok()
+                                                 else "the desktop does not answer") + "); --budget cuts it short"))
+            jobs_remote = min(jobs, free) if remote else jobs
         if not remote:
             args = [str(binary), str(cf), "--threads", str(jobs)] + (["--budget", str(budget)] if budget else [])
             out = subprocess.run(["nice", "-n", "10", *args], capture_output=True, text=True)
             if out.returncode:
                 raise SystemExit("the screen failed:\n" + out.stderr[-2000:])
-            return _merge([json.loads(out.stdout)], case.what)
-    return _run_remote(text, case.what, budget, jobs, spec.name)
+            s = _merge([json.loads(out.stdout)], case.what)
+            s.door = case.door
+            return s
+    s = _run_remote(text, case.what, budget, jobs_remote if not remote_asked else jobs, spec.name)
+    s.door = case.door
+    return s
 
 
 def _run_remote(text: str, what: list[str], budget: int | None, jobs: int, name: str) -> Screened:
@@ -297,13 +348,13 @@ def _run_remote(text: str, what: list[str], budget: int | None, jobs: int, name:
         + " > out.$i & i=$((i+1)); done\nwait\ncat out.*\n")
     for old in job.glob("out.*"):
         old.unlink()
-    print(f"  screen: on the desktop, {cpus} processes (remote_run waits for free search CPUs)")
+    print(f"  screen: on the desktop, {cpus} processes", flush=True)
     r = subprocess.run([sys.executable, "-m", "scripts.remote_run", str(job), "--jobs", str(cpus), "--",
-                        "sh", "run.sh", str(cpus)], cwd=REPO, capture_output=True, text=True,
+                        "sh", "run.sh", str(cpus)], cwd=REPO, stdout=subprocess.PIPE, text=True,
                        env=os.environ | {"PYTHONPATH": str(REPO)})
     lines = [json.loads(ln) for ln in r.stdout.splitlines() if ln.startswith("{")]
     if r.returncode or len(lines) != cpus:
-        raise SystemExit(f"remote screen failed ({r.returncode}):\n{r.stderr[-2000:]}")
+        raise SystemExit(f"remote screen failed ({r.returncode}); its output is above")
     s = _merge(lines, what)
     s.where = "desktop"
     return s
