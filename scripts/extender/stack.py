@@ -107,10 +107,10 @@ def offset(dx: int, dy: int, dz: int):
     return lambda p: (p[0] + dx, p[1] + dy, p[2] + dz)
 
 
-def driver_spec(rod: bool, G: int = 8, first: int = 14, cycles: int = 3) -> Spec:
+def driver_spec(rod: bool, G: int = 8, first: int = 14, cycles: int = 3, plen: int = 4, name: str = "") -> Spec:
     """The column and its drivers alone, each feeder a harness input cell (a redstone block)."""
     at = offset(2, -BOTTOM, 2)
-    name = f"extender_up4_{'rod' if rod else 'plain'}_drivers"
+    name = name or f"extender_up4_{'rod' if rod else 'plain'}_drivers"
     spec = Spec(name, Build(), description=(
         "Driver level of a fast upward 4-block sticky-piston extender"
         + (" (block carried on a 4-block honey rod)" if rod else " (block on the top piston)")
@@ -123,7 +123,7 @@ def driver_spec(rod: bool, G: int = 8, first: int = 14, cycles: int = 3) -> Spec
     for name_, (rep, _, feeder) in DRIVERS.items():
         spec.inputs[name_] = at(feeder)
         spec.named[f"t_{name_}"] = at(rep)
-    sch = schedule(G, first)
+    sch = schedule(G, first, plen=plen)
     ext = rest_check(column(rod, True), at)
     ret = rest_check(column(rod, False), at)
     steps = []

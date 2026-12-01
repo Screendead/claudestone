@@ -290,7 +290,9 @@ gate0 reads d through one dust at its back and subtracts s on its side |
 | door16_shuttle_band | 9x4x6 | 216 | 22 | - | piston_based, entityless | One shuttle band for an in-plane 16x16 door |
 | door_2x2_flush_harness_check | 12x4x4 | 192 | 56 | - |  | Harness check for door tests |
 | extender_up4_plain_drivers | 3x8x3 | 72 | 32 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block on the top piston): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 8 gt) |
+| extender_up4_rod | 38x14x39 | 20748 | 711 | - |  | A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every piston and wire stays below the floor; a repeater is the input |
 | extender_up4_rod_drivers | 3x10x3 | 90 | 36 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block carried on a 4-block honey rod): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 8 gt) |
+| extender_up4_rod_lever | 38x14x40 | 21280 | 712 | - |  | A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every piston and wire stays below the floor; a lever is the input |
 | ref_legden_fastest_10x10 | 44x22x14 | 13552 | 8616 | - | piston_based, observer_based, entityless | Our rebuild of a published door: LegDen's fastest 10x10 seamless piston door (video https://youtu.be/bZtwoJV967k, finished 02.06.2026; layout inspiration credited by LegDen to JensundLars, parkertoo and FPSL), block for block from LegDen's downloadable world (Java 1.21.11), saved open: 8,516 blocks in 44x22x14, of which 1843 observers, 1055 sticky pistons, 629 pistons |
 
 ## doorbell_jingle
@@ -614,6 +616,12 @@ east face |
 | or_vertical_spiral | 4x6x4 | 96 | 16 | 0 | ultrafast, instant, vertical, stackable, lightless, silent, pistonless, entityless, analog, survival_friendly, reset_safe | Vertical n-input OR in a 2x2 column, zero delay and isolated |
 | or_wide_instant | 5x3x3 | 45 | 18 | 0 | ultrafast, instant, compact, tileable, lightless, silent, pistonless, entityless, analog, survival_friendly, reset_safe | n-input OR with zero delay and full isolation, tileable along x |
 | or_wide_repeater | 5x2x2 | 20 | 18 | 2 | fast, compact, tileable, flat, horizontal, lightless, silent, pistonless, entityless, survival_friendly, reset_safe | n-input OR as a flat bus: a dust line along x with one repeater per input pointing into it from the south |
+
+## pulse
+
+| variant | size | volume | blocks | delay | traits | summary |
+|---|---|---|---|---|---|---|
+| falling_edge_comparator_4gt | 3x2x5 | 30 | 23 | - | compact | A 4 gt pulse on the falling edge only: a subtract comparator whose rear reads the input 8 gt late and its side 4 gt late; nothing on the rise |
 
 ## pulse_extender
 

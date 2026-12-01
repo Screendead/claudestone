@@ -1,0 +1,41 @@
+name: falling_edge_comparator_4gt
+description: 'A 4 gt pulse on the falling edge only: a subtract comparator whose rear reads the input 8 gt late and its side 4 gt late; nothing on the rise.'
+traits: [compact]
+palette:
+  .: air
+  '=': stone
+  a: {input: a}
+  j: redstone_wire[north=side,south=side,east=side,west=side]
+  R: repeater[facing=south,delay=4]
+  C: comparator[facing=south,mode=subtract]
+  s: repeater[facing=west,delay=1]
+  w: redstone_wire[north=side,south=side,east=side,west=side]
+  t: repeater[facing=east,delay=1]
+  o: {output: out, block: 'repeater[facing=south,delay=1]'}
+layers:
+  0: |
+    .===
+    .===
+    .===
+    .===
+    .=..
+    ....
+  1: |
+    .o..
+    .Ctw
+    .R.w
+    .jsw
+    .j..
+    .a..
+tests:
+- name: falling edge only
+  settle: 20
+  steps:
+  - drive: {a: 1}
+  - wave: {out: '000000000000000000000000'}
+  - drive: {a: 0}
+  - wave: {out: '000000001111000000000000'}
+  - drive: {a: 1}
+  - wave: {out: '000000000000000000000000'}
+  - drive: {a: 0}
+  - wave: {out: '000000001111000000000000'}
