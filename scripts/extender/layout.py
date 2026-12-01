@@ -11,6 +11,12 @@ second tap on the far side of its foot, fed by its own line.
 
 Every repeater's delay is solved so each driver's feeder (the repeater behind it) switches at the tick the
 driver-level schedule (stack.schedule) asks for, shifted by one constant per input edge.
+
+Mechanics relied on (docs/MECHANICS.md): piston_landed_powered_extends_next_tick, pull_origin_air_at_event,
+sticky_piston_short_pulse_drops_block, piston_quasi_connectivity_bud and piston_qc_shared_side_input for the
+stack; repeater_extends_short_pulses (an 8 gt pulse passes delays 1-4 unchanged); dust_diagonal_cut_needs_conductor
+(every staircase corner stays air); weak_powered_block_skips_dust (rows pass under the board's supports);
+dust_update_order_locational (no driver is fed by a same-tick dust race); honey_block_does_not_conduct.
 """
 
 from dataclasses import dataclass, field
