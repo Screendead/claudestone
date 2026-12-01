@@ -78,9 +78,10 @@ typedef struct {
   short pend[G2_MAXN];                         // pending scheduled tick (game time), -1 none
   signed char pp[G2_MAXN], dp[G2_MAXN];        // its priority; the priority of the tick due now
   unsigned char due[G2_MAXN];
-  short lamb[G2_MAXN];
+  short lamb[G2_MAXN];                         // a lamp that may hold an extra tick at this time (else -1)
+  unsigned long long pm, lm;                   // the nodes with a pending tick, and with lamb set
   unsigned short ps[G2_MAXN];                  // the phase that scheduled the pending tick
-  int phase;                                   // phases run so far: each input, each group of ticks                         // a lamp that may hold an extra tick at this time (else -1)
+  int phase;                                   // phases run so far: each input, each group of ticks
   unsigned char tog[G2_MAXN][8], ntog[G2_MAXN];  // a torch's last turn-off times (RECENT_TOGGLES)
   unsigned char drv_off[G2_MAXDRV];
   int ndrv, drv[G2_MAXDRV];
@@ -110,6 +111,12 @@ G2_FN int g2_k(const g2_case *k, int i) { return i < 0 ? K_AIR : C_KIND(k->c[i])
 G2_FN int g2_kdir(const g2_case *k, int i) { return C_DIR(k->c[i]); }
 G2_FN int g2_cond(int kind) { return kind == K_STONE || kind == K_LAMP; }       // isRedstoneConductor
 G2_FN int g2_sturdy(int kind) { return kind == K_STONE || kind == K_GLASS || kind == K_LAMP; }  // full faces
+// The lowest set bit's index.
+#ifdef __CUDA_ARCH__
+G2_FN int g2_ctz(unsigned long long m) { return __ffsll((long long)m) - 1; }
+#else
+G2_FN int g2_ctz(unsigned long long m) { return __builtin_ctzll(m); }
+#endif
 G2_FN int g2_diode(int kind) { return kind == K_REP || kind == K_CMP; }
 G2_FN int g2_torch(int kind) { return kind == K_TORCH || kind == K_WTORCH; }
 G2_FN int g2_reader(int kind) { return kind == K_REP || kind == K_CMP || kind == K_TORCH || kind == K_WTORCH || kind == K_LAMP; }
@@ -359,14 +366,13 @@ G2_FN void g2_note(g2_case *k, int i) {
 }
 G2_FN void g2_sched(g2_case *k, int z, int when, int prio) {
   if (k->pend[z] >= 0) return;  // LevelChunkTicks.schedule drops a second tick for the same block
-  k->pend[z] = (short)when; k->pp[z] = (signed char)prio; k->ps[z] = (unsigned short)k->phase;
+  k->pend[z] = (short)when; k->pm |= 1ULL << z; k->pp[z] = (signed char)prio; k->ps[z] = (unsigned short)k->phase;
 }
 
 // Readers told of a change schedule a tick if their inputs now disagree with them; a lamp lights at once.
 G2_FN void g2_tell(g2_case *k, unsigned long long N, int G) {
-  for (int z = 0; z < k->n; z++) {
-    if (!(N >> z & 1)) continue;
-    int a = k->A[z], b = k->B[z];
+  for (; N; N &= N - 1) {
+    int z = g2_ctz(N), a = k->A[z], b = k->B[z];
     switch (k->kind[z]) {
       case K_REP:
         if (b) break;
@@ -419,8 +425,8 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
   unsigned long long N = 0, inc = 0, dec = 0;
   k->phase++;
   for (int i = 0; i < n; i++) { on1[i] = k->on[i]; out1[i] = k->out[i]; }
-  for (int i = 0; i < n; i++) {
-    if (!(mem >> i & 1)) continue;
+  for (unsigned long long m = mem; m; m &= m - 1) {
+    int i = g2_ctz(m);
     if (k->kind[i] == K_DRV) { on1[i] = (unsigned char)drv_on; continue; }
     int d = g2_decide(k, i, k->A[i], k->B[i]);
     on1[i] = (unsigned char)(d & 1); out1[i] = (unsigned char)(d >> 1 & 15);
@@ -441,16 +447,15 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
   if (!(inc | dec)) {
     // No level moved: only the members' own states change, and only readers told by a comparator's
     // update of its front can schedule. The same steps as below, without the inputs that stay put.
-    for (int i = 0; i < n; i++) {
-      if (!(mem >> i & 1)) continue;
+    for (unsigned long long m = mem; m; m &= m - 1) {
+      int i = g2_ctz(m);
       if (k->kind[i] == K_LAMP && (N >> i & 1) && k->on[i] && !k->A[i] && k->pend[i] < 0) {
         if (k->lamb[i] >= 0 && k->lamb[i] != G + 4) g2_flag(k, F_LAMPRACE);
-        k->lamb[i] = (short)(G + 4);
+        k->lamb[i] = (short)(G + 4); k->lm |= 1ULL << i;
       }
     }
-    for (int i = 0; i < n; i++) {
-      if (!(mem >> i & 1)) continue;
-      int kind = k->kind[i];
+    for (unsigned long long m = mem; m; m &= m - 1) {
+      int i = g2_ctz(m), kind = k->kind[i];
       if (on1[i] != k->on[i]) {
         if (kind == K_REP) k->ch_rep++; else if (kind == K_CMP) k->ch_cmp++; else if (g2_torch(kind)) k->ch_torch++;
         else if (kind == K_LAMP) k->ch_lamp++;
@@ -471,8 +476,9 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
         for (int i = 0; i < n; i++) { dustL[i] = sd[i]; AL[i] = sa[i]; BL[i] = sb[i]; }
       }
     }
-    for (int i = 0; i < n; i++) {
-      if (!(mem >> i & 1) || k->kind[i] == K_DRV) continue;
+    for (unsigned long long m = mem; m; m &= m - 1) {
+      int i = g2_ctz(m);
+      if (k->kind[i] == K_DRV) continue;
       if (k->A[i] == AL[i] && AL[i] == A1[i] && k->B[i] == BL[i] && BL[i] == B1[i]) continue;
       g2_member(k, i, inc, dec, lvl1);
     }
@@ -497,7 +503,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       if (k->kind[z] == K_LAMP) {
         if ((N >> z & 1) && k->on[z] && !k->A[z] && k->pend[z] < 0 && ((mem >> z & 1) || incA)) {
           if (k->lamb[z] >= 0 && k->lamb[z] != G + 4) g2_flag(k, F_LAMPRACE);
-          k->lamb[z] = (short)(G + 4);
+          k->lamb[z] = (short)(G + 4); k->lm |= 1ULL << z;
         }
       } else if ((affA || affB) && !(mem >> z & 1) && !k->due[z] && k->pend[z] < 0 && g2_mismatch(k, z, k->A, k->B))
         g2_flag(k, F_STALE);
@@ -533,15 +539,17 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
 // past (flagged), and the tick is abandoned.
 G2_FN int g2_due(g2_case *k, int G, unsigned long long *cls, unsigned long long *amb, unsigned char *a0) {
   cls[0] = cls[1] = cls[2] = cls[3] = 0;
-  for (int i = 0; i < k->n; i++) {
-    if (k->pend[i] < 0) continue;
+  for (unsigned long long m = k->pm; m; m &= m - 1) {
+    int i = g2_ctz(m);
     if (k->pend[i] < G) { g2_flag(k, F_OVERFLOW); return 0; }
-    if (k->pend[i] == G) { k->due[i] = 1; k->dp[i] = k->pp[i]; cls[k->pp[i] + 3] |= 1ULL << i; k->pend[i] = -1; }
+    if (k->pend[i] == G) { k->due[i] = 1; k->dp[i] = k->pp[i]; cls[k->pp[i] + 3] |= 1ULL << i; k->pend[i] = -1; k->pm &= ~(1ULL << i); }
   }
   // A lamp's possible extra tick runs now: it must find nothing to do, before and after the tick.
   *amb = 0;
-  for (int i = 0; i < k->n; i++)
+  for (unsigned long long m = k->lm; m; m &= m - 1) {
+    int i = g2_ctz(m);
     if (k->lamb[i] == G) { *amb |= 1ULL << i; if (k->on[i] && !k->A[i]) g2_flag(k, F_LAMPRACE); }
+  }
   if (*amb) for (int i = 0; i < k->n; i++) a0[i] = (unsigned char)(k->A[i] | k->on[i] << 7);
   return 1;
 }
@@ -561,7 +569,7 @@ G2_FN void g2_amb_end(g2_case *k, unsigned long long amb, const unsigned char *a
   for (int i = 0; i < k->n; i++)
     if (amb >> i & 1) {
       if (a0[i] != (unsigned char)(k->A[i] | k->on[i] << 7)) g2_flag(k, F_LAMPRACE);
-      k->lamb[i] = -1;
+      k->lamb[i] = -1; k->lm &= ~(1ULL << i);
     }
 }
 
@@ -570,6 +578,7 @@ G2_FN void g2_amb_end(g2_case *k, unsigned long long amb, const unsigned char *a
 // with no rest state found in 32 sweeps is drawn again.
 G2_FN int g2_settle(g2_case *k) {
   int n = k->n;
+  k->pm = k->lm = 0;
   for (int i = 0; i < n; i++) {
     k->on[i] = (unsigned char)g2_torch(k->kind[i]); k->out[i] = 0; k->lock[i] = 0; k->pend[i] = -1; k->due[i] = 0;
     k->ntog[i] = 0; k->lamb[i] = -1; k->lvl[i] = (unsigned char)g2_level(k->kind[i], k->on[i], 0);
