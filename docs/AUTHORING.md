@@ -204,6 +204,8 @@ tests:
   door_cycle: {cycles: 2, max_open: 6, max_close: 6, tier: FULL, max_volume: 108}
 ```
 
+- A door aimed at a record is judged by the rules in `docs/rules/` (`door-rules.md` in full,
+  `door-rules-for-dummies.md` in brief): read them first and cite their sections.
 - The build is placed with the input off, in `initial` (default `closed`); each change of
   the input toggles the door. The input is Squid's repeater input: the harness places the
   redstone block behind the fixture repeater, and **tick 0 is the first tick at whose end
