@@ -101,6 +101,19 @@ def test_a_move_starting_as_the_last_lands_is_a_second_movement():
     assert [(m.start, m.end) for m in dt.movements(r, H.visible) if m.cell == floor] == [(3, 5), (5, 7)]
 
 
+def test_a_pull_starting_as_the_arm_is_cut_short_is_a_second_movement():
+    # The sticky piston reaches across the empty wall cell for 1 gt and retracts with the door block
+    # (library/mechanics/sticky_piston_one_tick_pulse_fetches_block): progress 0.0, 0.0, 0.5 in one cell.
+    shut = obs(each(FRAME, Cell(DOOR)) | each(WALL, Cell(AIR)))
+    r = run(shut, [obs(each(FRAME, Cell(DOOR)) | each(WALL, moving(HEAD, 0.0, source=True))),
+                   obs(each(WALL, moving(DOOR, 0.0, extending=False))),
+                   obs(each(WALL, moving(DOOR, 0.5, extending=False))),
+                   OPEN])
+    wall = [(m.origin, m.blocks, m.start, m.end) for m in dt.movements(r, H.visible) if m.cell == WALL[0]]
+    assert wall == [((0, 1, 2), {HEAD}, 0, 1), (FRAME[0], {DOOR}, 1, 3)]
+    assert dt.opening_time(H, r, dt.settle(r)[0]) == 3
+
+
 def test_z_fighting_wall_swap_counts_only_as_visible():
     floor = (2, 0, 1)
     r = pull_open({3: {floor: moving(SURFACE, 0.0, facing="up")},

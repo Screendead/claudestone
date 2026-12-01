@@ -526,13 +526,14 @@ def _cell_at(obs: dt.Observation, pos: Pos) -> dt.Cell:
 
 
 def zero_tick_pull(run: dt.Run, mv: dt.Movement) -> bool:
-    """A pull whose piston head was not at the block's destination the tick before: the
-    piston extended and retracted within one tick."""
+    """A pull whose piston head was not at the block's destination the tick before, at rest
+    or still extending into it: the piston extended and retracted within one tick."""
     if mv.origin is None or mv.start < 0:
         return False
     m = _cell_at(run.at(mv.start), mv.cell).moving
-    return (m is not None and not m.extending and not m.source
-            and _cell_at(run.at(mv.start - 1), mv.cell).code != dt.HEAD)
+    prev = _cell_at(run.at(mv.start - 1), mv.cell)
+    head = prev.code == dt.HEAD or prev.moving is not None and prev.moving.source and prev.moving.extending
+    return m is not None and not m.extending and not m.source and not head
 
 
 def _ends(h: dt.Hallway, run: dt.Run, w: int, door_only: bool) -> list[tuple[int, int]]:

@@ -356,6 +356,17 @@ def test_zero_tick_pull_is_instant_only_under_r1():
     assert result["door"]["open"] == {"R": 6, "H1": 4, "R1": 4}
 
 
+def test_a_pull_after_a_one_tick_reach_is_not_a_zero_tick_pull():
+    wall, far = (1, 1, 1), (2, 1, 1)
+    reach = dt.Cell(dt.MOVING, dt.Moving(dt.HEAD, 0.0, True, True, "east"))
+    pulled = dt.Cell(dt.MOVING, dt.Moving(dt.DOOR, 0.0, False, False, "east"))
+    shut = dt.Observation({wall: dt.Cell(dt.AIR), far: dt.Cell(dt.DOOR)})
+    mv = dt.Movement(wall, far, frozenset({dt.DOOR}), 1, 3)
+    after = dt.Observation({wall: pulled})
+    assert not door.zero_tick_pull(dt.Run(shut, [dt.Observation({wall: reach, far: dt.Cell(dt.DOOR)}), after]), mv)
+    assert door.zero_tick_pull(dt.Run(shut, [shut, after]), mv)
+
+
 @pytest.mark.parametrize("cycle,message", [
     ({"max_open": 5}, "door open time 6 ticks (R) exceeds bound 5"),
     ({"max_close": 5, "reading": "H1"}, "door close time 6 ticks (H1) exceeds bound 5"),
