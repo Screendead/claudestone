@@ -118,8 +118,11 @@ def judge_redsim(a) -> int:
     free = slots()
     results, began = {}, time.time()
     per = 500
-    for b0 in range(a.first, a.first + a.count, per):
-        ids = range(b0, min(b0 + per, a.first + a.count))
+    every = [int(w) for w in open(a.ids).read().split()] if a.ids else list(range(a.first, a.first + a.count))
+    if a.ids:
+        a.first, a.count = 0, len(every)
+    for b0 in range(0, len(every), per):
+        ids = every[b0:b0 + per]
         batch, twin = [], {}
         for n, i in enumerate(ids):
             origin = free[(i - a.first) % a.per]  # the slot the server run gives it
@@ -219,7 +222,8 @@ def summarize(a, judge: str, results: dict, began: float) -> int:
         "mismatches": {i: results[i] for i in differ[:50]},
         "skips": {i: r["skip"] for i, r in results.items() if "skip" in r},
     }
-    out = HERE / "results" / f"g2_{judge}_{a.seed}_{a.first}_{a.count}.json"
+    name = f"ids_{Path(a.ids).stem}" if getattr(a, "ids", None) else f"{a.first}_{a.count}"
+    out = HERE / "results" / f"g2_{judge}_{a.seed}_{name}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
     print(json.dumps({k: v for k, v in summary.items() if k not in ("mismatches", "skips")}, indent=1))
@@ -238,6 +242,7 @@ def main(argv) -> int:
     ap.add_argument("--per", type=int, default=250)
     ap.add_argument("--origins", type=int, default=1)
     ap.add_argument("--mirror", action="store_true")
+    ap.add_argument("--ids", default=None, help="redsim: judge only the ids listed in this file (one a line), all of --seed")
     a = ap.parse_args(argv)
     return judge_redsim(a) if a.judge == "redsim" else judge_server(a)
 

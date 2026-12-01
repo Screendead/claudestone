@@ -467,6 +467,20 @@ G2_COLD void g2_shadows(g2_case *k) {
   while (k->n > k->nreal && !(k->shm >> (k->n - 1) & 1)) k->n--;
 }
 
+// Can lamp z be told while still unpowered? Each change tells z after it is made, so a change that
+// powers z itself (one of z's inputs, giving it power once made) never does; any other may.
+G2_COLD int g2_early(const g2_case *k, int z, unsigned long long tel, const unsigned char *lvl1, const unsigned char *dust1) {
+  int zr = z < k->nreal ? z : k->orig[z];
+  for (; tel; tel &= tel - 1) {
+    int x = g2_ctz(tel), v = 0;
+    if (!(k->nm[x] >> zr & 1)) continue;
+    for (int j = k->ao[z]; j < k->ao[z] + k->al[z]; j++)
+      if ((k->term[j] & 127) == x) { int y = g2_tval(lvl1, dust1, k->term[j]); v = y > v ? y : v; }
+    if (!v) return 1;
+  }
+  return 0;
+}
+
 // A member must do the same whichever of the others ran before it. Over the subsets of the others,
 // its inputs lie between those with their falling sources applied and those with their rising
 // ones applied (its own change reaches it only after it ran); every pair there must decide alike.
@@ -495,7 +509,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
   int n = k->n;
   unsigned char on1[G2_MAXN], out1[G2_MAXN], lvl1[G2_MAXN], lvlL[G2_MAXN];
   unsigned char dust1[G2_MAXN], A1[G2_MAXN], B1[G2_MAXN], dustL[G2_MAXN], AL[G2_MAXN], BL[G2_MAXN];
-  unsigned long long N = 0, inc = 0, dec = 0, spl = 0;
+  unsigned long long N = 0, inc = 0, dec = 0, spl = 0, tel = 0;  // tel: the nodes whose change sends updates
   k->phase++;
   for (int i = 0; i < n; i++) { on1[i] = k->on[i]; out1[i] = k->out[i]; }
   for (unsigned long long m = mem; m; m &= m - 1) {
@@ -504,7 +518,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
     int d = g2_decide(k, i, k->A[i], k->B[i]);
     on1[i] = (unsigned char)(d & 1); out1[i] = (unsigned char)(d >> 1 & 15);
     if (d & 32) g2_sched(k, i, G + 2 * (k->par[i] + 1), -2);
-    if (d & 64) N |= k->nm[i];
+    if (d & 64) { N |= k->nm[i]; tel |= 1ULL << i; }
     if (g2_torch(k->kind[i]) && k->on[i] && !on1[i]) {
       // RECENT_TOGGLES: eight turn-offs within 60 ticks burn it out
       int cnt = 1;
@@ -554,10 +568,11 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       g2_member(k, i, inc, dec, lvl1);
     }
     for (int i = 0; i < n; i++) {
-      if ((inc | dec) >> i & 1) N |= k->nm[i];
-      if (k->kind[i] == K_DUST && (dust1[i] != k->dust[i] || dustL[i] != k->dust[i])) N |= k->nm[i];
+      if ((inc | dec) >> i & 1) tel |= 1ULL << i;
+      if (k->kind[i] == K_DUST && (dust1[i] != k->dust[i] || dustL[i] != k->dust[i])) tel |= 1ULL << i;
       // A repeater's LOCKED property follows its side (updateShape), and setting it updates its front.
-      if (k->kind[i] == K_REP && ((B1[i] > 0) != (k->B[i] > 0) || (BL[i] > 0) != (k->B[i] > 0))) N |= k->nm[i];
+      if (k->kind[i] == K_REP && ((B1[i] > 0) != (k->B[i] > 0) || (BL[i] > 0) != (k->B[i] > 0))) tel |= 1ULL << i;
+      if (tel >> i & 1) N |= k->nm[i];
     }
     N = g2_told(k, N);
     for (int z = 0; z < n; z++) {
@@ -570,7 +585,8 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       // A lamp told while lit and unpowered, by another member before its own tick or by a rising
       // cascade before the power reaches it, may queue a second tick: g2_split.
       if (k->kind[z] == K_LAMP) {
-        if ((N >> z & 1) && k->on[z] && !k->A[z] && k->pend[z] < 0 && ((mem >> z & 1) || incA)) spl |= 1ULL << z;
+        if ((N >> z & 1) && k->on[z] && !k->A[z] && k->pend[z] < 0 && ((mem >> z & 1) || incA) && g2_early(k, z, tel, lvl1, dust1))
+          spl |= 1ULL << z;
       } else if ((affA || affB) && !(mem >> z & 1) && !k->due[z] && k->pend[z] < 0 && g2_mismatch(k, z, k->A, k->B))
         g2_flag(k, F_STALE);
     }
