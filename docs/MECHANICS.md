@@ -120,7 +120,7 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 ### neighbor_update_order_directional
 **Verdict:** confirmed
 **Behaviour:** A redstone block is placed beside two normal pistons whose heads aim at one shared cell (one piston on each of two sides of the block, at right angles). Both are powered in the same instant; the piston whose neighbour update comes first queues its block event first, takes the cell, and the other's push is blocked, so it stays retracted.
-- The order is by direction from the placed block: west, east, down, up, north, south.
+- The order is by direction from the placed block: west before east before north before south, as the 4 rotations show (and the head-on pistons in `head_on_pistons_same_tick`). Down and up, which come between east and north in the game's order, were not raced here.
 - Built in 4 rotations, the winner follows that order: west beats north (0 degrees), east beats north (90), east beats south (180), west beats south (270).
 - Copies of the 0 and 90 degree builds moved elsewhere in the plot pick the same winners, so position plays no part.
 
@@ -235,7 +235,8 @@ So persistent leaves are not silent: `persistent` stops decay, not distance upda
 **Behaviour:** A normal piston pushes a slime block with a stone glued on its north and south sides. The two cells the stones leave become air, and each is watched by an observer whose output fires a piston; the two pistons aim at one shared cell. The push event is at +1 after the drive, both observers are on at +3 and +4, and only one of the two pistons extends.
 - The vacated cells are updated in the iteration order of a hash map keyed by their positions, not by direction, so the winner depends on where the build stands.
 - At the plot's z+2 the north watcher's piston wins; an identical copy at z+8 is won by the south one.
-- Both outcomes were predicted offline from the positions' hash values before the run, for the plot origins of `main`, `mechanics_7` and `mechanics_8` (all three agree at z+2 and z+8), and the server matched.
+- Both outcomes were predicted offline from the positions' hash values before the run, and the server matched in `mechanics_7` and `mechanics_8`. For `main` the same prediction holds at z+2 and z+8 but was not run there.
+- A separate probe in `mechanics_7` with copies at z+4, z+10, z+14, z+22 and z+26 matched the prediction (south, south, north, north, south) at all five; at z+4, z+10, z+22 and z+26 the prediction for `main` is the other way round.
 
 Control: with the north stone missing only the south watcher fires and its piston wins.
 **Use:** Observers on the cells a push vacates fire in an order that changes when the build moves. Never let a build depend on which of two such observers acts first; give one a repeater's delay.
@@ -460,7 +461,7 @@ Control: with stone in place of the slime the side rows are not glued, and the 5
 
 ### slime_structure_blocked_aborts
 **Verdict:** differs
-**Behaviour:** The scoping claim was that a glued structure touching an immovable block, or reaching the pushing piston's own cell, aborts the move. What happens:
+**Behaviour:** The claim tested was that a glued structure touching an immovable block, or reaching the pushing piston's own cell, aborts the move. What happens:
 - An obsidian block in front of a glued stone aborts the whole push: nothing moves and the piston stays retracted.
 - An obsidian block beside the slime is simply not glued: the slime moves and leaves it.
 - A slime chain that wraps round beside the pushing piston is carried; the piston's own cell is skipped, not treated as a block, and the piston extends.
@@ -484,7 +485,7 @@ Control: the extended piston beside the slime stays.
 - Fired 1 gt apart by their own blocks, the first one wins in the same way and pushes the stone and the other piston.
 
 Control: the stone placed without the arming wakes neither.
-**Use:** Head-on pistons never jam. The first event shoves the whole line, the other piston included, so the loser ends a cell further out and unextended.
+**Use:** Two normal pistons facing each other across one block do not jam: the first event shoves the block and the other piston, which ends a cell further out and unextended. Sticky pistons and wider gaps were not tested.
 
 ### double_extender_stage_gap_and_fetch
 **Verdict:** confirmed
