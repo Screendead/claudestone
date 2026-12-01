@@ -89,6 +89,7 @@ class World:
         self.doorway = door_mod.geometry(spec.door)[0]
         self.door_block = {p: spec.build.blocks.get(p, "air").split("[")[0].removeprefix("minecraft:") for p in self.doorway}
         self.sims = 0
+        self.mask = None
 
     # ---- cells ----
     def region(self, sim) -> bytes:
@@ -202,6 +203,14 @@ class World:
                     break
         self.moves[key] = result
         return result
+
+    def same(self, a: bytes, b: bytes) -> bool:
+        """Whether two frames agree on every cell a piston move has touched (wiring may differ)."""
+        if self.mask is None:
+            cells = set(self.doorway).union(*(r[1] for r in self.moves.values() if r))
+            self.mask = sorted(i for i in map(self.index, cells) if i >= 0)
+        x, y = self.ids(a), self.ids(b)
+        return all(x[i] == y[i] for i in self.mask)
 
     # ---- goals ----
     def is_open(self, state, cells) -> bool:
@@ -488,7 +497,7 @@ def evaluate(world, opening: list, closing: list) -> Result:
         clear = [not o for o, _ in way]
         if not clear[t1 - 2]:
             res.why = "the doorway is not clear when the closing train starts"
-        elif not way[-1][1] or run.frames[-1] != run.frames[spec_module.SETTLE - 1]:
+        elif not way[-1][1] or not world.same(run.frames[-1], run.frames[spec_module.SETTLE - 1]):
             res.why = "the world does not end as it started"
         else:
             a = t1 - 1
