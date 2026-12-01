@@ -414,4 +414,3 @@ when the note actually changes (`ref_samosthesage_hex_fifo`).
   `library/door/ref_legden_fastest_10x10`.
 - properinglish's 2-wide tileable comparator XOR (https://www.youtube.com/watch?v=yUTDJ6a7qkc): rebuilt in
   `library/xor/ref_properinglish_xor_2wide`.
-- Door-record videos found by search, not sent: `docs/research/door_records.md`.
