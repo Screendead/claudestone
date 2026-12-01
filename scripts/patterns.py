@@ -51,9 +51,9 @@ def entries() -> list[dict]:
 
 def duty_of(name: str) -> dict:
     from redstone import causes
-    from scripts.duty import duties
+    from scripts.duty import duties, simulated
     spec = causes.find_spec(name)
-    return duties(spec, spec.tests)
+    return duties(spec, simulated(spec))
 
 
 def kinds(row: dict) -> set:

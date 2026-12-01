@@ -1,6 +1,7 @@
 """Pictures of a spec for a vision model (Read the PNGs). Pillow only, no game assets.
 
     python -m scripts.render <spec> [--layers] [--iso] [--out DIR] [--cell N] [--y A[-B]]
+    python -m scripts.render <spec> --front [--z A[-B]]                # a vertical build: one picture per z slice
     python -m scripts.render <spec> --frames "<test>" [--sim | --trace] [--iso] [--ticks A:B]
     python -m scripts.render <spec> --colour duty --duty duty.json     # scripts.duty --json, or {"x,y,z": jobs}
     python -m scripts.render --side-by-side <specA> <specB> [--layers] [--iso]
@@ -175,7 +176,22 @@ def run_frames(spec, test: str, args, out: Path, paths: list):
     return note
 
 
+def front_slices(spec, args, out: Path, paths: list):
+    """One picture per z slice, up at the top: the view a vertical build (a door) is read in."""
+    world = world_of_spec(spec)
+    world, duty = render.front_view(world, world.bounds()[1][1], duty_of(args))
+    bounds = world.bounds()
+    zs = layer_range(args.z, bounds[0][1], bounds[1][1])
+    cell = args.cell or auto_cell(bounds[1][0] - bounds[0][0] + 1, bounds[1][2] - bounds[0][2] + 1)
+    for z in layers_of(world, zs):
+        im = render.layer_image(world, z, bounds, cell, duty, title=f"{spec.name} z={z}")
+        save(render.duty_legend(im) if duty else im, out / f"front_z{z:02d}.png", paths)
+    print(render.summary(world_of_spec(spec)))
+
+
 def layers_and_iso(spec, args, out: Path, paths: list):
+    if args.front:
+        return front_slices(spec, args, out, paths)
     world = world_of_spec(spec)
     duty = duty_of(args)
     bounds = world.bounds()
@@ -246,6 +262,8 @@ def main(argv=None):
     ap.add_argument("--out", help="output directory (default renders/<spec>)")
     ap.add_argument("--cell", type=int, help="pixels per block in the layer view")
     ap.add_argument("--y", help="layers to draw: N or A-B")
+    ap.add_argument("--front", action="store_true", help="front view: one picture per z slice, up at the top")
+    ap.add_argument("--z", help="--front: slices to draw: N or A-B")
     ap.add_argument("--frames", metavar="TEST", help="GIF and contact sheet of a test")
     ap.add_argument("--sim", action="store_true", help="--frames: run on redsim")
     ap.add_argument("--trace", action="store_true", help="--frames: replay the recorded trace only")
