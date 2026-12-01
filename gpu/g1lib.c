@@ -1,4 +1,5 @@
-// The CPU twin as a shared library for g1.py (ctypes): one case generated, or one replayed.
+// The CPU twin as a shared library for g1.py (ctypes): one case generated, or one replayed from its
+// commands or from a firing schedule.
 #include "g1.h"
 
 static void params(g1_params *p, const int *v) {
@@ -29,5 +30,14 @@ int g1_replay(const int *pv, const unsigned short *start, const g1_cmd *cmds, in
   b.t = 0; b.flags = 0; b.flag_tick = -1; b.moved = 0; b.branched = 0; b.events = 0;
   g1_run(&b, &p, 0, cmds, ncmd, 0, frames, fdrv);
   stats(&b, ncmd, st);
+  return b.flags;
+}
+int g1_fire_replay(const unsigned short *start, int ticks, const g1_fire *ev, int nev, unsigned short *frames,
+                   unsigned char *fdrv, int *st) {
+  g1_board b;
+  for (int i = 0; i < G1_CELLS; i++) { b.c[i] = start[i]; b.drv[i] = 0; }
+  b.t = 0; b.flags = 0; b.flag_tick = -1; b.moved = 0; b.branched = 0; b.events = 0;
+  g1_fire_run(&b, ticks, ev, nev, frames, fdrv);
+  stats(&b, nev, st);
   return b.flags;
 }

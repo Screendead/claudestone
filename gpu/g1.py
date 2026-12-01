@@ -88,6 +88,20 @@ def replay(profile_values, start, cmds, ticks):
     return frames, fdrv, _stats(st)
 
 
+class Fire(ctypes.Structure):
+    _fields_ = [("tick", ctypes.c_ushort), ("cell", ctypes.c_ubyte), ("kind", ctypes.c_ubyte)]
+
+
+def fire(start, events, ticks):
+    """The frames and stats of a firing schedule, [(tick, cell, 0 extend or 1 retract)] in the order
+    the server ran them, from board `start`."""
+    arr = (ctypes.c_ushort * CELLS)(*start)
+    ev = (Fire * max(1, len(events)))(*[Fire(*e) for e in events])
+    frames, fdrv, st = _buffers(ticks)
+    lib().g1_fire_replay(arr, ticks, ev, len(events), frames, fdrv, st)
+    return frames, _stats(st)
+
+
 # ---- block states --------------------------------------------------------------------------------
 
 def state_of(v: int, faces=PLANES["flat"][0]) -> str:

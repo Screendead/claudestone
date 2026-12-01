@@ -334,6 +334,37 @@ G1_FN int g1_run(g1_board *b, const g1_params *p, unsigned long long *s, const g
   return nout;
 }
 
+// Replays a firing schedule instead of drivers: piston events (tick, cell, 0 extend or 1 retract) in
+// the order the server ran them, each tick's before its landings. A retraction is short (2) when its
+// push is still moving, as checkIfExtend decides. An event on a cell that is not a piston in the
+// state it needs raises the flag its command would have. Frames as g1_run writes them.
+typedef struct { unsigned short tick; unsigned char cell, kind; } g1_fire;
+G1_FN void g1_fire_run(g1_board *b, int ticks, const g1_fire *ev, int nev, unsigned short *frames, unsigned char *fdrv) {
+  int at = 0;
+  for (b->t = 0; b->t < ticks && !b->flags; b->t++) {
+    int t = b->t;
+    if (frames) for (int i = 0; i < G1_CELLS; i++) { frames[t * G1_CELLS + i] = b->c[i]; fdrv[t * G1_CELLS + i] = 0; }
+    while (at < nev && ev[at].tick < t) at++;
+    for (; at < nev && ev[at].tick == t && !b->flags; at++) {
+      int cell = ev[at].cell;
+      unsigned short v = b->c[cell];
+      if (!g1_is_piston(v)) { g1_flag(b, F_PENDING_MOVED); break; }
+      if (!ev[at].kind) {
+        if (v & C_EXT) { g1_flag(b, F_ON_NOT_IDLE); break; }
+        g1_event(b, cell, 0, v);
+        continue;
+      }
+      if (!(v & C_EXT)) { g1_flag(b, F_OFF_NOT_EXT); break; }
+      int d = C_FACE(v);
+      unsigned short two = b->c[cell + 2 * g1_step(d)];
+      g1_event(b, cell, ((two & C_MOV) && M_FACE(two) == d && M_EXTENDING(two)) ? 2 : 1, v);
+    }
+    if (!b->flags) g1_land(b);
+  }
+  if (frames && !b->flags)
+    for (int i = 0; i < G1_CELLS; i++) { frames[ticks * G1_CELLS + i] = b->c[i]; fdrv[ticks * G1_CELLS + i] = 0; }
+}
+
 G1_FN unsigned long long g1_hash(const g1_board *b) {
   unsigned long long h = 0x6A09E667F3BCC909ULL;
   for (int i = 0; i < G1_CELLS; i++) h = g1_mix(h ^ ((unsigned long long)b->c[i] << 1 | (b->drv[i] != 0)) ^ (unsigned long long)i << 20);
