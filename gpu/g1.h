@@ -11,10 +11,17 @@
 //   - a pending piston moved, or blocked, before its event runs
 //   - a short-pulse retraction (event 2) with nothing to spit
 //   - a spit while the piston's own head has landed (it would go when the base lands, by a shape update)
+//   - on a vertical plane, a piston (resting or moving) under a cell whose driver is on: the
+//     driver, behind the cell above, quasi-powers it, and it would fire on its next neighbour update
 // Every other piston stays unpowered, so the neighbour updates the model leaves out change nothing.
 //
-// Board: G1_N x G1_N cells, index z * G1_N + x; the caller rings the layout with obsidian, so no
-// step from a cell the model reads leaves the board. Facing 0..3 = north, south, west, east.
+// Board: G1_N x G1_N cells, index row * G1_N + col; the caller rings the layout with obsidian, so no
+// step from a cell the model reads leaves the board. Facings 0..3 step -row, +row, -col, +col and
+// are in the order of Direction.values(), which the resolver's branching follows:
+//   horizontal plane (col x, row z): north, south, west, east; drivers in the layer below
+//   vertical plane (row y, col x or z): down, up, west, east or down, up, north, south; drivers in
+//   the layer behind
+// Nothing else in the model depends on the plane.
 #ifndef G1_FN
 #define G1_FN static inline
 #endif
@@ -39,7 +46,7 @@ enum { K_AIR = 0, K_OBS, K_STONE, K_SLIME, K_HONEY, K_PISTON, K_STICKY, K_HEAD }
 #define M_START(v) (((v) >> 12) & 15)
 
 enum { F_ON_NOT_IDLE = 1, F_BLOCKED_POWER = 2, F_OFF_NOT_EXT = 4, F_PENDING_MOVED = 8, F_BLOCKED_EVENT = 16,
-       F_SHORT_NO_SPIT = 32, F_OVERFLOW = 64, F_SPIT_BESIDE_HEAD = 128 };
+       F_SHORT_NO_SPIT = 32, F_OVERFLOW = 64, F_SPIT_BESIDE_HEAD = 128, F_QC = 256 };
 
 typedef struct {
   unsigned short c[G1_CELLS];
@@ -55,6 +62,8 @@ G1_FN int g1_opp(int d) { return d ^ 1; }
 G1_FN int g1_air(unsigned short v) { return v == K_AIR; }
 G1_FN int g1_sticky(unsigned short v) { return !(v & C_MOV) && (C_KIND(v) == K_SLIME || C_KIND(v) == K_HONEY); }
 G1_FN int g1_is_piston(unsigned short v) { return !(v & C_MOV) && (C_KIND(v) == K_PISTON || C_KIND(v) == K_STICKY); }
+// A piston block, resting or moving.
+G1_FN int g1_any_piston(unsigned short v) { return C_KIND(v) == K_PISTON || C_KIND(v) == K_STICKY; }
 G1_FN int g1_pushable(unsigned short v) {
   if (v & C_MOV) return 0;
   int k = C_KIND(v);
@@ -245,9 +254,18 @@ G1_FN unsigned long long g1_mix(unsigned long long z) {
 G1_FN unsigned long long g1_next(unsigned long long *s) { *s += G1_GOLDEN; return g1_mix(*s); }
 G1_FN int g1_below(unsigned long long *s, int n) { return (int)(((g1_next(s) >> 32) * (unsigned long long)n) >> 32); }
 
-typedef struct { int w, h, ticks, quiet, p_on, max_len; unsigned char weight[7]; } g1_params;
-// Door-sized: a 12 x 11 interior, 40 ticks. g1.py's PROFILES["door"] holds the same numbers.
-#define G1_DOOR {12, 11, 40, 8, 128, 6, {40, 16, 12, 12, 10, 10, 0}}
+typedef struct { int w, h, ticks, quiet, p_on, max_len; unsigned char weight[7]; int vertical; } g1_params;
+// Door-sized: a 12 x 11 interior, 40 ticks, lying flat (door) or standing (wall). g1.py's PROFILES
+// holds the same numbers.
+#define G1_DOOR {12, 11, 40, 8, 128, 6, {40, 16, 12, 12, 10, 10, 0}, 0}
+#define G1_WALL {12, 11, 40, 8, 128, 6, {40, 16, 12, 12, 10, 10, 0}, 1}
+
+// On a vertical plane a live driver quasi-powers the cell under its own.
+G1_FN void g1_qc(g1_board *b, const g1_params *p) {
+  if (!p->vertical || b->flags) return;
+  for (int i = G1_N; i < G1_CELLS; i++)
+    if (b->drv[i] && g1_any_piston(b->c[i - G1_N])) { g1_flag(b, F_QC); return; }
+}
 
 // A w x h interior at (1..w, 1..h), ringed with obsidian; cells off the ring are obsidian too.
 G1_FN void g1_layout(g1_board *b, const g1_params *p, unsigned long long *s) {
@@ -296,7 +314,8 @@ G1_FN int g1_run(g1_board *b, const g1_params *p, unsigned long long *s, const g
           int i = (1 + g1_below(s, p->h)) * G1_N + 1 + g1_below(s, p->w);
           unsigned short v = b->c[i];
           g1_res r;
-          if (!g1_is_piston(v) || (v & C_EXT) || b->drv[i] || !g1_resolve(&r, b, i, C_FACE(v), 1)) continue;
+          if (!g1_is_piston(v) || (v & C_EXT) || b->drv[i] || (p->vertical && g1_any_piston(b->c[i - G1_N]))
+              || !g1_resolve(&r, b, i, C_FACE(v), 1)) continue;
           if (nout >= G1_MAXCMD) { g1_flag(b, F_OVERFLOW); break; }
           if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)i; cmds_out[nout].on = 1; }
           nout++;
@@ -305,12 +324,45 @@ G1_FN int g1_run(g1_board *b, const g1_params *p, unsigned long long *s, const g
         }
       }
     }
+    g1_qc(b, p);
     for (int e = 0; e < q.n && !b->flags; e++) g1_event(b, q.cell[e], q.kind[e], q.state[e]);
     if (!b->flags) g1_land(b);
+    g1_qc(b, p);
   }
   if (frames && !b->flags)
     for (int i = 0; i < G1_CELLS; i++) { frames[p->ticks * G1_CELLS + i] = b->c[i]; fdrv[p->ticks * G1_CELLS + i] = b->drv[i] != 0; }
   return nout;
+}
+
+// Replays a firing schedule instead of drivers: piston events (tick, cell, 0 extend or 1 retract) in
+// the order the server ran them, each tick's before its landings. A retraction is short (2) when its
+// push is still moving, as checkIfExtend decides. An event on a cell that is not a piston in the
+// state it needs raises the flag its command would have. Frames as g1_run writes them.
+typedef struct { unsigned short tick; unsigned char cell, kind; } g1_fire;
+G1_FN void g1_fire_run(g1_board *b, int ticks, const g1_fire *ev, int nev, unsigned short *frames, unsigned char *fdrv) {
+  int at = 0;
+  for (b->t = 0; b->t < ticks && !b->flags; b->t++) {
+    int t = b->t;
+    if (frames) for (int i = 0; i < G1_CELLS; i++) { frames[t * G1_CELLS + i] = b->c[i]; fdrv[t * G1_CELLS + i] = 0; }
+    while (at < nev && ev[at].tick < t) at++;
+    for (; at < nev && ev[at].tick == t && !b->flags; at++) {
+      int cell = ev[at].cell;
+      unsigned short v = b->c[cell];
+      if (!g1_is_piston(v)) { g1_flag(b, F_PENDING_MOVED); break; }
+      if (!ev[at].kind) {
+        if (v & C_EXT) { g1_flag(b, F_ON_NOT_IDLE); break; }
+        g1_event(b, cell, 0, v);
+        continue;
+      }
+      if (!(v & C_EXT)) { g1_flag(b, F_OFF_NOT_EXT); break; }
+      int d = C_FACE(v);
+      unsigned short two = b->c[cell + 2 * g1_step(d)];
+      g1_event(b, cell, ((two & C_MOV) && M_FACE(two) == d && M_EXTENDING(two)) ? 2 : 1, v);
+    }
+    if (!b->flags) g1_land(b);
+  }
+  if (frames && !b->flags)
+    for (int i = 0; i < G1_CELLS; i++) { frames[ticks * G1_CELLS + i] = b->c[i]; fdrv[ticks * G1_CELLS + i] = 0; }
 }
 
 G1_FN unsigned long long g1_hash(const g1_board *b) {
@@ -319,7 +371,8 @@ G1_FN unsigned long long g1_hash(const g1_board *b) {
   return h;
 }
 // One schedule from (seed, id): layout, generated run, and a 32-byte result:
-// final-board hash, flags | flag tick << 8, commands, blocks moved, branches, events.
+// final-board hash, flags' low byte | flag tick << 8 | flags' high byte << 16, commands, blocks moved,
+// branches, events.
 typedef struct { unsigned long long hash; unsigned int flags, cmds, moved, branched, events, pad; } g1_out;
 G1_FN void g1_one(const g1_params *p, unsigned long long seed, unsigned long long id, g1_out *o) {
   g1_board b;
@@ -327,7 +380,7 @@ G1_FN void g1_one(const g1_params *p, unsigned long long seed, unsigned long lon
   g1_layout(&b, p, &s);
   int n = g1_run(&b, p, &s, 0, 0, 0, 0, 0);
   o->hash = g1_hash(&b);
-  o->flags = (unsigned)b.flags | (unsigned)(b.flag_tick & 0xFF) << 8;
+  o->flags = (unsigned)(b.flags & 0xFF) | (unsigned)(b.flag_tick & 0xFF) << 8 | (unsigned)(b.flags >> 8) << 16;
   o->cmds = (unsigned)n; o->moved = (unsigned)b.moved; o->branched = (unsigned)b.branched; o->events = (unsigned)b.events;
   o->pad = 0;
 }

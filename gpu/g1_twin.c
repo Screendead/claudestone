@@ -1,6 +1,7 @@
 // G1's CPU twin of g1_gpu.py: the same g1.h on T pthreads, door-sized schedules from (seed, id).
 //   g1_twin verify N T out.bin   writes the 32-byte result of ids 0..N-1
 //   g1_twin bench N T            times N schedules; prints the rate and the order-free checksum
+// The profile is fixed at compile time, as in the kernel: door (flat), or -DG1_PROFILE=G1_WALL.
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,7 +9,10 @@
 #include <time.h>
 #include "g1.h"
 #define SEED 0x5EEDULL
-static const g1_params P = G1_DOOR;
+#ifndef G1_PROFILE
+#define G1_PROFILE G1_DOOR
+#endif
+static const g1_params P = G1_PROFILE;
 static unsigned long long N; static int T; static g1_out *OUT;
 typedef struct { int k; unsigned long long sum, flagged, moved, branched, cmds; } job;
 static void *run(void *arg) {
@@ -18,7 +22,7 @@ static void *run(void *arg) {
     g1_one(&P, SEED, i, &o);
     if (OUT) OUT[i] = o;
     j->sum += g1_check(&o, i);
-    j->flagged += (o.flags & 0xFF) != 0; j->moved += o.moved != 0; j->branched += o.branched != 0; j->cmds += o.cmds;
+    j->flagged += (o.flags & 0xFF00FF) != 0; j->moved += o.moved != 0; j->branched += o.branched != 0; j->cmds += o.cmds;
   }
   return 0;
 }
@@ -37,8 +41,8 @@ int main(int argc, char **argv) {
   clock_gettime(CLOCK_MONOTONIC, &b);
   double dt = (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) * 1e-9;
   if (verify) { FILE *f = fopen(argv[4], "wb"); fwrite(OUT, sizeof(g1_out), N, f); fclose(f); }
-  printf("twin %s: %llu schedules, %d threads, %.3fs, %.4g schedules/s, checksum %016llx; flagged %.4f, moved %.4f,"
-         " branched %.4f, commands %.2f each\n", argv[1], N, T, dt, N / dt, s.sum, (double)s.flagged / N, (double)s.moved / N,
+  printf("twin %s %s: %llu schedules, %d threads, %.3fs, %.4g schedules/s, checksum %016llx; flagged %.4f, moved %.4f,"
+         " branched %.4f, commands %.2f each\n", argv[1], P.vertical ? "wall" : "door", N, T, dt, N / dt, s.sum, (double)s.flagged / N, (double)s.moved / N,
          (double)s.branched / N, (double)s.cmds / N);
   return 0;
 }

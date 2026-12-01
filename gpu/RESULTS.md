@@ -139,7 +139,7 @@ from (seed, id) inside the header, as the run goes. Per schedule: 13.6 commands,
 - The first pilot (200 cases) differed in every case, on one field only: a moving block's saved
   progress. The block entity saves `progressO`, a tick behind `progress`; the view was corrected, and
   then the pilot showed no differences. The model itself did not change.
-- Not yet covered: vertical planes, and anything flagged.
+- Not yet covered: anything flagged. Vertical planes: see G1 on walls below.
 
 ## Speed (pass)
 | Run | Schedules/s |
@@ -165,7 +165,89 @@ from (seed, id) inside the header, as the run goes. Per schedule: 13.6 commands,
 sh gpu/make_twin.sh
 python -m scripts.remote_run gpu/gpurun --jobs 2 --memory 4g --gpus -- sh -c 'python3 g1_gpu.py verify 1e6 && python3 g1_gpu.py bench 1e7'
 python -m scripts.remote_run gpu/twin --jobs 12 --memory 4g -- sh run.sh sh -c './g1_twin verify 1e6 12 twin_g1.bin && ./g1_twin bench 1e7 12'
-cmp gpu/gpurun/g1_gpu.bin gpu/twin/twin_g1.bin
+cmp gpu/gpurun/g1_gpu_door.bin gpu/twin/twin_g1.bin
 # from a checkout that has redstone/oracle, with a Docker satellite to use
 python <this repo>/gpu/g1_authority.py --oracle . --sat dsat6 --seed 2 --count 10000
+```
+
+# G1 on walls: vertical planes (2026-12-01)
+
+**Code:** the same `g1.h`. The model's four facings step -row, +row, -col, +col, in the order of
+`Direction.values()`, which the resolver's branching follows. With row = y, a wall along x has facings
+down, up, west, east, and a wall along z has down, up, north, south. Both use the same steps, opposites
+and axes as the flat north, south, west, east, so the resolver and the moves are unchanged. The plane
+lives in `g1.py`'s `PLANES`: names, and cell to (x, y, z). The kernel and the twins take a profile:
+`door` (flat, as before) or `wall` (`G1_WALL`, the same numbers with `vertical` set).
+`g1_twin.c` fixes it at compile time, as the kernel does.
+
+**What a wall adds: quasi-connectivity.**
+- A driver is now a redstone block behind its piston. It is also beside the cell above the piston
+  under it, so it quasi-powers that piston.
+- Such a piston fires on its next neighbour update, and it would not retract when its own driver
+  went off.
+- The model does not follow neighbour updates. Instead it raises `F_QC` whenever a piston, resting or
+  moving, is under a cell whose driver is on. It checks after each tick's inputs and after its
+  landings.
+- The generator does not turn on a piston that has a piston under it.
+- Flat cases never raise `F_QC`. The flat results are unchanged: 10^6 schedules give sha256
+  `79d35359...` and checksum `c4db5ec34abfc263` on the GPU and the laptop twin. The new flag sits
+  in the result's third byte.
+- **Evidence the flag is needed.** 200 wall cases (seed 1, ids 0..199) with the flag and the
+  generator's check taken out had 85 that differ from the server, all unflagged. The first
+  differences are pistons the server extends and the model does not. With them in, the cases of the
+  same seed and ids (different schedules, since the generator's check changes the draws) had 0
+  differences.
+- **Coverage hole.** A driven piston stacked on another piston is not judged against the server.
+
+**Load ("wall"):** the door load standing up. Even ids are walls along x and odd ids walls along z, so both
+neighbour-update orders are run.
+- Per schedule: 11.7 commands, 96.8% move a block, 74.6% fire a slime or honey branch, and 1.4% are flagged.
+
+## Kernel against twin (pass)
+- 10^6 wall schedules give the same bytes three ways: GPU `g1_gpu_wall.bin`, the desktop twin on 12
+  threads, and the laptop twin on 8.
+  - `cmp` agrees; sha256 `28505b35c9165e37...`, checksum `6b4a3e2a62ca0825`.
+- On 10^7 schedules the GPU and the desktop twin give the same checksum, `29af50ed4bab5c75`.
+
+## Twin against the server (pass)
+- 10^4 random wall layouts (seed 2, ids 0..9999, half along x and half along z) ran as
+  differential-harness cases on dsat6, 250 to a world.
+- Every cell of the plane and of the driver layer was compared on every tick. The result file is
+  `results/authority_wall_2_0_10000.json`.
+- **10,000 judged, none skipped or escaped. 0 differ.** 407,103 frames were compared in 722 s.
+- 9,876 cases were unflagged (98.8%). Of those, 9,570 moved a block and 6,841 fired a slime or honey
+  branch.
+- 124 cases were flagged and compared up to their flag's tick; they agreed too. By flag: 68
+  quasi-powered, 44 a pending piston moved, 12 a blocked event.
+
+## Speed (pass)
+| Run | Schedules/s |
+|---|---|
+| GPU, wall, 10^7, 3 reps | 3.384e6, 3.389e6, 3.388e6 |
+| Twin, wall, 12 threads, `--jobs 12 --memory 2g`, 10^7, 3 reps | 2.295e5, 2.185e5, 2.101e5 |
+| Twin, wall, 1 thread, 10^6 | 3.48e4 |
+| Laptop twin, wall, 8 threads, 10^6 | 3.3e5 |
+
+- **Ratio:** 3.39e6 / 2.295e5 = **14.8x** its best 12-thread run. The bar is 3x.
+- dsat1 to dsat4 were busy with other work, using about 8 CPUs.
+- A bound that does not rest on the contended run: 12 times the one-thread rate gives 8.1x.
+- The wall kernel is about 20% slower than the flat one (4.2e6). That is probably the quasi-power
+  scan over the board twice a tick; not measured, and the wall load also runs fewer commands.
+
+## Firing schedules
+- `g1_fire_run` replays piston events (tick, cell, extend or retract) in a given order instead of
+  drivers, from any start board, extended pistons and heads included. Each tick's events run
+  before its landings.
+- A retraction is short when its push is still moving, as `checkIfExtend` decides. `g1.fire` calls it
+  from Python.
+- It is how a built door's motion is checked against the model: the schedule is read off a server
+  capture, and the replayed frames are compared with the capture's.
+
+## How to rerun the wall runs
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --memory 4g --gpus -- sh -c 'python3 g1_gpu.py verify 1e6 --profile wall && python3 g1_gpu.py bench 1e7 --profile wall'
+python -m scripts.remote_run gpu/twin --jobs 12 --memory 2g -- sh run.sh sh -c './g1_twin_wall verify 1e6 12 twin_g1_wall.bin && ./g1_twin_wall bench 1e7 12'
+cmp gpu/gpurun/g1_gpu_wall.bin gpu/twin/twin_g1_wall.bin
+python gpu/g1_authority.py --oracle . --sat dsat6 --profile wall --seed 2 --count 10000
 ```
