@@ -10,7 +10,10 @@ ticks. A job is {"cases": [case], "runs": [run], "subject": module or None}; a r
     traces       False returns only verdicts
     readouts     time both ways of reading the first FLUSH frames out
     microscope   the server runs with the agent (microscope.py): it lists the pending block ticks
-                 on every tick of the run, and each checkpoint carries its list as "agent_ticks"
+                 on every tick of the run, and each checkpoint carries its list as "agent_ticks".
+                 "check" also has it log every update and event, and the result carries
+                 "agent", the two lists checked against each other (microscope.run_order);
+                 "events" adds the log itself by level tick, "events": {-1: placement, k: lines}
     repeat       run it this many times, for timing; the last result is kept
 """
 
@@ -151,7 +154,8 @@ class Driver:
         self.r.cmd("kill @e[type=item]")
 
     def teardown(self) -> None:
-        (microscope.DIR / "on").unlink(missing_ok=True)
+        for flag in ("on", "log"):
+            (microscope.DIR / flag).unlink(missing_ok=True)
         self.r.cmd(f"scoreboard players set #on {NS} 0")
         self.r.cmd(f"function {NS}:sweep")
         self.r.cmd(f'datapack disable "file/{pack.NAME}"')
@@ -231,8 +235,10 @@ class Driver:
         self.cmd(f"data modify storage {STORE} fr set value []")
         self.score(k=-1, end=ticks, last=-1, cap=int(run.get("capture", True)), **{"in": {"tick": 1, "early": 2, "rcon": 0}[mode]})
         agent = bool(run.get("microscope"))
+        logged = run.get("microscope") in ("check", "events")
         if agent:
-            microscope.arm(True)
+            microscope.arm(True, logged)
+            armed = self.gametime()
         began = time.time()
         self.call(f"r{i}_place")
         placed = time.time()
@@ -278,6 +284,11 @@ class Driver:
                "checkpoints": points}
         if run.get("readouts"):
             out["readouts"] = out_readouts
+        if logged:
+            seen = microscope.events(armed)
+            out["agent"] = microscope.run_order(armed, ticks, microscope.listed(), seen)
+            if run["microscope"] == "events":
+                out["events"] = seen
         if run.get("capture", True):
             short = [j for j in members if traces.out[j]["frames"] != ticks + 1]
             if short:
