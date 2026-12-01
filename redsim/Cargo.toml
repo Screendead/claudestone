@@ -1,0 +1,13 @@
+[package]
+name = "redsim"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Literal port of the Minecraft 26.3 server's redstone tick logic (local only)."
+
+[dependencies]
+
+[dev-dependencies]
+
+[profile.test]
+opt-level = 2
