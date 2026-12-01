@@ -75,6 +75,25 @@ impl Sim {
         self.level.get_block_state(pos(p)).to_string_full()
     }
 
+    /// The state ids of every cell in the box lo..=hi, x fastest then z then y (for diffing runs).
+    fn region(&self, lo: (i32, i32, i32), hi: (i32, i32, i32)) -> Vec<u16> {
+        let mut out = Vec::new();
+        for y in lo.1..=hi.1 {
+            for z in lo.2..=hi.2 {
+                for x in lo.0..=hi.0 {
+                    out.push(self.level.get_block_state(BlockPos::new(x, y, z)).0);
+                }
+            }
+        }
+        out
+    }
+
+    /// The full state string of a state id from `region`.
+    #[staticmethod]
+    fn state_name(id: u16) -> String {
+        BlockState(id).to_string_full()
+    }
+
     /// `execute if block p <predicate>`: the named properties must match.
     fn matches(&self, p: (i32, i32, i32), predicate: &str) -> PyResult<bool> {
         let b = BlockInput::parse(predicate.trim_start_matches("minecraft:"))
@@ -110,6 +129,31 @@ impl Sim {
         for _ in 0..n {
             self.level.tick();
         }
+    }
+
+    /// Start or stop recording the piston events that change their piston (see `take_fired`).
+    fn record_fired(&mut self, on: bool) {
+        self.level.record_fired = on;
+    }
+
+    /// The recorded piston events since the last call: (pos, 0 extend or 1/2 retract), run order.
+    fn take_fired(&mut self) -> Vec<((i32, i32, i32), i32)> {
+        std::mem::take(&mut self.level.fired).into_iter().map(|(p, a, _)| ((p.x, p.y, p.z), a)).collect()
+    }
+
+    /// Scripted mode: pistons ignore power and run only the events `fire` queues. Turning it on
+    /// drops the piston events already queued: run on power, the server would re-check and might
+    /// cancel them, and those that do run belong in the schedule.
+    fn scripted(&mut self, on: bool) {
+        self.level.scripted = on;
+        if on {
+            self.level.drop_piston_events();
+        }
+    }
+
+    /// Queue a piston event at `p` for the next tick's block events; whether one was queued.
+    fn fire(&mut self, p: (i32, i32, i32), extend: bool) -> bool {
+        crate::blocks::piston::fire(&mut self.level, pos(p), extend)
     }
 
     #[getter]

@@ -1,8 +1,8 @@
 """The door screen's CPU twin from Python (ctypes over doorlib.c, built on first use): candidates as
 JSON, their scores and frames, their firing schedules for g1.fire, and harness cases for the server.
 
-A candidate's JSON: geo [w, h, m, phase, cmdt] (a three-number geo has phases of 16 ticks, toggles in
-the first 12); cells, the closed board as {index: rest value} of the non-air region cells; open and
+A candidate's JSON: geo [w, h, m, phase, cmdt, drive] (a three-number geo has phases of 16 ticks,
+toggles in the first 12; drive defaults to 0, see door.h's door_geo); cells, the closed board as {index: rest value} of the non-air region cells; open and
 close, toggles [phase tick, cell] in order (close is null when mirrored); or, for a firing candidate,
 fire: piston events [global tick, cell, 0 extend or 1 retract] in run order, the close phase's from
 tick phase on.
@@ -32,8 +32,9 @@ class Cand(ctypes.Structure):
 
 
 def full(geo) -> tuple:
-    """geo as (w, h, m, phase, cmdt)."""
-    return tuple(geo) if len(geo) == 5 else (*geo, PHASE, CMDT)
+    """geo as (w, h, m, phase, cmdt, drive)."""
+    g = tuple(geo) if len(geo) >= 5 else (*geo, PHASE, CMDT)
+    return g if len(g) == 6 else (*g, 0)
 
 
 def ticks(geo) -> int:
@@ -41,7 +42,7 @@ def ticks(geo) -> int:
 
 
 def _g(geo):
-    return (ctypes.c_int * 5)(*full(geo))
+    return (ctypes.c_int * 6)(*full(geo))
 
 
 def lib():
