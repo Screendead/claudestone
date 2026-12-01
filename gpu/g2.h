@@ -512,6 +512,26 @@ G2_COLD int g2_early(const g2_case *k, int z, unsigned long long tel, const unsi
 // A member must do the same whichever of the others ran before it. Over the subsets of the others,
 // its inputs lie between those with their falling sources applied and those with their rising
 // ones applied (its own change reaches it only after it ran); every pair there must decide alike.
+// A group that both raises and lowers sources may move a wire and bring it back, as the order has it:
+// an observer facing a wire that ends where it began, but not under the group's falling sources
+// alone (lo) or its rising ones alone, may or may not have seen it change.
+G2_COLD int g2_dip(const g2_case *k, unsigned long long inc, const unsigned char *lvl1, const unsigned char *dustL,
+                   const unsigned char *dust1) {
+  unsigned char lh[G2_MAXN], dh[G2_MAXN], AH[G2_MAXN], BH[G2_MAXN];
+  int hi = 0;
+  for (int i = 0; i < k->n; i++) {
+    if (k->kind[i] != K_DUST || !k->wm[i] || dust1[i] != k->dust[i]) continue;
+    if (dustL[i] != k->dust[i]) return 1;
+    if (!hi) {
+      for (int j = 0; j < k->n; j++) lh[j] = (inc >> j & 1) ? lvl1[j] : k->lvl[j];
+      g2_eval(k, lh, dh, AH, BH);
+      hi = 1;
+    }
+    if (dh[i] != k->dust[i]) return 1;
+  }
+  return 0;
+}
+
 G2_COLD void g2_member(g2_case *k, int i, unsigned long long inc, unsigned long long dec, const unsigned char *lvl1) {
   int n = k->n;
   unsigned char lp[G2_MAXN], lq[G2_MAXN], d2[G2_MAXN], AP[G2_MAXN], BP[G2_MAXN], AQ[G2_MAXN], BQ[G2_MAXN];
@@ -601,6 +621,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       if (k->A[i] == AL[i] && AL[i] == A1[i] && k->B[i] == BL[i] && BL[i] == B1[i]) continue;
       g2_member(k, i, inc, dec, lvl1);
     }
+    if (inc && dec && k->obsm && g2_dip(k, inc, lvl1, dustL, dust1)) g2_flag(k, F_OBSERVER);
     for (int i = 0; i < n; i++) {
       if ((inc | dec) >> i & 1) tel |= 1ULL << i;
       if (k->kind[i] == K_DUST && (dust1[i] != k->dust[i] || dustL[i] != k->dust[i])) tel |= 1ULL << i;
