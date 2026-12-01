@@ -20,8 +20,6 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import docker_sats
-from ..rcon import read_password
 from ..servers import ROOT
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -50,6 +48,9 @@ def build() -> Path:
 
 def start(name: str, timeout: float = 120) -> str:
     """Replace satellite `name`'s container with one whose server loads the agent."""
+    from .. import docker_sats
+    from ..rcon import read_password
+
     sat = docker_sats.BY_NAME[name]
     sat.dir.mkdir(parents=True, exist_ok=True)
     with open(sat.lock, "a") as lock:
@@ -72,6 +73,8 @@ def start(name: str, timeout: float = 120) -> str:
 
 def loaded(name: str) -> bool:
     """Whether satellite `name`'s server hooked the level tick."""
+    from .. import docker_sats
+
     return b"[microscope] hooked" in docker_sats.docker("logs", name, merge=True, check=False).stdout
 
 
@@ -83,11 +86,15 @@ def arm(on: bool) -> None:
     (DIR / "on").touch() if on else (DIR / "on").unlink(missing_ok=True)
 
 
-def pending(gametime: int) -> list[dict] | None:
-    """The agent's block ticks at the end of the tick that made the game time `gametime`."""
+def pending(gametime: int, chunks: list[tuple[int, int]]) -> list[dict]:
+    """The agent's block ticks at the end of the tick that made the game time `gametime`, as a
+    region file lists them: {i, p, t, x, y, z}, chunk by chunk, each chunk's in sub-tick order."""
     lines = (DIR / "ticks.jsonl").read_text().splitlines()
     found = next((entry for entry in map(json.loads, reversed(lines)) if entry["g"] == gametime), None)
-    return found and found["block_ticks"]
+    if found is None:
+        raise RuntimeError(f"the agent wrote nothing for game time {gametime}")
+    return [{k: v for k, v in tick.items() if k != "o"} for chunk in chunks
+            for tick in sorted((t for t in found["block_ticks"] if (t["x"] >> 4, t["z"] >> 4) == chunk), key=lambda t: t["o"])]
 
 
 if __name__ == "__main__":

@@ -9,6 +9,8 @@ ticks. A job is {"cases": [case], "runs": [run], "subject": module or None}; a r
     checkpoints  tick counts at which the world is saved and its region files read
     traces       False returns only verdicts
     readouts     time both ways of reading the first FLUSH frames out
+    microscope   the server runs with the agent (microscope.py): it lists the pending block ticks
+                 on every tick of the run, and each checkpoint carries its list as "agent_ticks"
     repeat       run it this many times, for timing; the last result is kept
 """
 
@@ -23,7 +25,7 @@ from pathlib import Path
 
 from ..harness import FLUSH_TICKS, WARP_RATE, Rig, checked
 from ..servers import Server
-from . import diff, pack, region, snbt
+from . import diff, microscope, pack, region, snbt
 
 NS, STORE = pack.NS, pack.STORE
 FLUSH = 25
@@ -149,6 +151,7 @@ class Driver:
         self.r.cmd("kill @e[type=item]")
 
     def teardown(self) -> None:
+        (microscope.DIR / "on").unlink(missing_ok=True)
         self.r.cmd(f"scoreboard players set #on {NS} 0")
         self.r.cmd(f"function {NS}:sweep")
         self.r.cmd(f'datapack disable "file/{pack.NAME}"')
@@ -204,8 +207,9 @@ class Driver:
         return {"frames": len(frames), "chars": len(text), "get_s": b - a, "parse_s": c - b, "save_s": 0.0,
                 "file_s": e - d, "same": same}
 
-    def checkpoint(self) -> dict:
+    def checkpoint(self, agent: bool = False) -> dict:
         began = time.time()
+        seen = {"agent_ticks": microscope.pending(self.gametime(), self.chunks)} if agent else {}
         # A chunk in which only time has passed is not written again, and its file keeps the old
         # delays: change and restore a block far above everything, without updates.
         for cx, cz in self.chunks:
@@ -214,7 +218,7 @@ class Driver:
         self.cmd("save-all flush")
         saved = time.time()
         found = region.summary(self.level, self.chunks, self.ys)
-        return {**found, "save_s": saved - began, "read_s": time.time() - saved}
+        return {**found, **seen, "save_s": saved - began, "read_s": time.time() - saved}
 
     def run(self, i: int, run: dict) -> dict:
         members = run["cases"]
@@ -226,6 +230,9 @@ class Driver:
         self.cmd(f"data modify storage {STORE} ctl set value {{r:{i}}}")
         self.cmd(f"data modify storage {STORE} fr set value []")
         self.score(k=-1, end=ticks, last=-1, cap=int(run.get("capture", True)), **{"in": {"tick": 1, "early": 2, "rcon": 0}[mode]})
+        agent = bool(run.get("microscope"))
+        if agent:
+            microscope.arm(True)
         began = time.time()
         self.call(f"r{i}_place")
         placed = time.time()
@@ -242,7 +249,7 @@ class Driver:
         cells = sum(len(traces.index[j]) for j in members) if run.get("capture", True) else 0
         while done <= ticks:
             if done in run.get("checkpoints", []):
-                points[done] = self.checkpoint()
+                points[done] = self.checkpoint(agent)
             n = 1 if mode == "rcon" else min(FLUSH, next(s for s in stops if s > done) - done)
             for command in inputs.get(done, []):
                 self.cmd(command)
@@ -259,7 +266,9 @@ class Driver:
                 read_s += time.time() - b
             sprint_s += b - a
         if ticks + 1 in run.get("checkpoints", []):
-            points[ticks + 1] = self.checkpoint()
+            points[ticks + 1] = self.checkpoint(agent)
+        if agent:
+            microscope.arm(False)
         self.score(on=0)
         self.clear(members)
         if any(traces.out[j]["escaped"] is not None for j in members):
