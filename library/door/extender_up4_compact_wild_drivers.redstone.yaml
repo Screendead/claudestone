@@ -1,0 +1,175 @@
+name: extender_up4_compact_wild_drivers
+description: 'Driver level of a compact upward 4-block sticky-piston extender (3-block honey rod): four repeaters into the column at heights 0, 2, 4, 6, each fed by a harness input. Sources rise bottom-up and fall top-down 4 gt apart, then give 4 gt pull pulses in the order 642424: extension 14 gt, retraction 46 gt from the first source''s change. The floor cells touching the hole are obsidian.'
+palette:
+  .: air
+  A: obsidian
+  B: sticky_piston[facing=up,extended=false]
+  r: {name: r0, block: 'repeater[facing=east,delay=1]'}
+  s: {input: s0}
+  C: {name: r2, block: 'repeater[facing=east,delay=1]'}
+  D: {input: s2}
+  E: honey_block
+  F: {name: r4, block: 'repeater[facing=east,delay=1]'}
+  G: {input: s4}
+  H: {name: r6, block: 'repeater[facing=east,delay=1]'}
+  I: {input: s6}
+  J: {block: quartz_block, fixture: true}
+  K: {block: obsidian, fixture: true}
+  M: quartz_block
+layers:
+  0: |
+    .....
+    .....
+    ..AA.
+    .....
+    .....
+  1: |
+    .....
+    .....
+    ..Brs
+    .....
+    .....
+  2: |
+    .....
+    .....
+    ..BA.
+    .....
+    .....
+  3: |
+    .....
+    .....
+    ..BCD
+    .....
+    .....
+  4: |
+    .....
+    .....
+    ..BA.
+    .....
+    .....
+  5: |
+    .....
+    .....
+    ..EFG
+    .....
+    .....
+  6: |
+    .....
+    .....
+    ..EA.
+    .....
+    .....
+  7: |
+    .....
+    .....
+    ..EHI
+    .....
+    .....
+  8: |
+    JJJJJ
+    JJKJJ
+    JKMKJ
+    JJKJJ
+    JJJJJ
+tests:
+- name: 3 cycles
+  settle: 20
+  steps:
+  - drive: {s0: 1}
+  - {wait: 4}
+  - drive: {s2: 1}
+  - {wait: 4}
+  - drive: {s4: 1}
+  - {wait: 4}
+  - drive: {s6: 1}
+  - {wait: 30}
+  - &id001 {check: 'if block ~2 ~0 ~2 obsidian if block ~2 ~1 ~2 sticky_piston[facing=up,extended=true] if block ~2 ~2 ~2 piston_head[facing=up,type=sticky,short=false] if block ~2 ~3 ~2 sticky_piston[facing=up,extended=true] if block ~2 ~4 ~2 piston_head[facing=up,type=sticky,short=false] if block ~2 ~5 ~2 sticky_piston[facing=up,extended=true] if block ~2 ~6 ~2 piston_head[facing=up,type=sticky,short=false] if block ~2 ~7 ~2 sticky_piston[facing=up,extended=true] if block ~2 ~8 ~2 piston_head[facing=up,type=sticky,short=false] if block ~2 ~9 ~2 honey_block if block ~2 ~10 ~2 honey_block if block ~2 ~11 ~2 honey_block if block ~2 ~12 ~2 quartz_block'}
+  - drive: {s6: 0}
+  - {wait: 4}
+  - drive: {s4: 0}
+  - {wait: 4}
+  - drive: {s2: 0}
+  - {wait: 4}
+  - drive: {s0: 0}
+  - {wait: 8}
+  - drive: {s6: 1}
+  - {wait: 4}
+  - drive: {s6: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0, s2: 1}
+  - {wait: 4}
+  - drive: {s2: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0, s2: 1}
+  - {wait: 4}
+  - drive: {s2: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0}
+  - {wait: 30}
+  - &id002 {check: 'if block ~2 ~0 ~2 obsidian if block ~2 ~1 ~2 sticky_piston[facing=up,extended=false] if block ~2 ~2 ~2 sticky_piston[facing=up,extended=false] if block ~2 ~3 ~2 sticky_piston[facing=up,extended=false] if block ~2 ~4 ~2 sticky_piston[facing=up,extended=false] if block ~2 ~5 ~2 honey_block if block ~2 ~6 ~2 honey_block if block ~2 ~7 ~2 honey_block if block ~2 ~8 ~2 quartz_block'}
+  - drive: {s0: 1}
+  - {wait: 4}
+  - drive: {s2: 1}
+  - {wait: 4}
+  - drive: {s4: 1}
+  - {wait: 4}
+  - drive: {s6: 1}
+  - {wait: 30}
+  - *id001
+  - drive: {s6: 0}
+  - {wait: 4}
+  - drive: {s4: 0}
+  - {wait: 4}
+  - drive: {s2: 0}
+  - {wait: 4}
+  - drive: {s0: 0}
+  - {wait: 8}
+  - drive: {s6: 1}
+  - {wait: 4}
+  - drive: {s6: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0, s2: 1}
+  - {wait: 4}
+  - drive: {s2: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0, s2: 1}
+  - {wait: 4}
+  - drive: {s2: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0}
+  - {wait: 30}
+  - *id002
+  - drive: {s0: 1}
+  - {wait: 4}
+  - drive: {s2: 1}
+  - {wait: 4}
+  - drive: {s4: 1}
+  - {wait: 4}
+  - drive: {s6: 1}
+  - {wait: 30}
+  - *id001
+  - drive: {s6: 0}
+  - {wait: 4}
+  - drive: {s4: 0}
+  - {wait: 4}
+  - drive: {s2: 0}
+  - {wait: 4}
+  - drive: {s0: 0}
+  - {wait: 8}
+  - drive: {s6: 1}
+  - {wait: 4}
+  - drive: {s6: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0, s2: 1}
+  - {wait: 4}
+  - drive: {s2: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0, s2: 1}
+  - {wait: 4}
+  - drive: {s2: 0, s4: 1}
+  - {wait: 4}
+  - drive: {s4: 0}
+  - {wait: 30}
+  - *id002
+  - {wait: 100}
+  - *id002
