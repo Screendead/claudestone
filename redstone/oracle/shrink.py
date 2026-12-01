@@ -107,3 +107,23 @@ class Shrinker:
         self.ddmin("blocks")
         self.crop()
         return self.case, self.verdict
+
+
+def offline(case: dict, verdict: dict, subject, budget: float = 300) -> dict:
+    """The case shrunk with the subject as the only judge: a candidate is kept while the subject
+    still shows what it showed in the cell and frame of the verdict. No server is asked, so
+    the result diverges only if the server says so afterwards; it is a cheap first cut."""
+    tick, where, shown = verdict["tick"], tuple(verdict["cell"]), verdict["subject"]
+
+    def judge(candidates: list[dict]) -> list[dict]:
+        out = []
+        for candidate in candidates:
+            try:
+                frames = subject.run({**candidate, "ticks": min(candidate["ticks"], tick)})
+                same = repr(frames[tick].get(where, subject.AIR)) == shown
+            except Exception:
+                same = False
+            out.append(verdict if same else {})
+        return out
+
+    return Shrinker(case, verdict, judge, budget).run()[0]

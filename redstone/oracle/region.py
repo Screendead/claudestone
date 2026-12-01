@@ -27,6 +27,9 @@ def _payload(kind: int, b: bytes, i: int):
     if kind == LIST:
         inner, n = struct.unpack_from(">bi", b, i)
         i += 5
+        if inner in _FIXED:
+            fmt = _FIXED[inner][1]
+            return list(struct.unpack_from(f">{n}{fmt}", b, i)), i + n * struct.calcsize(fmt)
         out = []
         for _ in range(n):
             value, i = _payload(inner, b, i)
@@ -79,10 +82,27 @@ def region_dir(level: Path) -> Path:
     raise FileNotFoundError(f"no overworld region folder under {level}")
 
 
-def summary(level: Path, chunks: list[tuple[int, int]]) -> dict:
+def section_states(section: dict) -> list[str]:
+    """The 4096 block states of a chunk section, as palette entries in y, z, x order: the
+    saved palette's order depends on the section's history, the states do not."""
+    held = section.get("block_states") or {}
+    palette = [json.dumps(entry, sort_keys=True) for entry in held.get("palette", [])]
+    if "data" not in held:
+        return palette[:1] * 4096
+    bits = max(4, (len(palette) - 1).bit_length())
+    per, mask, out = 64 // bits, (1 << bits) - 1, []
+    for word in held["data"]:
+        word &= (1 << 64) - 1
+        for _ in range(per):
+            out.append(palette[word & mask])
+            word >>= bits
+    return out[:4096]
+
+
+def summary(level: Path, chunks: list[tuple[int, int]], ys: tuple[int, int]) -> dict:
     """Of the given chunks: the pending block ticks ({i, p, t, x, y, z}: block, priority,
-    ticks until due, position), in saved order, and a digest of block states, block entities
-    and block ticks together."""
+    ticks until due, position), in saved order, and a digest of them with the block entities
+    and every block state from y `ys[0]` to `ys[1]`."""
     folder = region_dir(level)
     ticks, h = [], hashlib.sha256()
     for cx, cz in chunks:
@@ -90,7 +110,8 @@ def summary(level: Path, chunks: list[tuple[int, int]]) -> dict:
         if data is None:
             continue
         ticks += data.get("block_ticks", [])
-        kept = {"sections": [(s.get("Y"), s.get("block_states")) for s in data.get("sections", [])],
-                "block_entities": data.get("block_entities", []), "block_ticks": data.get("block_ticks", [])}
-        h.update(json.dumps(kept, sort_keys=True).encode())
+        h.update(json.dumps([data.get("block_entities", []), data.get("block_ticks", [])], sort_keys=True).encode())
+        for section in sorted(data.get("sections", []), key=lambda s: s["Y"]):
+            if ys[0] >> 4 <= section["Y"] <= ys[1] >> 4:
+                h.update("\n".join(section_states(section)).encode())
     return {"block_ticks": ticks, "digest": h.hexdigest()}
