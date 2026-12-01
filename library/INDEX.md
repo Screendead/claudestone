@@ -289,6 +289,7 @@ gate0 reads d through one dust at its back and subtracts s on its side |
 | door16_quart_slice4 | 74x22x46 | 74888 | 4829 | - | piston_based, entityless | QUART-seamless in-plane piston door slice: 4 row pairs (rows 4-11), 5 columns per half, both halves, one input |
 | door16_shuttle_band | 9x4x6 | 216 | 22 | - | piston_based, entityless | One shuttle band for an in-plane 16x16 door |
 | door_2x2_flush_harness_check | 12x4x4 | 192 | 56 | - |  | Harness check for door tests |
+| extender_up4_compact_burst_drivers | 2x9x1 | 18 | 17 | - |  | Driver level of a compact upward 4-block sticky-piston extender (3-block honey rod) on a two-phase burst: four repeaters into the column at heights 0, 2, 4, 6 rise and fall 2 gt apart bottom-up; retraction is then four 2 gt pulses 8 gt apart on source 4, the same pulses 4 gt later on sources 6 and 2, and one pulse on source 0 with the second pulse on 4 |
 | extender_up4_compact_wild_drivers | 2x9x1 | 18 | 17 | - |  | Driver level of a compact upward 4-block sticky-piston extender (3-block honey rod): four repeaters into the column at heights 0, 2, 4, 6, each fed by a harness input |
 | extender_up4_plain_drivers | 3x8x3 | 72 | 32 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block on the top piston): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 12 gt) |
 | extender_up4_rod | 38x14x39 | 20748 | 711 | - |  | A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every piston and wire stays below the floor |

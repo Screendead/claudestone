@@ -8,6 +8,8 @@ they give the pull pulses: a piston with a one-cell gap above it extends into th
 is above when it retracts.
 
     python -m scripts.extender.compact drivers [order] [cycles=N s=N gap=N width=N rise_s=N fall_up=1]
+    python -m scripts.extender.compact program <name> "<rise program>" "<fall program>" [cycles=N tail=N]
+    python -m scripts.extender.compact burst
 
 Measured on the driver-level spec (repeater sources on harness inputs, one satellite, one cycle each unless
 the committed 3-cycle default):
@@ -19,6 +21,27 @@ the committed 3-cycle default):
   down and at rest lifts the rod and leaves it up;
 - sources falling bottom-up (fall_up=1, the same order as the rise, so one delay chain serves both edges) work
   when followed by the pulls 420642424 or 420642642642, back to back.
+
+Programs on the same four sources that need far less of a sequencer (program_spec; each run 2 cycles on a
+satellite unless noted, pulses 2 gt wide, times in gt after the first source's change):
+- sources rising 2 gt apart bottom-up work (0, 2, 4, 6), and so do sources falling 2 gt apart bottom-up or all
+  in the same tick; after either fall the pistons stand apart at 0, 2, 4, 6 with the rod one cell down;
+- the two-phase burst (burst_spec, 3 cycles): from 2 gt after the last fall, four pulses 8 gt apart on source 4
+  (phase A), the same four 4 gt later on sources 6 and 2 together (phase B), and one pulse on source 0 with
+  phase A's second pulse. Retraction is complete with phase A's fourth pulse; phase B's fourth is optional;
+- it also passes with every pulse 4 gt wide; it fails with phase A 2 gt and phase B 4 gt wide, with the phases
+  6 gt apart (period 12), and with a fifth pulse on each phase (the count has to be exact);
+- the bottom source falling late instead of its one pulse fails;
+- the same retraction as two identical frames 12 or 16 gt apart also passes: a frame is 4 at 0, 6 and 2 at 4,
+  4 and 0 at 8, 2 at 12 (the pulse on 0 may be in both frames);
+- as four sweeps 4, 2, 0 then 6, 4, 2 three times, 4 gt apart, it passes too;
+- with three more sources on the other side at 1, 3 and 5, each fetching through quasi-connectivity
+  (5; 6 and 3; 4 and 1; 5 and 2; 3; 4, one step every 4 gt), it passes, and with the pulses on 3, 4 at 4 gt
+  wide and on 1, 2 at 6 gt wide it fails;
+- with the sources falling top-down, each fall can be followed by its own fetches (6 falls, 4 falls, pulse 6;
+  2 falls, pulses 4 then 5; 0 falls, pulses 2, 3, 4): it passes.
+Every pulse in these programs lands after its source's level has risen on the other input edge, so a sequencer
+that makes the same pulses on both edges and ORs them with the level needs no edge detector.
 
 Mechanics relied on (docs/MECHANICS.md): piston_qc_shared_side_input, piston_landed_powered_extends_next_tick,
 pull_origin_air_at_event, piston_quasi_connectivity_bud, honey_block_does_not_conduct.
@@ -127,6 +150,63 @@ def driver_spec(name: str = "extender_up4_compact_wild_drivers", order: str = "6
     return spec
 
 
+def program_spec(name: str, rise: str, fall: str, rod: int = ROD, cycles: int = 2, tail: int = 30) -> Spec:
+    """The column with a repeater source per name used in the two programs, east (e<h>) or west (w<h>) of the
+    column at height h. A program is space-separated events `<source>@<gt>` (on and stay on), `<source>@<gt>-`
+    (off) or `<source>@<gt>:<width>` (a pulse)."""
+    at = lambda p: (p[0] + 3, p[1] + 1, p[2] + 2)
+
+    def events(prog):
+        ev = []
+        for tok in prog.split():
+            src, when = tok.split("@")
+            if when.endswith("-"):
+                ev.append((int(when[:-1]), src, False))
+            elif ":" in when:
+                t, w = map(int, when.split(":"))
+                ev += [(t, src, True), (t + w, src, False)]
+            else:
+                ev.append((int(when), src, True))
+        return ev
+
+    rise_ev, fall_ev = events(rise), events(fall)
+    spec = Spec(name, Build(), description=f"Driver-level program on the compact extender column. Rise: {rise}. Fall: {fall}.")
+    blocks = column(rod) | floor(rod, -3, 3)
+    for src in sorted({e[1] for e in rise_ev + fall_ev}):
+        side, h = (1 if src[0] == "e" else -1), int(src[1:])
+        blocks[(side, h, 0)] = f"repeater[facing={'east' if side == 1 else 'west'},delay=1]"
+        blocks.setdefault((side, h - 1, 0), "obsidian")
+        spec.inputs[src] = at((2 * side, h, 0))
+        spec.named[f"r_{src}"] = at((side, h, 0))
+    for p, st in blocks.items():
+        spec.build.place(at(p), st)
+    spec.fixtures |= {at(p) for p in floor(rod, -3, 3)}
+    steps = []
+    for _ in range(cycles):
+        steps += steps_for(rise_ev, tail) + rest_check(column(rod, True), at)
+        steps += steps_for(fall_ev, tail) + rest_check(column(rod, False), at)
+    steps += [{"wait": 100}] + rest_check(column(rod, False), at)
+    spec.tests = [{"name": "program", "settle": 20, "steps": steps}]
+    return spec
+
+
+def burst_spec(name: str = "extender_up4_compact_burst_drivers", start: int = 8, width: int = 2, cycles: int = 3) -> Spec:
+    """The two-phase burst on the four sources: rises and falls 2 gt apart bottom-up, then four pulses 8 gt
+    apart on source 4, the same 4 gt later on sources 6 and 2, and one pulse on source 0."""
+    fall = ["e0@0-", "e2@2-", "e4@4-", "e6@6-"]
+    for k in range(4):
+        a = start + 8 * k
+        fall += [f"e4@{a}:{width}", f"e6@{a + 4}:{width}", f"e2@{a + 4}:{width}"]
+    fall.append(f"e0@{start + 8}:{width}")
+    spec = program_spec(name, "e0@0 e2@2 e4@4 e6@6", " ".join(fall), cycles=cycles)
+    spec.description = (
+        "Driver level of a compact upward 4-block sticky-piston extender (3-block honey rod) on a two-phase burst: "
+        "four repeaters into the column at heights 0, 2, 4, 6 rise and fall 2 gt apart bottom-up; retraction is then "
+        f"four {width} gt pulses 8 gt apart on source 4, the same pulses 4 gt later on sources 6 and 2, and one pulse on "
+        "source 0 with the second pulse on 4.")
+    return spec
+
+
 def write(spec: Spec) -> None:
     path = LIBRARY / "door" / f"{spec.name}{SUFFIX}"
     path.write_text(dump(spec))
@@ -139,3 +219,7 @@ if __name__ == "__main__":
         order = sys.argv[2] if len(sys.argv) > 2 else "642424"
         kw = {k: int(v) for k, v in (a.split("=") for a in sys.argv[3:])}
         write(driver_spec(order=order, **kw))
+    elif what == "burst":
+        write(burst_spec())
+    elif what == "program":
+        write(program_spec(sys.argv[2], sys.argv[3], sys.argv[4], **{k: int(v) for k, v in (a.split("=") for a in sys.argv[5:])}))
