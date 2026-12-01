@@ -31,6 +31,7 @@ python -m scripts.package two_digit_adder   # dist/<name>/ + .zip data pack
 python -m scripts.plots                  # redraw plot borders and labels in the world
 python -m scripts.lint [<spec>]          # offline checks, whole library by default
 python -m scripts.try <spec> [--test NAME]... [--trace]   # lint + run on a satellite
+REDSTONE_SPEC_PATH=<dir> python -m scripts.try <spec>   # also find specs in <dir> (laid out like library/, plot from the folder name, not in INDEX.md)
 python -m scripts.look {trace <spec> <test> [--cells a,b] [--from T --to T] [--levels],world <plot> [--y N]}   # read a trace or the live blocks
 python -m scripts.servers {start,stop,status} [laptop|docker|all]   # satellites
 python -m redstone.docker_sats {start,stop,status} [dsatN]...   # Docker satellites only

@@ -156,3 +156,15 @@ def test_main_releases_without_a_second_rate_change():
     clock.log.clear()
     rig.release()
     assert clock.log == ["tick unfreeze"]
+
+
+def test_spec_path_adds_folders_after_the_library(tmp_path, monkeypatch):
+    from redstone import library
+    (tmp_path / "door").mkdir()
+    extra = tmp_path / "door" / "outside_probe.redstone.yaml"
+    extra.write_text("")
+    monkeypatch.setenv("REDSTONE_SPEC_PATH", str(tmp_path))
+    assert library.paths()[-1] == extra
+    assert library.path_of("outside_probe") == extra
+    assert extra not in library.paths(extra=False)
+    assert plot_for(extra).name == "bigdoor"
