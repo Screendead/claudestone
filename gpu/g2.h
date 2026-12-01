@@ -1,6 +1,6 @@
 // G2, the wiring evaluator: dust, repeaters (delay, locking), comparators (compare, subtract), redstone
-// torches (standing and wall, burnout flagged), solid blocks with strong and weak power, and lamps, in
-// an 8 x 4 x 8 box, tick by tick, as the 26.3 server runs them (redsim's wire.rs, repeater.rs,
+// torches (standing and wall, burnout flagged), observers, solid blocks with strong and weak power,
+// and lamps, in an 8 x 4 x 8 box, tick by tick, as the 26.3 server runs them (redsim's wire.rs, repeater.rs,
 // torch.rs and the lamp in leaves.rs). Shared verbatim by the CUDA kernel (g2_gpu.py, NVRTC) and the
 // CPU twins (g2_twin.c, g2lib.c).
 //
@@ -27,7 +27,10 @@
 // Anything the model cannot decide sets a flag and ends the run; a flagged run is compared only up to
 // the tick its flag was raised in.
 //
-// Out of the generator, so never seen: observers, pistons and anything that moves, quasi-connectivity
+// Observers (horizontal) pulse on any change of state of the cell they face (a shape update), as
+// scheduled ticks: on 2 ticks later, off 2 after that.
+//
+// Out of the generator, so never seen: pistons and anything that moves, quasi-connectivity
 // (only pistons and dispensers read it), containers, and drivers beside dust (a redstone block next to
 // a wire changes the wire's shape). A case is placed strictly in a rest state the header computes.
 #ifndef G2_FN

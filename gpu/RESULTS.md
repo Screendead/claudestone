@@ -528,9 +528,9 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
 
 ## Next, by what the data says
 - **Comparator priority** and **lamps**: done, in "G2 widened" below.
-- **Observers:** an observer's pulse is a scheduled tick (priority 0, 2 ticks) set off by a shape
-  update, not a neighbour update. Its watched cell is static here, so the same set argument applies
-  once shape updates are in the masks. It is the natural next part.
+- **Observers:** done, in "G2 with observers" below. Left: vertical facings, and a load that can
+  tell where an observer's tick falls among a phase's others (the server's order follows the kind of
+  block that changed, but no case here showed it).
 - **Drivers beside dust:** a driver changes a wire's shape, which the netlist fixes at compile time.
   Two shapes per wire (driver on, driver off) would admit it.
 - **Pistons:** they hand off to G1. The netlist's notify masks give the update that `checkIfExtend`
@@ -600,6 +600,64 @@ python gpu/g2_authority.py server --sat dsat6 --seed 13 --count 10000
 sh gpu/g2_make.sh
 python -m scripts.remote_run gpu/g2bench --gpus --jobs 2 --memory 4g -- sh run.sh sh g2_diag.sh ""
 ```
+
+# G2 with observers (2026-12-01)
+
+**What changed** (`g2.h`; new results, so a new chain):
+- **The observer** (horizontal facings), as redsim's `observer.rs`:
+  - It faces a cell as a diode does: it watches the cell on side F and strongly powers the cell
+    opposite.
+  - Any change of state of the watched cell (dust power, a diode's powered or locked, a torch or
+    lamp, a driver, another observer; not a comparator's output alone) is a shape update. If the
+    observer is off with nothing queued, it queues a tick 2 later (Normal priority).
+  - That tick turns it on and queues the turn-off 2 later; each turn updates its front, as a
+    diode's does.
+  - Wire connects to its back only. A comparator reads it from the side; a repeater does not.
+- **Shape updates in the masks.** A group collects the nodes whose state changed (lamps lit by its
+  updates and lock changes included). Each observer facing one of them is told after the group.
+  - An observer that turns off in the same group heard the change before or after, as the order has
+    it: flagged `observer`.
+  - A lamp an observer faces is not split into two worlds (the observer would see them differ): its
+    early tell stays `lamp_race`.
+- **One place in a phase is known.** An observer queues its turn-off before it updates its front
+  (`observer.rs`). So when it is alone in its group, the turn-off runs before the ticks its readers
+  queue in that phase: a slot ahead of the phase's set.
+  - Without it, `member` flags about 0.5% of cases: an observer's turn-off and the torch it powers
+    land in one group.
+  - Tried and dropped: an observer facing the one member of a group placed before or after that
+    phase's other ticks, by the member's kind. It saved 307 flags in 10^6, but swapping its two
+    answers changed no frame in 5,000 cases. The judge cannot check it, so those groups stay a set.
+- **Generator:** a fifth motif, an observer facing a repeater, with a repeater, lamp or wire at its
+  back.
+- **redsim's rest check** (`g2ref --rest`) leaves observers' ticks out. Its update pass clones each
+  block onto itself, via a barrier, which sends shape updates; a strict placement (the harness's)
+  sends none. An observer has no input to disagree with. Every other block is checked as before.
+
+**Flag rate: 0.23%** (10^6, seed `0x5EED`: `member` 573, `two_inputs` 674, `lamp_race` 962,
+`mixed` 51, `observer` 3, `burnout` 7, `no_rest` 1). An observer changes in 9% of unflagged cases.
+
+## Proof chain (pass)
+- **Kernel against twin.** GPU_LINE
+- **Twin against redsim.** 10,000 cases (seed 13), three origins, mirrored (60,000 runs): **9,979
+  unflagged, 0 differ, every placement at rest**; 924 of the unflagged cases change an observer.
+  Result file: `results/g2obs_redsim_13_0_10000.json`.
+- **Twin against the server.** SERVER_LINE
+- **Mutations are caught** (redsim, seed 13, one origin, 5,000 cases):
+  - the turn-off queued 4 ticks after the turn-on instead of 2: 458 differ;
+  - the pulse starting 4 ticks after the shape update instead of 2: 458 differ;
+  - the turn-off placed after the phase's other ticks instead of before: 23 differ.
+
+## Speed
+SPEED_LINE
+
+## How to rerun
+```
+(cd redsim && cargo build --release --bin g2ref)
+python gpu/g2_authority.py redsim --seed 13 --count 10000 --origins 3 --mirror
+python gpu/g2_authority.py server --sat dsat6 --seed 13 --count 10000
+```
+(The result files are named `g2_*`; this section's were renamed `g2obs_*`, as the widened header's
+chain used the same seed.)
 
 # Door screen: seeded compaction (2026-12-01)
 
