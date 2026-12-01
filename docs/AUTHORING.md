@@ -633,6 +633,72 @@ doorway: clear at ticks 42..61, closed at ticks 23..25 80..82
 E extend fires  R retract fires  r short retract (spits)  > extending  < retracting  # extended  . retracted  ~ pushed by another piston  (blank) no piston here  doorway: . clear, # closed, n cells occupied  signals: _ off, 1-9 a-f level
 ```
 
+## Wiring a schedule
+
+`python -m scripts.route <spec> --schedule F.json` wires a door's pistons to a firing schedule:
+the step after `scripts.pulses`. The spec holds the fixed parts only (pistons, door blocks,
+hallway, input fixture); `--strip <wired spec>` writes one from a finished door, and
+`--seeded` keeps whatever wiring the spec already has and routes the rest, so you can draw the
+hard part by hand and leave the long lines to it.
+
+```sh
+python -m scripts.route <spec> --schedule F.json [--grow N | --region x,y,z:x,y,z] [--seconds S] [--jobs N] [--write [PATH]]
+python -m scripts.route --strip <wired spec> [--write PATH]     # pistons, door, hallway and fixture only
+python -m scripts.route --check <wired spec> --schedule F.json  # does its wiring keep the schedule?
+```
+
+- The schedule: `scripts.timing --extract`'s events (door_cycle ticks), `scripts.pulses --json`
+  (its trains start `--lead` ticks after each input edge, default 4), or pulses relative to
+  each input edge, `{"pulses": [{"piston": [x, y, z], "at": [6, 18], "length": 2}]}`. Observer
+  wiring fires the same train on both edges, so it serves toggle schedules; a target in one
+  operation only is named and left.
+- The region: the doorway's plane, the fixed parts' box grown by `--grow` (1), minus every cell
+  the schedule's replay ever fills, the hallway and the cell two in front of each sticky face.
+- How: the schedule is replayed with the pistons scripted, which gives the targets (each
+  extend and retract, in ticks from its input edge) and the motion. An abstract tick model of
+  observers (2 gt, one pulse per change), note blocks (powered at once, strongly powered by an
+  observer, so they power the pistons beside them), iron trapdoors (watchable, conduct
+  nothing), repeaters and quasi-connectivity on the cell above a piston, with pushes blocked by
+  extended pistons, predicts every piston event the wiring causes. Each target is routed by an
+  A* over (cell, tick) from the input or any element already placed, or merged into a note block,
+  trapdoor or dangling observer whose downstream reaches it at the right tick; a piston that
+  fires again later is routed through such a merge point, with its later pulses at once. Each
+  whole routing is run on redsim unscripted; restarts put failed targets first until
+  `--seconds`, one seed a job, and the fewest cells that redsim passes wins.
+- Prints each target's tick against the target in both operations, the wiring's cells by kind
+  and the mechanism's box (pistons, wiring and every cell the motion passes; the door rules'
+  volume for a door in one plane), the plane as a picture, and for a target it could not serve
+  a lower bound on when anything it places could reach it and `scripts.why --why-not` on the
+  routing. `--write` saves the spec (`max_volume` set to its box) and prints the `try` command.
+
+```
+$ python -m scripts.route sketches/door/door_2x2_plane.redstone.yaml --schedule sketches/door/door_2x2_plane.pulses.json --jobs 1
+door_2x2_plane: 8 targets (4 extends) over 2 operations, 36 free cells in x 0..7, y 1..6, z 1..1
+routed in 0.6 s; redsim, unscripted, ticks from each input edge:
+  target            want  got (open, close)
+  extend 1,3,1        +8  +8 +8
+  ...
+  retract 6,4,1      +10  +10 +10
+wiring: 14 cells (7 obs, 4 note, 3 trap); mechanism box 8x4x1 = 32 (x 0..7, y 1..4, z 1..1)
+  y4  NE.QQ.XN
+  y3  vE.QQ.Xv
+  y2  v......D
+  y1  D>I<ND<N
+8 of 8 targets on time
+```
+
+`sketches/door/door_3x3_plane_stripped` is `door_3x3_plane` with its 39 cells of wiring taken
+out; routed from scratch against `door_3x3_plane.schedule.json` (4 jobs, 150 s) it came back as
+`door_3x3_plane_routed`: 39 cells (30 observers, 7 note blocks, 2 trapdoors), box 9x9x1 = 81,
+every target on its tick, and on a server it opens in 34 and closes in 32 with volume 81, as the
+hand-wired door does. Of four seeds all four passed, with 39 or 40 cells.
+
+Limits: wiring in one plane is what it has been tried on (`--region` allows more); no dust, so
+nothing carries a change faster than an observer, note block and trapdoor (three cells per
+2 gt); no torches, so no inverted holds, and one train for both edges; the model knows
+pushes, landings and blocked pushes from the replay, not new motion the wiring would cause;
+a strict-placed note block's instrument is left at its default.
+
 ## How a truth table is measured
 
 Rows run in order and end by repeating the first (so the design must reset); `reset: false`

@@ -345,7 +345,7 @@ def _replay(spec, test, events, lo, hi):
             if v not in names:
                 names[v] = "minecraft:" + redsim.Sim.state_name(v).removeprefix("minecraft:")
             rows[p].append(names[v])
-    # tick 0: the state before the first recorded tick
+    # tick 0: the state before the first tick read
     for p in rows:
         rows[p].insert(0, rows[p][0])
     return run, cells, rows
