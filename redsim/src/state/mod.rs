@@ -4,10 +4,15 @@
 mod generated;
 
 pub use generated::{BLOCK_COUNT, STATE_COUNT};
-use generated::{BLOCKS, FLAGS, HARDNESS, PROPERTIES, PUSH, STURDY};
+use generated::{BLOCKS, FLAGS, HARDNESS, INSTRUMENT, INSTRUMENTS, PROPERTIES, PUSH, STURDY, STURDY_CENTER, STURDY_RIGID};
 use crate::core::Direction;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+
+/// NoteBlockInstrument.worksAboveNoteBlock, by serialized name.
+pub fn instrument_works_above(name: &str) -> bool {
+    INSTRUMENTS.iter().any(|&(n, above)| n == name && above)
+}
 
 /// A block type: index into the generated block table.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -122,6 +127,18 @@ impl BlockState {
     /// isFaceSturdy(FULL) read with an empty level.
     pub fn is_face_sturdy(self, d: Direction) -> bool {
         STURDY[self.0 as usize] >> d.data3d() & 1 != 0
+    }
+    /// isFaceSturdy(CENTER) read with an empty level.
+    pub fn is_face_sturdy_center(self, d: Direction) -> bool {
+        STURDY_CENTER[self.0 as usize] >> d.data3d() & 1 != 0
+    }
+    /// isFaceSturdy(RIGID) read with an empty level.
+    pub fn is_face_sturdy_rigid(self, d: Direction) -> bool {
+        STURDY_RIGID[self.0 as usize] >> d.data3d() & 1 != 0
+    }
+    /// instrument(): its serialized name and worksAboveNoteBlock.
+    pub fn instrument(self) -> (&'static str, bool) {
+        INSTRUMENTS[INSTRUMENT[self.0 as usize] as usize]
     }
 
     /// The value of property `name` as its string, if the block has it.

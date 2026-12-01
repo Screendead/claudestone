@@ -33,10 +33,9 @@ fn clockwise(d: Direction) -> Direction {
     }
 }
 
-/// canSurviveOn: isFaceSturdy(UP, RIGID), read from the FULL table; the two differ only for
-/// partial faces.
+/// canSurviveOn: isFaceSturdy(UP, RIGID).
 fn can_survive_on(below: BlockState) -> bool {
-    below.is_face_sturdy(Direction::Up)
+    below.is_face_sturdy_rigid(Direction::Up)
 }
 
 fn can_survive(level: &Level, pos: BlockPos) -> bool {

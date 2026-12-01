@@ -7,6 +7,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 
@@ -82,7 +83,7 @@ public class Oracle {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         try (PrintWriter w = new PrintWriter(new BufferedWriter(new FileWriter(out), 1 << 20))) {
-            w.println("# id\tname\tproperties\tair\tconductor\tsignal_source\tanalog\tpush_reaction\thardness\tblock_entity\trandom_tick\tsturdy(D,U,N,S,W,E)\tsolid_render\tfull_collision");
+            w.println("# id\tname\tproperties\tair\tconductor\tsignal_source\tanalog\tpush_reaction\thardness\tblock_entity\trandom_tick\tsturdy(D,U,N,S,W,E)\tsolid_render\tfull_collision\tsturdy_center\tsturdy_rigid\tinstrument\tinstrument_works_above");
             for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
                 BlockState s = Block.BLOCK_STATE_REGISTRY.byId(id);
                 StringBuilder props = new StringBuilder();
@@ -91,13 +92,20 @@ public class Oracle {
                     props.append(p.getName()).append('=').append(name(s, p));
                 }
                 StringBuilder sturdy = new StringBuilder();
-                for (Direction d : Direction.values()) sturdy.append(s.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d) ? '1' : '0');
+                StringBuilder center = new StringBuilder();
+                StringBuilder rigid = new StringBuilder();
+                for (Direction d : Direction.values()) {
+                    sturdy.append(s.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d) ? '1' : '0');
+                    center.append(s.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d, SupportType.CENTER) ? '1' : '0');
+                    rigid.append(s.isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, d, SupportType.RIGID) ? '1' : '0');
+                }
                 w.println(id + "\t" + BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath() + "\t" + props + "\t"
                     + (s.isAir() ? 1 : 0) + "\t" + (s.isRedstoneConductor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) ? 1 : 0) + "\t"
                     + (s.isSignalSource() ? 1 : 0) + "\t" + (s.hasAnalogOutputSignal() ? 1 : 0) + "\t"
                     + s.getPistonPushReaction() + "\t" + s.getDestroySpeed(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) + "\t"
                     + (s.hasBlockEntity() ? 1 : 0) + "\t" + (s.isRandomlyTicking() ? 1 : 0) + "\t" + sturdy + "\t"
-                    + (s.isSolidRender() ? 1 : 0) + "\t" + (s.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) ? 1 : 0));
+                    + (s.isSolidRender() ? 1 : 0) + "\t" + (s.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO) ? 1 : 0) + "\t"
+                    + center + "\t" + rigid + "\t" + s.instrument().getSerializedName() + "\t" + (s.instrument().worksAboveNoteBlock() ? 1 : 0));
             }
         }
     }

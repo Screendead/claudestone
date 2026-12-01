@@ -30,6 +30,8 @@ pub enum Kind {
     Leaves,
     Trapdoor,
     Torch,
+    Lamp,
+    NoteBlock,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
@@ -85,6 +87,9 @@ pub fn kinds() -> &'static Kinds {
         kind[b("comparator").0 as usize] = Kind::Diode;
         kind[b("observer").0 as usize] = Kind::Observer;
         kind[b("redstone_torch").0 as usize] = Kind::Torch;
+        kind[b("redstone_lamp").0 as usize] = Kind::Lamp;
+        kind[b("note_block").0 as usize] = Kind::NoteBlock;
+        kind[b("heavy_core").0 as usize] = Kind::Plain;
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
@@ -95,6 +100,8 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::Leaves;
             } else if name.ends_with("_trapdoor") {
                 kind[x] = Kind::Trapdoor;
+            } else if name.ends_with("_slab") || name.ends_with("_glazed_terracotta") {
+                kind[x] = Kind::Plain; // SlabBlock's only override is for water
             }
         }
         let trapdoors = (0..crate::state::BLOCK_COUNT as u16)
@@ -181,6 +188,8 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::Diode => repeater::neighbor_changed(level, state, pos),
         Kind::Trapdoor => leaves::trapdoor_neighbor_changed(level, state, pos),
         Kind::Torch => torch::neighbor_changed(level, state, pos),
+        Kind::Lamp => leaves::lamp_neighbor_changed(level, state, pos),
+        Kind::NoteBlock => leaves::note_neighbor_changed(level, state, pos),
         _ => {}
     }
 }
@@ -192,6 +201,7 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::Diode => repeater::update_shape(level, state, pos, d, neighbor_state),
         Kind::Observer => observer::update_shape(level, state, pos, d),
         Kind::Torch => torch::update_shape(level, state, pos, d),
+        Kind::NoteBlock => leaves::note_update_shape(level, state, pos, d),
         Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
         _ => state,
     }
@@ -231,8 +241,9 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Diode => repeater::tick(level, state, pos),
         Kind::Observer => observer::tick(level, state, pos),
         Kind::Torch => torch::tick(level, state, pos),
+        Kind::Lamp => leaves::lamp_tick(level, state, pos),
         Kind::Leaves => leaves::leaves_tick(level, state, pos),
-        Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log => {}
+        Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
 }

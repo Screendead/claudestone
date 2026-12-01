@@ -1,4 +1,4 @@
-//! LeavesBlock and TrapDoorBlock (world/level/block/). Waterlogged states are refused at load
+//! LeavesBlock, TrapDoorBlock, RedstoneLampBlock and NoteBlock (world/level/block/). Waterlogged states are refused at load
 //! (no fluids), so their fluid ticks never arise.
 
 use super::{kind, Kind};
@@ -96,5 +96,50 @@ pub fn trapdoor_neighbor_changed(level: &mut Level, state: BlockState, pos: Bloc
             s = s.set_bool("open", signal);
         }
         level.set_block_flags(pos, s.set_bool("powered", signal), 2);
+    }
+}
+
+/// RedstoneLampBlock.neighborChanged.
+pub fn lamp_neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos) {
+    let lit = state.get_bool("lit");
+    if lit != level.has_neighbor_signal(pos) {
+        if lit {
+            level.schedule_tick(pos, state.block(), 4, TickPriority::Normal);
+        } else {
+            level.set_block_flags(pos, state.set_bool("lit", true), 2);
+        }
+    }
+}
+
+pub fn lamp_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
+    if state.get_bool("lit") && !level.has_neighbor_signal(pos) {
+        level.set_block_flags(pos, state.set_bool("lit", false), 2);
+    }
+}
+
+/// NoteBlock.setInstrument.
+fn note_instrument(level: &Level, pos: BlockPos, state: BlockState) -> BlockState {
+    let above = level.get_block_state(pos.above()).instrument();
+    if above.1 {
+        return state.set("instrument", above.0);
+    }
+    let below = level.get_block_state(pos.below()).instrument();
+    state.set("instrument", if below.1 { "harp" } else { below.0 })
+}
+
+pub fn note_update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction) -> BlockState {
+    if matches!(d, Direction::Up | Direction::Down) { note_instrument(level, pos, state) } else { state }
+}
+
+/// NoteBlock.neighborChanged; its block event only plays a sound.
+pub fn note_neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos) {
+    let signal = level.has_neighbor_signal(pos);
+    if signal != state.get_bool("powered") {
+        if signal {
+            if crate::state::instrument_works_above(state.get("instrument").unwrap()) || level.get_block_state(pos.above()).is_air() {
+                level.block_event(pos, state.block(), 0, 0);
+            }
+        }
+        level.set_block_and_update(pos, state.set_bool("powered", signal));
     }
 }
