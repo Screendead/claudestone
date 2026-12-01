@@ -1,0 +1,56 @@
+name: leaves_distance_observer_wire
+description: 'Persistent leaves still update their distance: a log placed at the end of a row of persistent oak leaves (all distance 7) sets them to 1, 2, ... one leaf per game tick, and an observer on each leaf pulses 2 gt after its leaf changes, a 1 gt-per-block wire. Removing the log counts them back up to 7 in a ripple: the observers fire one per tick down the row, the first two twice. Control: a stone placed there instead changes no leaf and fires no observer.'
+traits: [observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  L: 'oak_leaves[persistent=true,distance=7]'
+  '1': {name: o1, block: 'observer[facing=down]'}
+  '2': {name: o2, block: 'observer[facing=down]'}
+  '3': {name: o3, block: 'observer[facing=down]'}
+  '4': {name: o4, block: 'observer[facing=down]'}
+  '5': {name: o5, block: 'observer[facing=down]'}
+  '6': {name: o6, block: 'observer[facing=down]'}
+layers:
+  0: |
+    ========
+  1: |
+    .LLLLLL.
+  2: |
+    .123456.
+tests:
+- name: a log at the end sets the distances one leaf per tick
+  steps:
+  - run: setblock ~0 ~1 ~0 oak_log
+  - wave:
+      o1: '00011000000000'
+      o2: '00001100000000'
+      o3: '00000110000000'
+      o4: '00000011000000'
+      o5: '00000001100000'
+      o6: '00000000110000'
+  - check: if block ~1 ~1 ~0 oak_leaves[distance=1]
+  - check: if block ~3 ~1 ~0 oak_leaves[distance=3]
+  - check: if block ~6 ~1 ~0 oak_leaves[distance=6]
+- name: the log removed, the leaves count back up to 7 and the first two observers pulse twice
+  steps:
+  - run: setblock ~0 ~1 ~0 oak_log
+  - wait: 20
+  - run: setblock ~0 ~1 ~0 air
+  - wave:
+      o1: '000110011000000000000000000000'
+      o2: '000011001100000000000000000000'
+      o3: '000001100000000000000000000000'
+      o4: '000000110000000000000000000000'
+      o5: '000000011000000000000000000000'
+      o6: '000000001100000000000000000000'
+  - check: if block ~1 ~1 ~0 oak_leaves[distance=7]
+  - check: if block ~6 ~1 ~0 oak_leaves[distance=7]
+- name: stone instead of a log changes nothing (control)
+  steps:
+  - run: setblock ~0 ~1 ~0 stone
+  - wave:
+      o1: '00000000000000'
+      o3: '00000000000000'
+      o6: '00000000000000'
+  - check: if block ~1 ~1 ~0 oak_leaves[distance=7]

@@ -1,0 +1,47 @@
+name: piston_block_event_dedupe
+description: 'A piston that receives two power-on updates in one tick (two repeaters turning on together) extends once and moves its line one cell: no error, no second push. A second update a tick later, while it is extended, changes nothing either. Control: with neither repeater on, nothing moves.'
+traits: [piston_based, flat, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  q: {name: back, block: 'repeater[facing=west]', fixture: true}
+  r: {name: side, block: 'repeater[facing=north]', fixture: true}
+  P: {name: pist, block: 'piston[facing=east]'}
+  S: stone
+  T: stone
+layers:
+  0: |
+    =======
+    =======
+    =======
+  1: |
+    ..b....
+    ..r....
+    aqPST..
+tests:
+- name: two updates in one tick, one extension
+  steps:
+  - drive: {a: 1, b: 1}
+  - wave: {pist: '00111111', back: '00111111', side: '00111111'}
+  - check: if block ~3 ~1 ~2 piston_head
+  - check: if block ~4 ~1 ~2 stone
+  - check: if block ~5 ~1 ~2 stone
+  - check: if block ~6 ~1 ~2 air
+- name: a second update a tick later changes nothing
+  steps:
+  - drive: {a: 1}
+  - wait: 1
+  - drive: {b: 1}
+  - wave: {pist: '01111111', back: '01111111', side: '00111111'}
+  - check: if block ~3 ~1 ~2 piston_head
+  - check: if block ~4 ~1 ~2 stone
+  - check: if block ~5 ~1 ~2 stone
+  - check: if block ~6 ~1 ~2 air
+- name: no update, nothing moves (control)
+  steps:
+  - wave: {pist: '00000000', back: '00000000', side: '00000000'}
+  - check: if block ~3 ~1 ~2 stone
+  - check: if block ~4 ~1 ~2 stone
+  - check: if block ~5 ~1 ~2 air

@@ -1,0 +1,62 @@
+name: trapdoor_power_and_push_probe
+description: 'Oak trapdoor basics for piston builds: a repeater opens it in the repeater''s own tick and closes it the same way, an observer on it pulses 2 gt after each edge, and it does not pass the repeater''s power to a piston behind it. A trapdoor pushed by a sticky piston onto a cell beside a redstone block opens as it lands. Control: pushed onto an unpowered cell it lands closed.'
+traits: [piston_based, observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  r: {block: 'repeater[facing=west]', fixture: true}
+  T: {name: td, block: 'oak_trapdoor[facing=north,half=bottom]'}
+  G: {name: tobs, block: 'observer[facing=down]'}
+  N: {name: behind, block: 'piston[facing=east]'}
+  P: sticky_piston[facing=east]
+  U: {name: moved, block: 'oak_trapdoor[facing=north,half=bottom]'}
+  V: {name: moved2, block: 'oak_trapdoor[facing=north,half=bottom]'}
+  R: redstone_block
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+  1: |
+    arTN..
+    ......
+    bPU...
+    ...R..
+    ......
+    cPV...
+  2: |
+    ..G...
+    ......
+    ......
+    ......
+    ......
+    ......
+tests:
+- name: a repeater opens it in its own tick, observer +2, no power through
+  steps:
+  - drive: {a: 1}
+  - wave: {td: '001111111', tobs: '000011000', behind: '000000000'}
+  - drive: {a: 0}
+  - wave: {td: '110000000', tobs: '000011000', behind: '000000000'}
+- name: pushed beside a redstone block it opens as it lands
+  steps:
+  - drive: {b: 1}
+  - wait: 1
+  - check: if block ~3 ~1 ~2 moving_piston
+  - wait: 1
+  - check: if block ~3 ~1 ~2 moving_piston
+  - wait: 1
+  - check: if block ~3 ~1 ~2 oak_trapdoor[open=true,powered=true]
+- name: pushed onto an unpowered cell it lands closed (control)
+  steps:
+  - drive: {c: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~5 oak_trapdoor[open=false,powered=false]
+  - wait: 10
+  - check: if block ~3 ~1 ~5 oak_trapdoor[open=false]

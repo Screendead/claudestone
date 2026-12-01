@@ -69,6 +69,11 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 **Behaviour:** Dust at exactly 10 points into stone; a comparator (facing north) reads that stone with a chest behind it. The chest's reading replaces the stone's power even when lower: empty chest gives 0 (before and after powering), 1 stick gives 1, no chest gives 10. With a repeater hard-powering the stone to 15 and 1 item in the chest, output is 15; dust at 15 into the stone with an empty chest also gives 15, so the chest is ignored at 15 from either source.
 **Use:** A container sensor can share its block with a signal line at 1-14 and still read correctly, no isolating gap needed. Power the block to 15 to override. Warning: a weak line into a sensor block is hidden whenever a container sits behind it.
 
+
+### dust_powered_by_strong_block_above
+**Verdict:** confirmed
+**Behaviour:** A repeater points into a stone block that sits directly above a dust in the middle of a line (the dust runs east-west under it). The dust under the block reads 15 and the next dust 14 within 4 gt of the input; both read 0 6 gt after the input falls. Truth table passes with max_delay 4.
+**Use:** Feed a dust line from above in its middle with no gap in the line: a repeater into the block over the dust strong-powers the block, and the dust under it takes the full 15.
 ---
 
 ## 3. Comparators
@@ -170,6 +175,51 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 **Behaviour:** A note block on `waxed_copper_block` loads with instrument=trumpet. Changing the block below re-tunes it on the same tick: waxed_exposed_copper -> trumpet_exposed, waxed_weathered_copper -> trumpet_weathered, oxidized_copper -> trumpet_oxidized, copper_block -> trumpet. Each change fires the watching observer (off +0..+1, on +2..+3, off +4). Control: stone -> cobblestone under a note block keeps basedrum and gives no pulse. Waxed and unwaxed behave the same. Driven by setblock, not real random-tick oxidation. The id is `waxed_copper_block`, not `waxed_copper`.
 **Use:** A note block on copper reads the copper's oxidation stage with no redstone: an observer on it pulses when the stage below changes (oxidation or scraping; waxing does not change the id). Adds four trumpet timbres to note-block ROMs, selected by the block below.
 
+
+### observer_pulse_torch_comparator_priority
+**Verdict:** confirmed
+**Behaviour:** Three observers watch three blocks changed by `setblock` in the same tick, and each gives a 2 gt pulse into a stone or a comparator's back. Over the 12 ticks after the change:
+- a wall torch on the stone stays lit;
+- a subtract comparator, its output into dust, keeps the dust lit;
+- the same comparator with its output into a delay-1 repeater drops its output dust to 0 for exactly 2 gt, at +6 and +7.
+
+The inferred mechanism, which the result agrees with: the torch and the dust-facing comparator schedule normal-priority ticks queued after the observer's own turn-off. A comparator facing a diode schedules a higher priority and runs first.
+**Use:** A 2 gt observer pulse is too short for a torch or for a comparator feeding dust. A comparator that outputs into a repeater catches it. When an observer pulse must invert or subtract, face the comparator into a diode.
+
+### observer_pulse_spits_sticky_piston
+**Verdict:** confirmed
+**Behaviour:** The input drives a delay-1 repeater into a note block. An observer watches the note block, and its output faces a sticky piston pushing a stone. With the input on at t:
+- the observer and the piston are on at +4 and +5, with the stone's cell and the cell beyond it moving_piston;
+- at +6 the observer is off, the base is moving_piston, the face cell is air and the stone is already real 2 cells ahead;
+- the base is retracted at +8, and the stone stays 2 cells ahead.
+
+So the observer's 2 gt in-tick pulse spits the block, exactly as a command-driven 2 gt pulse does (sticky_piston_short_pulse_drops_block). The event is the observer's on tick E, and the spit comes at E+2. Control: the same pulse through a delay-2 repeater reaches the piston as 4 gt. The piston extends at +8, and the stone ends back in its starting cell. The spec loads with `update_pass: strict`. Under the normal pass both observers fired during placement, and the stone was spat before the test began. [inferred: cloning the floor under the note block briefly changes its instrument]
+**Use:** An observer facing straight into a sticky piston is a two-block block dropper: each change it sees moves the block out one cell and leaves it there. A delay-2 or longer repeater between them makes the piston pull the block back instead.
+
+### observer_sees_piston_start_and_land
+**Verdict:** confirmed
+**Behaviour:** A repeater drives a normal piston that pushes one stone, so the event E is the repeater's on tick. One observer watches the destination cell; another sits above the stone's starting cell, facing down.
+- Both cells are moving_piston at E and E+1.
+- Both observers are on at exactly E+2 and E+3, off from E+4, and quiet for the next 10 gt.
+- The landing at E+2 (head real in the origin, stone real at the destination) comes while the observers are already on, so it gives no second pulse.
+- On retraction (R is the repeater's off tick) the origin cell is air at R and its observer pulses at R+2..R+3. The destination observer stays quiet.
+
+Control: with obsidian behind the stone the push is blocked. The piston stays retracted and no observer fires in 10 gt.
+**Use:** An observer on either end of a push gives one clean 2 gt pulse at E+2, which is the landing tick. So "the push began" and "the block arrived" read the same, and nothing double-fires a watcher. A normal piston's retraction is seen only at the origin.
+
+### leaves_distance_observer_wire
+**Verdict:** differs
+**Behaviour:** The claim was that leaves change `distance` one per tick when a log changes, with observers pulsing, and that persistent leaves stay silent. The layout is a row of six `oak_leaves[persistent=true,distance=7]` with an observer above each, facing down.
+- A log set at one end at t makes leaf k distance k at t+k, one leaf per game tick. Observer k is on at +k+2 and +k+3.
+- Removing the log counts the leaves back up to 7 in a ripple:
+  - observer 1 pulses at +3..+4 and again at +7..+8;
+  - observer 2 pulses at +4..+5 and again at +8..+9;
+  - observers 3 to 6 pulse once each, at +5..+6 up to +8..+9.
+  - Every leaf ends at distance 7.
+- Control: stone set there instead of a log changes no leaf and fires no observer.
+
+So persistent leaves are not silent: `persistent` stops decay, not distance updates.
+**Use:** A leaf wire. A row of persistent leaves carries a log's arrival at 1 gt per block with no redstone, readable by an observer at any leaf. A piston that moves a log next to the row starts it. The falling edge is messier: the first leaves fire twice. Use persistent leaves, because under random ticks the others decay.
 ---
 
 ## 7. Pistons
@@ -298,6 +348,65 @@ With F on, the gate is removed without updating either piston, and both stay ret
 - Updating S first (a block set beside it) makes S fire. T, updated by S's base, finds an extended piston in its line and stays retracted, even after its own update.
 **Use:** In a stacked column of two pistons, T's quasi-connectivity reads every side input of S. Once their shared line clears, whichever is updated first fires. A door that powers the upper piston from the side must make sure the lower one is not updated first, or it shoves the upper piston and its line.
 
+
+### trapdoor_power_and_push_probe
+**Verdict:** confirmed
+**Behaviour:** Oak trapdoor tests:
+- **Powered by a repeater.** An oak trapdoor fed by a delay-1 repeater is open=true at +2, the repeater's own tick, and closes in the repeater's tick when the input falls. An observer on it pulses at +4..+5 on each edge. A piston on the trapdoor's far side never extends, so the trapdoor passes no power.
+- **Pushed onto a powered cell.** A sticky piston (event +1) pushes a closed trapdoor onto a cell beside a redstone block. The cell is moving_piston at +1 and +2, and at the landing (+3, E+2) the trapdoor is open=true and powered=true.
+- **Control.** Landed on an unpowered cell, it is open=false, powered=false at +3 and still closed 10 gt later.
+**Use:** A trapdoor responds in the tick it is powered, with no delay of its own. It is a 2 gt observer flag on each edge, and it can sit between a repeater and a piston without firing the piston. A trapdoor that a door moves onto a powered cell opens as it lands.
+
+### piston_zero_tick_chain_three_stages
+**Verdict:** confirmed
+**Behaviour:** This is piston_zero_tick_chain_same_tick with one more stage. A piston V beside Y is armed by a redstone block set two cells above it (QC), so it is powered but not updated. V faces a redstone block D with the output dust beside D. Both inputs go on at t:
+- At +2, Q 0-ticks and pulls K, Y extends into K's old cell, and V extends. D's cell and the next one are moving_piston, and the output dust reads 0 in that same tick.
+- At +4 D is real one cell further on, and the dust is still 0.
+
+Control: with V unarmed, Y extends at +2 but V does not move, and the dust stays 15 through +6. [inferred, as in piston_moved_source_zero_tick_depower: Y's base update is what wakes V]
+**Use:** Piston stages chained through vacated cells and base updates all fire in one game tick, so each extra stage costs 0 gt after the 2 gt generator. Moving a redstone block away from an output turns that output off in the event tick.
+
+### piston_retract_deaf_until_landed
+**Verdict:** confirmed
+**Behaviour:** A sticky piston is held extended by a redstone block and pulls a stone. Its power is removed at t:
+- At +1 and +2 the base is moving_piston, and the stone is moving into the head cell.
+- At +3 the base is real and retracted, and the stone is real.
+- With power back at +1, +2 or +3, the piston extends at +4 in all three cases.
+- With power back at +4, it extends at +5.
+
+Control: with no power back, it stays retracted through +14.
+**Use:** A started retraction cannot be cut short, and a re-extension comes 4 gt after the depower at the earliest. A power return during the retraction is not lost, because the landing re-checks the piston's power. The fastest pull-then-push cycle of one piston is therefore 4 gt.
+
+### piston_retract_cancel_same_tick
+**Verdict:** confirmed
+**Behaviour:** A sticky piston is extended, powered by a repeater behind it, with a second repeater beside it.
+- **In-tick handover.** Taking the back repeater's input away and driving the side repeater's input at the same instant turns the back repeater off and the side one on, both at +2. The piston reads extended=true on every tick from +0 to +7, and the head and the stone never move.
+- **Two commands.** Power off then on again with no tick between keeps it extended on every tick from +0 to +7.
+- **Control.** Power removed alone: the base is moving_piston at +2 and the stone is pulled back.
+
+[inferred: the repeater turning off has the higher tick priority (VERY_HIGH, against HIGH for one turning on), so the retraction is queued first, and the retract event re-checks power and is dropped. In the in-tick case it cannot be seen that the retraction was queued; the two-command case queues it for certain.]
+**Use:** One power source can hand a piston over to another in the same tick with no flicker and no movement, for example two repeaters on different timings.
+
+### piston_retract_duration_fixed
+**Verdict:** confirmed
+**Behaviour:** Four kinds of retraction were tested:
+- a sticky piston held for 4 gt and released;
+- a 1 gt pulse that spits the stone;
+- the in-tick 0-tick pull of piston_zero_tick_chain_same_tick;
+- a plain piston.
+
+In every one the base is moving_piston at the retract event R and at R+1, and real and unextended at R+2. Control: on extension the base is a real piston with extended=true at +1, +2 and +3, and never moving_piston.
+**Use:** A base always takes 2 gt to retract, and no 0-tick shortens it. A spit shortens the pushed block's trip, not the piston's. Schedule the next use of a piston from R+2.
+
+### piston_block_event_dedupe
+**Verdict:** confirmed
+**Behaviour:** A normal piston with two stones in front is fed by a repeater behind it and a repeater beside it.
+- With both inputs on at the same instant, both repeaters and the piston are on from +2. At +7 the head is in the first cell, the stones are one cell on, and the cell beyond them is air.
+- With the second repeater a tick later, the end state is the same.
+- Control: with no input nothing moves.
+
+This does not tell a deduplicated block event from a second extension event that fails because its head cell holds a moving_piston. Either way there is exactly one push.
+**Use:** Several sources may feed one piston in the same tick: it extends once and moves its line one cell.
 ---
 
 ## 8. Quasi-connectivity, crafter, copper bulb
@@ -351,6 +460,27 @@ With F on, the gate is removed without updating either piston, and both stay ret
 **Behaviour:** Output is last-interacted slot + 1, not a book count. Books fed one at a time by a hopper above step the reading 1..6; a chest with 6 books reads 1. A hopper inserts into the first empty slot: books in slots 0 and 2 (reading 3), the next book goes to slot 1 and reading becomes 2. Differs: (1) removing books does NOT step back. A hopper below drains slot 0 first, then 1, ..., one per 8 gt, and the reading climbs 1..6 while the shelf empties; an empty shelf keeps reading 6. (2) The claim that a hopper below which cannot take a book still interacts is refuted: shelf with books in slots 0 and 3, last_interacted_slot 0 (reading 1), under a hopper full of stone still reads 1 after 30 gt and both books stay.
 **Use:** A 6-state item-driven step counter that advances exactly 1 per book inserted by a hopper. Draining with a hopper below also advances it 1..6 at 8 gt per book, so it is not an up/down counter. State persists in the block entity and can be preset with last_interacted_slot NBT.
 
+
+### furnace_power_locks_three_hoppers
+**Verdict:** confirmed
+**Behaviour:** A repeater pointing into a furnace locks the hopper above it, the hopper beside it and the hopper below it (all enabled=false) within 4 gt, with no glitch on any of them, and they unlock when the input falls. A dropper two blocks above the furnace (on top of the upper hopper) is never triggered.
+**Use:** One repeater per furnace locks a furnace slice's input, fuel and output hoppers at once, because the strongly powered furnace powers every hopper touching it. A block two above is not reached, so a dropper can stack over the top hopper.
+
+### hopper_chain_rate_container_steps
+**Verdict:** confirmed
+**Behaviour:** A chest over two hoppers into a chest moves one item every 8 gt: once the flow is steady, 49 to 51 items arrive in 400 gt. A fresh barrel, hopper and chest read empty. `insert` into a fresh barrel and hopper is visible to `expect_items`, and a comparator reading the hopper drives dust to 1 within 4 gt and back to 0 within 4 gt of clearing it. A shulker box holding 64 cobblestone counts as one shulker_box item and no cobblestone.
+**Use:** The rate for a two-hopper line is 2.5 items a second (9000 an hour). This spec is also the live check of the harness's container steps (`insert`, `expect_items`, `throughput`).
+
+### shulker_box_loader_mechanics
+**Verdict:** confirmed
+**Behaviour:** In a box loader:
+- A comparator reads a shulker box at 14 with 1727 stone and at 15 only with 27 full stacks. With ender pearls, 14 holds until 27 x 16.
+- A sticky piston pushing a top slab down into a shulker box on a hopper breaks the box into one item that keeps its contents (slot 0 64 stone, slot 26 63 stone). If the hopper is unlocked in that tick it takes the item at once, leaves no item entity, and the slab comes back up.
+- A locked hopper leaves the item lying on it until the hopper unlocks, then takes it within 20 gt.
+- A dispenser beside the hopper places the next box facing up when a block is under the target. Over air it places the box facing the dispenser's own way.
+- Ten place, fill and break cycles put ten boxes in the hopper, none lost and no item entity left.
+- Stability: across six satellite runs in two plots, the locked-hopper test failed once. The box's item was not within 1 block of the hopper 20 gt after the break. The other tests passed every time. [inferred: a dropped item gets a random initial motion]
+**Use:** A slab-and-piston box breaker with no item entity left behind, if the collecting hopper unlocks in the break tick. The full signal (15) needs every slot full, so a comparator at 15 is a clean "box full" detector.
 ---
 
 ## 10. Comparator-readable blocks and analog sources

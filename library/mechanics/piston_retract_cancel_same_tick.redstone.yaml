@@ -1,0 +1,46 @@
+name: piston_retract_cancel_same_tick
+description: 'A retraction queued and re-powered before block events run is cancelled: the piston stays extended with no moving_piston at any tick, whether the power drops and returns by two commands with no tick between, or in-tick (one repeater turning off and another turning on in the same scheduled-tick phase). Control: the power removed alone retracts it.'
+traits: [piston_based, flat, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  q: {name: back, block: 'repeater[facing=west]', fixture: true}
+  r: {name: side, block: 'repeater[facing=north]', fixture: true}
+  P: {name: pist, block: 'sticky_piston[facing=east]'}
+  S: stone
+layers:
+  0: |
+    ======
+    ======
+    ======
+  1: |
+    ..b...
+    ..r...
+    aqPS..
+tests:
+- name: in-tick, one repeater off and another on in the same tick
+  initial: {a: 1}
+  steps:
+  - check: if block ~3 ~1 ~2 piston_head
+  - check: if block ~4 ~1 ~2 stone
+  - drive: {a: 0, b: 1}
+  - wave: {pist: '11111111', back: '11000000', side: '00111111'}
+  - check: if block ~3 ~1 ~2 piston_head
+  - check: if block ~4 ~1 ~2 stone
+- name: two commands with no tick between
+  initial: {a: 1}
+  steps:
+  - drive: {a: 0}
+  - drive: {a: 1}
+  - wave: {pist: '11111111', back: '11111111'}
+  - check: if block ~3 ~1 ~2 piston_head
+  - check: if block ~4 ~1 ~2 stone
+- name: the power removed alone retracts it (control)
+  initial: {a: 1}
+  steps:
+  - drive: {a: 0}
+  - wave: {pist: '11000000', back: '11000000'}
+  - check: if block ~3 ~1 ~2 stone
+  - check: if block ~4 ~1 ~2 air
