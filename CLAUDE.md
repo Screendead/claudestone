@@ -129,7 +129,8 @@ satellite if one ran it). Every other plot on main is a showroom (`redstone/show
 called from conftest teardown with plain commands, no main lock): each variant ever tested
 there stands in its own slot under a `text_display` label (tags `showroom`, `<plot>`,
 `sr_<spec>`; green/red/yellow for passed/failed/not fully run). `ref_*` specs stand only in
-`references`, labelled `<folder>: <spec>`, and nothing else does; a redraw drops misplaced
+`references`, labelled `<folder>: <spec>`, and nothing else does; specs from `$REDSTONE_SPEC_PATH`
+(outside `library/`, possibly private) never stand on main; a redraw drops misplaced
 entries and those whose file is gone. Slots, sizes and results
 are in `server/showroom/<plot>.json`, errors in `server/showroom.log`;
 `python -m scripts.showroom rebuild [<plot>]` redraws from those files and the library.
