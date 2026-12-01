@@ -377,7 +377,8 @@ def chunks(conds, limit=900):
     return out + ([cur] if cur else [])
 
 
-def full_spec(p: Params, lever: bool, name: str, turns: int = 0, cycles: int = 3) -> tuple[Spec, "Layout"]:
+def full_spec(p: Params, lever: bool, name: str, turns: int = 0, cycles: int = 3,
+              reload: bool = False) -> tuple[Spec, "Layout"]:
     """The whole build, its input a lever (clicked as a player does) or a fixture repeater, turned
     `turns` quarter turns. Its test runs `cycles` full cycles and checks, at every tick where the column
     changes and the tick before, every column cell against the timeline the game gave (timeline.json);
@@ -418,10 +419,13 @@ def full_spec(p: Params, lever: bool, name: str, turns: int = 0, cycles: int = 3
         spec.named[f"t_{n}"] = at(rep)
     spec.tests = [{"name": f"{cycles} cycles", "settle": 20,
                    "steps": [{"repeat": {"times": cycles, "steps": cycle_steps(spec, lay, lever, at, design)}}]}]
+    if reload:
+        spec.tests.append({"name": "chunk reload at rest", "settle": 20, "steps": [{"repeat": {
+            "times": 2, "steps": cycle_steps(spec, lay, lever, at, design, reload=True)}}]})
     return spec, lay
 
 
-def cycle_steps(spec, lay, lever, at, design) -> list:
+def cycle_steps(spec, lay, lever, at, design, reload: bool = False) -> list:
     tl = json.loads(TIMELINE.read_text())["lever" if lever else "repeater"]
     cell = lambda y: "~{} ~{} ~{}".format(*at((0, y, 0)))
     column = lambda col: chunks([f"if block {cell(COLUMN_Y0 + i)} {CODE[c]}" for i, c in enumerate(col)])
@@ -476,5 +480,18 @@ def cycle_steps(spec, lay, lever, at, design) -> list:
                 now = t
             steps += [{"check": c} for c in column(col)]
         steps += rest(rising) + above_floor()
+        if reload:
+            # unload every chunk (a satellite has no players), check one is gone, load the build back and
+            # check the column and every repeater again a tick and 100 ticks later
+            hi = [max(q[i] for q in spec.build.blocks) for i in range(3)]
+            probe = "~{} ~{} ~{}".format(*at((0, -8, 0)))
+            steps += [{"run": "forceload remove all"}, {"wait": 5}, {"check": f"unless loaded {probe}"},
+                      {"run": f"forceload add ~-1 ~-1 ~{hi[0] + 1} ~{hi[2] + 1}"},
+                      # loading runs off the tick, so give it single ticks (wall time) rather than a sprint
+                      {"repeat": {"times": 200, "steps": [{"wait": 1}]}},
+                      {"check": f"if loaded {probe}"}]
+            again = [{"check": c} for c in column(col)] + rest(rising)
+            steps += again + [{"wait": 100}] + again + [{"wait": 20}]
+            continue
         steps.append({"wait": hold - now})
     return steps
