@@ -640,18 +640,25 @@ python -m scripts.remote_run gpu/g2bench --gpus --jobs 2 --memory 4g -- sh run.s
 `mixed` 51, `observer` 3, `burnout` 7, `no_rest` 1). An observer changes in 9% of unflagged cases.
 
 ## Proof chain (pass)
-- **Kernel against twin.** GPU_LINE
+- **Kernel against twin.** 10^6 cases: the GPU's results and the desktop twin's (2 threads, same
+  container) are the same bytes (`cmp`); checksum `2f7847c4a994bddb`, the laptop twin's too.
 - **Twin against redsim.** 10,000 cases (seed 13), three origins, mirrored (60,000 runs): **9,979
   unflagged, 0 differ, every placement at rest**; 924 of the unflagged cases change an observer.
   Result file: `results/g2obs_redsim_13_0_10000.json`.
-- **Twin against the server.** SERVER_LINE
+- **Twin against the server.** The same 10,000 cases on dsat6: **10,000 judged, none skipped, 9,979
+  unflagged, 0 differ**; 609,110 frames, 1,944 s. Result file: `results/g2obs_server_13_0_10000.json`.
+- The last edit (`g2_dip`) came after these runs. It flags no case of this load: the twin's 10^6
+  results are the same bytes before and after it, and seed 13's frames, commands and stats for ids
+  0..9999 hash the same, so both runs hold for the header as merged.
 - **Mutations are caught** (redsim, seed 13, one origin, 5,000 cases):
   - the turn-off queued 4 ticks after the turn-on instead of 2: 458 differ;
   - the pulse starting 4 ticks after the shape update instead of 2: 458 differ;
   - the turn-off placed after the phase's other ticks instead of before: 23 differ.
 
 ## Speed
-SPEED_LINE
+In one `--gpus` container: GPU 1.111e6 cases/s, twin 1 thread 1.47e4 and 1.79e4 (two runs), so
+**5.2x** the 12 x 1-thread bound at the faster twin. The widened header gave 1.162e6 in the same
+container. One launch of the 10^6 verify took 3.5 s; the 10^7 bench's longest was 69 ms.
 
 ## How to rerun
 ```
