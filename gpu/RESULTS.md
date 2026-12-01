@@ -251,3 +251,112 @@ python -m scripts.remote_run gpu/twin --jobs 12 --memory 2g -- sh run.sh sh -c '
 cmp gpu/gpurun/g1_gpu_wall.bin gpu/twin/twin_g1_wall.bin
 python gpu/g1_authority.py --oracle . --sat dsat6 --profile wall --seed 2 --count 10000
 ```
+
+# G2, the wiring evaluator: results (2026-12-01)
+
+**Code:** `g2.h` holds the whole model, the netlist compiler and the random layouts. `g2_gpu.py`
+(NVRTC), `g2_twin.c` (zig cc on the desktop, cc on the laptop) and `g2lib.c` (the twin for Python,
+`g2.py`) compile that text unchanged. `g2_authority.py` judges the twin against redsim (through
+`redsim/src/bin/g2ref.rs`, a new runner that places a case strictly, runs its inputs and prints every
+cell that changes) or against the server (the differential harness on one Docker satellite).
+
+**Modelled:** dust (power to its fixed point, shapes, the cells it powers by its live connections),
+repeaters (delay 1-4, the turn-on that always completes and reschedules its turn-off, locking by side
+diodes), comparators (compare and subtract, the side read from diodes, redstone blocks and dust, the
+stored output and the update of its front on every compare-mode tick), standing and wall torches,
+stone, glass (a support that is not a conductor) and lamps (sinks and conductors, lit at once, off 4
+ticks later), with strong and weak power through solid blocks. Pending ticks are kept as the server
+keeps them: one per block, a second dropped, `willTickThisTick` for diodes and torches (not lamps),
+priorities, and the scheduling order between phases.
+- Each case is compiled into a netlist: one node per component and driver; each reader's inputs are
+  lists of terms (node, and whether it reads a level or dust power); strong and weak power through
+  blocks are expanded into terms at compile time. Who is told about a change is a static mask per
+  node (two steps for dust and torches, the front cell and its neighbours for a diode, the six
+  neighbours for a driver).
+- A tick runs its due ticks by priority and then by the phase that scheduled them (an input, or a
+  group of ticks): ticks scheduled earlier run first. Each group runs as a set.
+
+**Why a group may run as a set, and what is flagged.** Every input is a maximum, over sources, of a
+non-decreasing function of the source's level (dust is the best source level less its distance).
+- Let pre be the state before the group, lo pre with its falling sources applied, and post all of it
+  applied. For any reader, the falling sources never matter when lo = pre, and the rising ones never
+  when post = lo. So the inputs a member reads, over every subset of the others that could run
+  first, lie between pre with the others' falling sources applied and pre with their rising ones.
+  - `member`: some pair of inputs in that range makes the member decide differently.
+- One change is one update cascade, in which every level moves one way only, and every reader whose
+  input moved is told after its last move (checked: `unnotified`, never raised). A told reader
+  schedules a tick exactly when its final inputs disagree with its state.
+  - `mixed`: a reader is raised by one member and lowered by another in one group.
+  - `two_inputs`: both inputs of a diode (rear and side) move in one group.
+  - `stale`: a reader that disagrees with its inputs and has no tick queued is told while its input
+    moves (never raised: cases start in a rest state).
+- `lamp_race`: a lamp has no `willTickThisTick` guard. Lit with no power, it schedules a second tick
+  4 later if it is told while still unpowered, by another member before its own tick runs or by a
+  rising cascade before the power reaches it. Whether that happens is the order's. The model keeps
+  the possible second tick and raises the flag only if it would matter: the lamp tries to schedule
+  in those 4 ticks, or is lit and unpowered when the second tick would run.
+- `burnout`: a torch turned off for the eighth time in 60 ticks.
+- `overflow`, `no_rest`: limits, and a layout with no rest state found (drawn again up to 4 times).
+- Out of the generator, so never judged: observers, pistons and anything that moves,
+  quasi-connectivity, containers and analog sources, and drivers beside dust (a redstone block next to
+  a wire changes the wire's shape).
+
+**Load:** an 8 x 4 x 8 box (x, y, z):
+- A floor, with a middle layer of parts and blocks on it, parts on the middle blocks, and the odd
+  block and part above those.
+- Diodes mostly face to read from something and feed something.
+- Wall torches; motifs the plain draw rarely makes (a repeater locked from its side, a torch on a
+  block a repeater powers, a comparator with dust at its side); 8 to 32 components.
+- One to three drivers, each an air cell behind a diode (or beside a comparator) with no wire beside
+  it, set to a redstone block and back by the case's inputs.
+- 60 ticks. Each tick until the last 12, with chance 80/256, an idle driver goes on for 1 to 10 ticks.
+- The case is placed strictly in a rest state the header computes (each component as its inputs ask,
+  one at a time, until none changes).
+- Everything is drawn by splitmix64 from (seed, id) inside the header.
+- Per case (server run below, unflagged): 32.6 nodes, 16.7 commands. 80% switch a repeater, 49% light or
+  darken a lamp, 37% change a comparator, 34% move dust, 16% switch a torch, 11% lock a repeater, 13%
+  reach a level strictly between 0 and 15, and 13% run a group of two or more ticks as a set.
+
+## Kernel against twin (pass)
+- 10^6 cases, the 48-byte result of each (trace hash, flags and flag tick, commands, and how much
+  changed): GPU `g2_gpu.bin` and the laptop twin on 6 threads are the same bytes (`cmp`; sha256
+  `5c6de49de26eb331...`). Order-free checksum `2425a664de89b923` on both; `c0040f434a80bd9c` on the GPU's
+  10^7.
+- The trace hash takes every change of a node's state with its tick, so equal hashes mean equal runs.
+
+## Twin against redsim (pass)
+- 10,200 cases (seed 7, ids 0..10199), each run in redsim at its harness origin, at two far origins, and
+  mirrored in x at all three: 61,200 runs. Every cell of the box on every tick against the twin.
+  - Result file: `results/g2_redsim_7_0_10200.json`.
+  - **10,123 unflagged, 0 differ; the 77 flagged agree up to their flag's tick.**
+  - Every placement is a rest state: after every block is cloned onto itself (a comparator holding an
+    output is sent a neighbour update instead), nothing is pending and no cell changed, in all 61,200.
+- The dust's hash order depends on position, so an order dependence the flags miss shows up as runs
+  of one case that differ from each other. One did, while the flags were being built: a lamp told
+  while unpowered (the lamp rule above). Its frames differed at 4 of 6 runs. It is now flagged, and
+  10,000 further cases (seed 9, the same runs, on the commit before the last two, whose frames are
+  the same) gave 9,916 unflagged, 0 differ: `results/g2_redsim_9_0_10000.json`.
+- **The order handling is needed.** On 3,000 cases at three origins (seed 8):
+  - Without the phase order, so every due tick of one priority is one group: 94 flagged, 0 differ.
+  - Without the phase order and without the `member`, `mixed` and `two_inputs` flags: 4 unflagged
+    cases differ from redsim.
+- **The judge is live.** A twin whose torches wait 4 ticks instead of 2 differs from redsim in 101 of
+  1,000 cases and from the server in 24 of 200.
+- A twin that gives every comparator Normal priority still agrees on 1,000 cases. A prioritised
+  comparator meeting another tick of its tick and its priority is rare in this load.
+
+## Twin against the server (pass)
+- 10,000 cases (seed 7, ids 0..9999, the cases of the redsim run), run as differential-harness cases on
+  dsat6, 250 to a world. Every cell of the box was compared on every tick, comparators' outputs
+  included. Result file: `results/g2_server_7_0_10000.json`.
+- **10,000 judged, none skipped or escaped. 0 differ.** 607,953 frames compared, 1,495 s.
+- 9,923 unflagged (99.2%). The 77 flagged cases were compared up to their flag's tick and agreed too.
+- A 200-case pilot (seed 5) also gave 0 differ. The torch mutation above differs in 24 of the same 200.
+
+## Flag rate
+- 0.77% of cases (GPU, 10^7: 0.0077). In the server run's 10,000 cases:
+  - `lamp_race` 67
+  - `member` 6
+  - `two_inputs` 4
+  - `mixed`, `stale`, `unnotified`, `burnout`, `overflow`, `no_rest` 0
+- Without the phase order, `member` alone flags about 3% of cases.

@@ -354,6 +354,32 @@ G2_FN void g2_sched(g2_case *k, int z, int when, int prio) {
   k->pend[z] = (short)when; k->pp[z] = (signed char)prio; k->ps[z] = (unsigned short)k->phase;
 }
 
+// Readers told of a change schedule a tick if their inputs now disagree with them; a lamp lights at once.
+G2_FN void g2_tell(g2_case *k, unsigned long long N, int G) {
+  for (int z = 0; z < k->n; z++) {
+    if (!(N >> z & 1)) continue;
+    int a = k->A[z], b = k->B[z];
+    switch (k->kind[z]) {
+      case K_REP:
+        if (b) break;
+        if (k->on[z] != (a > 0) && !k->due[z]) g2_sched(k, z, G + 2 * (k->par[z] + 1), k->pri[z] ? -3 : k->on[z] ? -2 : -1);
+        break;
+      case K_CMP:
+        if (!k->due[z] && (g2_calc(a, b, k->par[z]) != k->out[z] || k->on[z] != g2_should(a, b, k->par[z])))
+          g2_sched(k, z, G + 2, k->pri[z] ? -1 : 0);
+        break;
+      case K_TORCH: case K_WTORCH:
+        if (!k->due[z] && k->on[z] == (a > 0)) g2_sched(k, z, G + 2, 0);
+        break;
+      case K_LAMP:
+        if (k->on[z] && !a && k->pend[z] < 0 && k->lamb[z] > G) g2_flag(k, F_LAMPRACE);  // the extra tick would drop it
+        if (k->on[z] && !a) g2_sched(k, z, G + 4, 0);
+        else if (!k->on[z] && a) { k->on[z] = 1; k->ch_lamp++; g2_note(k, z); }
+        break;
+    }
+  }
+}
+
 // ---- one group: an input, or the scheduled ticks of one tick and priority scheduled in one phase -----
 // The server runs a tick's due ticks by priority, then in the order they were scheduled: groups from
 // earlier phases first. Inside a group the order is the update order of the phase that scheduled
@@ -386,8 +412,32 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
     if (lvl1[i] > k->lvl[i]) inc |= 1ULL << i; else if (lvl1[i] < k->lvl[i]) dec |= 1ULL << i;
   }
   if (!(inc | dec)) {
-    for (int i = 0; i < n; i++) { dust1[i] = dustL[i] = k->dust[i]; A1[i] = AL[i] = k->A[i]; B1[i] = BL[i] = k->B[i]; }
-  } else {
+    // No level moved: only the members' own states change, and only readers told by a comparator's
+    // update of its front can schedule. The same steps as below, without the inputs that stay put.
+    for (int i = 0; i < n; i++) {
+      if (!(mem >> i & 1)) continue;
+      if (k->kind[i] == K_LAMP && (N >> i & 1) && k->on[i] && !k->A[i] && k->pend[i] < 0) {
+        if (k->lamb[i] >= 0 && k->lamb[i] != G + 4) g2_flag(k, F_LAMPRACE);
+        k->lamb[i] = (short)(G + 4);
+      }
+    }
+    for (int i = 0; i < n; i++) {
+      if (!(mem >> i & 1)) continue;
+      int kind = k->kind[i];
+      if (on1[i] != k->on[i]) {
+        if (kind == K_REP) k->ch_rep++; else if (kind == K_CMP) k->ch_cmp++; else if (g2_torch(kind)) k->ch_torch++;
+        else if (kind == K_LAMP) k->ch_lamp++;
+      }
+      if (kind == K_CMP && out1[i] != k->out[i]) { k->ch_cmp++; if (out1[i] > 0 && out1[i] < 15) k->mid++; }
+      int moved = k->on[i] != on1[i] || k->out[i] != out1[i];
+      k->on[i] = on1[i]; k->out[i] = out1[i];
+      if (moved) g2_note(k, i);
+      k->due[i] = 0;
+    }
+    g2_tell(k, N, G);
+    return;
+  }
+  {
     if (!g2_eval(k, lvl1, dust1, A1, B1)) g2_flag(k, F_OVERFLOW);
     if (inc && dec) {
       for (int i = 0; i < n; i++) lvlL[i] = (dec >> i & 1) ? lvl1[i] : k->lvl[i];
@@ -456,28 +506,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
     if (moved) g2_note(k, i);
     if (mem >> i & 1) k->due[i] = 0;
   }
-  for (int z = 0; z < n; z++) {
-    if (!(N >> z & 1)) continue;
-    int a = k->A[z], b = k->B[z];
-    switch (k->kind[z]) {
-      case K_REP:
-        if (b) break;
-        if (k->on[z] != (a > 0) && !k->due[z]) g2_sched(k, z, G + 2 * (k->par[z] + 1), k->pri[z] ? -3 : k->on[z] ? -2 : -1);
-        break;
-      case K_CMP:
-        if (!k->due[z] && (g2_calc(a, b, k->par[z]) != k->out[z] || k->on[z] != g2_should(a, b, k->par[z])))
-          g2_sched(k, z, G + 2, k->pri[z] ? -1 : 0);
-        break;
-      case K_TORCH: case K_WTORCH:
-        if (!k->due[z] && k->on[z] == (a > 0)) g2_sched(k, z, G + 2, 0);
-        break;
-      case K_LAMP:
-        if (k->on[z] && !a && k->pend[z] < 0 && k->lamb[z] > G) g2_flag(k, F_LAMPRACE);  // the extra tick would drop it
-        if (k->on[z] && !a) g2_sched(k, z, G + 4, 0);
-        else if (!k->on[z] && a) { k->on[z] = 1; k->ch_lamp++; g2_note(k, z); }
-        break;
-    }
-  }
+  g2_tell(k, N, G);
   for (int z = 0; z < n; z++)
     if (k->kind[z] == K_REP) {
       int l = k->B[z] > 0;
@@ -499,7 +528,7 @@ G2_FN void g2_level_tick(g2_case *k, int G) {
   for (int i = 0; i < k->n; i++)
     if (k->lamb[i] == G) { amb |= 1ULL << i; if (k->on[i] && !k->A[i]) g2_flag(k, F_LAMPRACE); }
   unsigned char a0[G2_MAXN];
-  for (int i = 0; i < k->n; i++) a0[i] = (unsigned char)(k->A[i] | k->on[i] << 7);
+  if (amb) for (int i = 0; i < k->n; i++) a0[i] = (unsigned char)(k->A[i] | k->on[i] << 7);
   for (int p = 0; p < 4 && !k->flags; p++)
     while (cls[p] && !k->flags) {
       int first = 0x7FFFFFFF;
