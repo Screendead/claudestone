@@ -117,7 +117,15 @@ boot. Stop the satellite when done: pytest takes any running one. The transforme
 class, or the verifier loads `ServerLevel` with it before the transformer is added and the hooks never land;
 the server's log says which methods took their hooks, and `start`'s caller can ask with `microscope.loaded`.
 
-MICROSCOPE_RESULTS
+Its gate on 2026-12-01 (`oracle/results/microscope.json`), 10,000 generated cases, 250 to a world, on one
+satellite with the agent listing and logging every tick and on one without it, 450 s:
+
+| Check | Result |
+|---|---|
+| frames of the two servers, every cell of every tick | the same in all 10,000 cases (1 escaped on both) |
+| saved worlds of the two servers at ticks 5, 12, 20, 33 and 47 | the same at all 200 checkpoints |
+| the agent's pending block ticks against the region files', in order | the same at all 200 checkpoints; 194 held ticks, 3,052 in all |
+| the scheduled ticks each level tick ran against the agent's list, in order | the same in all 2,440 level ticks; 24,024 ticks run, 5.8 million events logged |
 
 ## Measured (2026-12-01, one Docker satellite unless said)
 
