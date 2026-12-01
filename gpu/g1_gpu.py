@@ -5,6 +5,7 @@ CPU twin g1_twin.c compiles the same text).
   python3 g1_gpu.py bench N [--reps R]  schedules/s over ids 0..N-1, launches of <= --launch ids
 
 Timing excludes the NVRTC compile and a warm-up launch, and synchronises before each clock read."""
+import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import argparse, time
 import numpy as np
 import cudaenv  # noqa: F401
@@ -45,7 +46,7 @@ kern = cp.RawKernel(src, 'run')
 props = cp.cuda.runtime.getDeviceProperties(0)
 GRID = props['multiProcessorCount'] * 16
 print(props['name'].decode(), 'SMs', props['multiProcessorCount'], 'block', a.block, 'regs', kern.num_regs,
-      'local bytes', kern.local_size_bytes, flush=True)
+      'local bytes', kern.local_size_bytes)
 
 
 def run(n, out=None):
@@ -77,4 +78,4 @@ else:
         h, times = run(n)
         dt = time.perf_counter() - t0
         print(f'gpu bench: {n} schedules, {dt:.3f}s wall: {n / dt:.4g} schedules/s; longest launch {max(times) * 1e3:.1f} ms;'
-              f' {line(n, h)}', flush=True)
+              f' {line(n, h)}')

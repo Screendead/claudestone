@@ -3,6 +3,7 @@ pulse from rest, so the state is the block mask alone (<= C(R, N^2)). Per edge p
 cell 0 full: 'shift' (line +1, piston back empty: a normal piston, or a sticky spitting) or
 'pulse' (sticky: line +1 then the first block pulled back, leaving a gap at cell 1);
 cell 0 empty, cell 1 full: 'pull' (cell 1 -> cell 0). Push limit 12."""
+import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import sys, time
 from math import comb
 from collections import deque
@@ -46,4 +47,4 @@ cap = int(sys.argv[1])
 for N, m in [(2, 1), (3, 1), (3, 2), (4, 1), (4, 2)]:
     R = (N + 2 * m) ** 2
     n, g, depth, dt, capped = run(N, m, cap)
-    print(f"{N}x{N} margin {m}: R={R} bound C(R,{N*N})={comb(R, N*N):.3g}; {'>=' if capped else ''}{n} reachable, open at depth {g}, max depth {depth}, {dt:.1f}s", flush=True)
+    print(f"{N}x{N} margin {m}: R={R} bound C(R,{N*N})={comb(R, N*N):.3g}; {'>=' if capped else ''}{n} reachable, open at depth {g}, max depth {depth}, {dt:.1f}s")

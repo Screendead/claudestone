@@ -5,6 +5,7 @@ board, one thread per schedule, from sched.h (the CPU twin sched_twin.c compiles
   python3 sched_gpu.py bench N [--reps R]  schedules/s over ids 0..N-1, launches of <= --launch ids
 
 Timing excludes the NVRTC compile and a warm-up launch, and synchronises before each clock read."""
+import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import argparse, time
 import numpy as np
 import cudaenv  # noqa: F401
@@ -70,7 +71,7 @@ def run(n, out=None):
     h = acc.get()
     return int(h[0]), int(h[1]), times
 
-print(props['name'].decode(), 'SMs', props['multiProcessorCount'], 'table', a.table, 'block', a.block, flush=True)
+print(props['name'].decode(), 'SMs', props['multiProcessorCount'], 'table', a.table, 'block', a.block)
 run(1 << 20)   # compile and warm up
 n = int(a.n)
 if a.mode == 'verify':
@@ -85,4 +86,4 @@ else:
         s, applied, times = run(n)
         dt = time.perf_counter() - t0
         print(f'gpu bench: {n} schedules, {dt:.3f}s wall: {n / dt:.4g} schedules/s; kernel-only {n / sum(times):.4g}/s;'
-              f' longest launch {max(times) * 1e3:.1f} ms; checksum {s:016x}', flush=True)
+              f' longest launch {max(times) * 1e3:.1f} ms; checksum {s:016x}')

@@ -4,6 +4,7 @@ the line must be free and inside), sticky retract (pulls the block 2 cells out i
 cell). Extended heads are immovable. State = (block mask, extended mask). BFS from closed
 (doorway full, all retracted). Counts reachable states and the depth of the first open state
 (doorway empty, all retracted). A toy: real doors are 3D, with more pistons inside the region."""
+import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import sys, time
 from collections import deque
 
@@ -58,4 +59,4 @@ def run(N, m, cap):
 
 for N, m in [(2, 1), (3, 1), (3, 2), (4, 1)]:
     n, g, depth, dt, capped = run(N, m, int(sys.argv[1]) if len(sys.argv) > 1 else 3_000_000)
-    print(f"{N}x{N} margin {m}: {'>=' if capped else ''}{n} states, open reached at depth {g}, max depth {depth}, {dt:.1f}s ({n/dt:.0f} states/s)", flush=True)
+    print(f"{N}x{N} margin {m}: {'>=' if capped else ''}{n} states, open reached at depth {g}, max depth {depth}, {dt:.1f}s ({n/dt:.0f} states/s)")

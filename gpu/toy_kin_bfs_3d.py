@@ -2,6 +2,7 @@
 z=1, each (N+2m)^2; pistons at every edge cell of both layers facing in (x, y) and behind every
 (x, y) column facing -z (cell 0 is z=1, cell 1 is z=0), so a block can be pulled back into the
 cavity and moved sideways there. State = block mask. Still a toy: no pistons inside the box."""
+import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import sys, time
 from math import comb
 from collections import deque
@@ -49,4 +50,4 @@ cap, tmax = int(sys.argv[1]), float(sys.argv[2])
 for N, m in [(2, 1), (3, 1), (4, 1), (3, 2)]:
     R = 2 * (N + 2 * m) ** 2
     n, g, depth, dt, capped, P = run(N, m, cap, tmax)
-    print(f"{N}x{N} m{m}: R={R}, {P} pistons, bound C(R,{N*N})={comb(R, N*N):.3g}; {'>=' if capped else ''}{n} reachable, open at depth {g}, depth reached {depth}, {dt:.1f}s, {n/max(dt,1e-9):.0f} states/s", flush=True)
+    print(f"{N}x{N} m{m}: R={R}, {P} pistons, bound C(R,{N*N})={comb(R, N*N):.3g}; {'>=' if capped else ''}{n} reachable, open at depth {g}, depth reached {depth}, {dt:.1f}s, {n/max(dt,1e-9):.0f} states/s")

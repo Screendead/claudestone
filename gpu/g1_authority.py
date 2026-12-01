@@ -7,6 +7,7 @@ every tick. A flagged case is compared up to the tick its flag was raised in; no
 Writes gpu/results/authority_<profile>_<seed>_<count>.json.
 """
 
+import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import argparse
 import json
 import sys
@@ -78,7 +79,7 @@ def main(argv) -> int:
         for n, i in enumerate(batch):
             results[i] = compare(cases[n], run.get("traces", {}).get(str(n)), diff, pack)
         bad = sum(1 for i in batch if "tick" in results[i])
-        print(f"ids {batch[0]}..{batch[-1]}: {time.time() - t:.1f}s, {bad} differ", flush=True)
+        print(f"ids {batch[0]}..{batch[-1]}: {time.time() - t:.1f}s, {bad} differ")
 
     judged = [r for r in results.values() if "skip" not in r]
     unflagged = [r for r in judged if not r["stats"]["flags"]]
