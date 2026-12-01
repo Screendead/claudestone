@@ -139,7 +139,7 @@ from (seed, id) inside the header, as the run goes. Per schedule: 13.6 commands,
 - The first pilot (200 cases) differed in every case, on one field only: a moving block's saved
   progress. The block entity saves `progressO`, a tick behind `progress`; the view was corrected, and
   then the pilot showed no differences. The model itself did not change.
-- Not yet covered: vertical planes (door 1's), and anything flagged.
+- Not yet covered: vertical planes, and anything flagged.
 
 ## Speed (pass)
 | Run | Schedules/s |
@@ -147,9 +147,10 @@ from (seed, id) inside the header, as the run goes. Per schedule: 13.6 commands,
 | GPU, 10^7, launches of 2^18 ids (64 ms), 3 reps | 3.98e6, 4.21e6, 4.21e6 (2^20-id launches, 245 ms: 4.29e6 to 4.30e6) |
 | Twin, 12 threads, `--jobs 12 --memory 4g`, 10^7, 3 reps | 1.97e5, 1.98e5, 1.99e5 |
 | Twin, 1 thread, 10^6 | 3.11e4 |
+| Rerun with only dsat2 and dsat3 busy (about 4 CPUs): twin 12 threads, 10^7 / 1 thread, 10^6 | 2.31e5 / 3.46e4 |
 | Laptop twin, 1 core / 8 threads, 10^6 | 6.6e4 / 5.0e5 |
 
-- **Ratio:** 4.21e6 / 1.99e5 = **21x** its 12-thread twin, as measured. The bar is 3x.
+- **Ratio:** 4.21e6 / 1.99e5 = **21x** its 12-thread twin, as measured; 18x against the quieter rerun (2.31e5). The bar is 3x.
 - The desktop was busy (below), so the twin's figures are low by an unknown amount. Bounds that do
   not rest on them: 12 times the one-thread rate (3.73e5) gives 11x; 12 times an uncontended laptop
   core (7.9e5; M1 found a desktop thread about equal to one on the replay), more than 12 threads on

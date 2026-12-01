@@ -2,8 +2,8 @@
 z=1, each (N+2m)^2; pistons at every edge cell of both layers facing in (x, y) and behind every
 (x, y) column facing -z (cell 0 is z=1, cell 1 is z=0), so a block can be pulled back into the
 cavity and moved sideways there. State = block mask. Still a toy: no pistons inside the box."""
-import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import sys, time
+sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 from math import comb
 from collections import deque
 

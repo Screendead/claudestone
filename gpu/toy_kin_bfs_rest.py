@@ -3,8 +3,8 @@ pulse from rest, so the state is the block mask alone (<= C(R, N^2)). Per edge p
 cell 0 full: 'shift' (line +1, piston back empty: a normal piston, or a sticky spitting) or
 'pulse' (sticky: line +1 then the first block pulled back, leaving a gap at cell 1);
 cell 0 empty, cell 1 full: 'pull' (cell 1 -> cell 0). Push limit 12."""
-import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import sys, time
+sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 from math import comb
 from collections import deque
 

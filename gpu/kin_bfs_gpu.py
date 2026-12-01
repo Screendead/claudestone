@@ -7,8 +7,8 @@ max depth 21 for 3x3 margin 1 (kin_bfs.c and toy_kin_bfs_3d.py both do). Then
 one Mac core at 2e7 states) until --cap. `--cpu` runs the same driver with numpy and a Python expand (2x2 only; checks the driver).
 Desktop: python -m scripts.remote_run <this dir> --jobs 2 --memory 4g --gpus -- python3 kin_bfs_gpu.py val
 GPU STATUS: UNTESTED. The driver is tested with --cpu; the kernel has not been compiled yet."""
-import sys; sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import sys, time, argparse
+sys.stdout.reconfigure(line_buffering=True)  # progress lines reach remote_run as they happen
 import numpy as np
 
 ap = argparse.ArgumentParser()
