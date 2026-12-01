@@ -17,11 +17,17 @@ run against the real classes).
   redstone block, plain solids, slime and honey; pistons whole (checkIfExtend, the extend,
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
   resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
-  (no analog reads); observer; leaves (distance), logs, trapdoors.
+  (reading composters and copper bulbs); observer; leaves (distance), logs, trapdoors;
+  `container.rs`: dispensers holding one water bucket or empty bucket and facing mangrove
+  roots (waterlog and pick up; the roots' fluid ticks are not run, since a full-shape
+  waterlogged block never spreads), composters, waxed copper bulbs. Concrete and stained
+  glass are plain solids.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
-  waterlogged states, but below SimRig (Fixture::load, Level) an unported block silently
+  waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
-- `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them.
+- `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them;
+  `setblock_with` loads block-entity NBT (a comparator's OutputSignal, a dispenser's item).
+- `src/bin/probe.rs`: the search-size probe's searcher (`scripts/probe`, CLAUDE.md).
 - `src/python.rs` + `py/simrig.py`: `import redsim`, and SimRig, the Rig surface that
   `redstone.spec.run` drives.
 - `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties).
@@ -49,5 +55,7 @@ run against the real classes).
   (traces taken on a Docker satellite on 2026-12-01 where the old ones predated their spec);
   44 need blocks or steps not ported (containers, shelves, copper, pressure plates, rails, and
   one check for a dropped item entity). The nine resolver checks pass as cargo tests.
-- Whole library (`--all-supported`): 889 tests agree, none disagree; 592 of them match every
-  frame and 297 have a server trace older than their spec, so only their verdict is compared.
+- Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
+  on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
+- Whole library (`--all-supported`): 979 tests agree, none disagree; 614 of them match every
+  frame and 365 have a server trace older than their spec, so only their verdict is compared.

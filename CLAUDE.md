@@ -48,6 +48,10 @@ python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subje
 python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
 python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
+python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
+redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
+python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
+python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: candidates to the first hit, distinct hits, extrapolation
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)
 python -m scripts.watch {off,on} [player]...  # opt players out of / back into being watched (in game: /trigger watch_off, /trigger watch_on)
 python -m scripts.watch poses [--seconds N]   # read-only: each watch camera's steps, reversals, jerk
@@ -374,6 +378,15 @@ trace → `package` data pack.
 - `scripts/generate.py`: every generated library entry, including the full
   `two_digit_adder`. Edit generators here, then regenerate; don't hand-edit generated YAML.
   Hand-written specs (e.g. `latch`, basic gates) live only in `library/`.
+- `scripts/probe/`: the search-size probe. A case is a door spec with some cells marked as
+  slots; the Rust searcher (`redsim/src/bin/probe.rs`) empties k random slots per draw and runs
+  every assignment from the alphabet (or a budget of them) in a random order, building as SimRig
+  does and failing a candidate at the first tick its doorway's blocks differ from the original
+  door's; a panic in the simulator counts as refused, never as a miss. On the desktop it runs as
+  one single-threaded process per CPU (`--shard`; musl's allocator serialises threads), cross-built
+  with `cargo build --release --bin probe --target x86_64-unknown-linux-musl` (linker `rust-lld`,
+  set in `redsim/.cargo/`). `check` reruns hits on a dsat and compares every cell of the build's box on every
+  tick with SimRig; `fit` merges shards and fits the curve.
 - `redsim/`: a Rust port of the 26.3 server's tick logic (Java `HashMap` order, the collecting
   neighbour updater, scheduled ticks, block events, setblock/clone, and the blocks ported so
   far), exact by test against the server, never by assumption. `redsim/py/simrig.py` is a `Rig`
