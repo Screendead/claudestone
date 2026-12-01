@@ -38,3 +38,9 @@ void door_fresh_c(const int *gv, unsigned long long seed, unsigned long long id0
     res(&r, o + 15 * k);
   }
 }
+// Fresh candidate id of seed, as a restarting chain draws it.
+void door_fresh_cand_c(const int *gv, unsigned long long seed, unsigned long long id, door_cand *d) {
+  door_geo g = geo(gv);
+  unsigned long long s = g1_mix(seed ^ (id * G1_GOLDEN));
+  door_init(&g, d, &s);
+}
