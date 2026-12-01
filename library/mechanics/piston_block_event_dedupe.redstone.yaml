@@ -1,5 +1,5 @@
 name: piston_block_event_dedupe
-description: 'A piston that receives two power-on updates in one tick (two repeaters turning on together) extends once and moves its line one cell: no error, no second push. A second update a tick later, while it is extended, changes nothing either. Control: with neither repeater on, nothing moves.'
+description: 'A piston that receives two power-on updates in one tick (two repeaters turning on together) extends once and moves its line one cell: no error, no second push (this cannot tell a deduplicated block event from a second one that fails). A second update a tick later, while it is extended, changes nothing either. Control: with neither repeater on, nothing moves.'
 traits: [piston_based, flat, entityless, tick_accurate]
 palette:
   .: air

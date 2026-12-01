@@ -1,5 +1,5 @@
 name: observer_pulse_spits_sticky_piston
-description: 'An observer''s 2 gt pulse, an in-tick source, fed straight into a sticky piston spits the pushed block: the stone is left 2 cells ahead, as with a command-driven 2 gt pulse. Control: the same pulse stretched to 4 gt by a delay-2 repeater pulls the stone back.'
+description: 'An observer''s 2 gt pulse, an in-tick source, fed straight into a sticky piston spits the pushed block: the stone is left 2 cells ahead, as with a command-driven 2 gt pulse; the next pulse (input off) pulls it back, so the stone toggles between the two cells. Control: the same pulse stretched to 4 gt by a delay-2 repeater pulls the stone back.'
 traits: [piston_based, observer_based, flat, entityless, tick_accurate]
 update_pass: strict
 palette:
@@ -52,6 +52,11 @@ tests:
   - check: if block ~5 ~1 ~0 air
   - check: if block ~6 ~1 ~0 stone
   - check: if block ~7 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 12
+  - check: if block ~4 ~1 ~0 sticky_piston[extended=false]
+  - check: if block ~5 ~1 ~0 stone
+  - check: if block ~6 ~1 ~0 air
 - name: the pulse stretched to 4 gt pulls the stone back (control)
   steps:
   - check: if block ~6 ~1 ~2 stone

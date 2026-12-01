@@ -1,5 +1,5 @@
 name: piston_retract_deaf_until_landed
-description: 'A sticky piston''s retraction cannot be interrupted: power returned 1, 2 or 3 gt after it was removed still lets the base land at +3, and the piston extends again at +4, no earlier. Power returned at +4 extends it at +5. Control: without power returned it stays retracted.'
+description: 'A sticky piston''s retraction cannot be interrupted: power returned 1, 2 or 3 gt after it was removed still lets the base land at +3 (R+2, the retract event R being +1 for a command-driven depower), and the piston extends again at +4 (R+3), no earlier. Power returned at +4 extends it at +5. Control: without power returned it stays retracted.'
 traits: [piston_based, flat, entityless, tick_accurate]
 palette:
   .: air

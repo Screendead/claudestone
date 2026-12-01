@@ -193,8 +193,8 @@ The inferred mechanism, which the result agrees with: the torch and the dust-fac
 - at +6 the observer is off, the base is moving_piston, the face cell is air and the stone is already real 2 cells ahead;
 - the base is retracted at +8, and the stone stays 2 cells ahead.
 
-So the observer's 2 gt in-tick pulse spits the block, exactly as a command-driven 2 gt pulse does (sticky_piston_short_pulse_drops_block). The event is the observer's on tick E, and the spit comes at E+2. Control: the same pulse through a delay-2 repeater reaches the piston as 4 gt. The piston extends at +8, and the stone ends back in its starting cell. The spec loads with `update_pass: strict`. Under the normal pass both observers fired during placement, and the stone was spat before the test began. [inferred: cloning the floor under the note block briefly changes its instrument]
-**Use:** An observer facing straight into a sticky piston is a two-block block dropper: each change it sees moves the block out one cell and leaves it there. A delay-2 or longer repeater between them makes the piston pull the block back instead.
+So the observer's 2 gt in-tick pulse spits the block, exactly as a command-driven 2 gt pulse does (sticky_piston_short_pulse_drops_block). When the input falls, the observer's second pulse pulls the stone back to the face cell within 12 gt. The event is the observer's on tick E, and the spit comes at E+2. Control: the same pulse through a delay-2 repeater reaches the piston as 4 gt. The piston extends at +8, and the stone ends back in its starting cell. The spec loads with `update_pass: strict`. Under the normal pass both observers fired during placement, and the stone was spat before the test began. [inferred: cloning the floor under the note block briefly changes its instrument]
+**Use:** An observer facing straight into a sticky piston is a block toggler: each change it sees moves the block between the face cell and the cell beyond, so the input's rising edge spits it out and the falling edge brings it back. A delay-2 or longer repeater between them makes every pulse a plain push and pull.
 
 ### observer_sees_piston_start_and_land
 **Verdict:** confirmed
@@ -219,7 +219,7 @@ Control: with obsidian behind the stone the push is blocked. The piston stays re
 - Control: stone set there instead of a log changes no leaf and fires no observer.
 
 So persistent leaves are not silent: `persistent` stops decay, not distance updates.
-**Use:** A leaf wire. A row of persistent leaves carries a log's arrival at 1 gt per block with no redstone, readable by an observer at any leaf. A piston that moves a log next to the row starts it. The falling edge is messier: the first leaves fire twice. Use persistent leaves, because under random ticks the others decay.
+**Use:** A leaf wire. A row of persistent leaves carries a log's arrival at 1 gt per block with no redstone, readable by an observer at any leaf. A piston moving a log next to the row should start it too (not tested). The falling edge is messier: the first leaves fire twice. Use persistent leaves, because under random ticks the others decay.
 ---
 
 ## 7. Pistons
@@ -375,7 +375,7 @@ Control: with V unarmed, Y extends at +2 but V does not move, and the dust stays
 - With power back at +4, it extends at +5.
 
 Control: with no power back, it stays retracted through +14.
-**Use:** A started retraction cannot be cut short, and a re-extension comes 4 gt after the depower at the earliest. A power return during the retraction is not lost, because the landing re-checks the piston's power. The fastest pull-then-push cycle of one piston is therefore 4 gt.
+**Use:** A started retraction cannot be cut short. With R the retract event (+1 here, since a command-driven depower acts in the next tick), the base lands at R+2 and re-extends at R+3 at the earliest, the same as piston_landed_powered_extends_next_tick. A power return during the retraction is not lost, because the landing re-checks the piston's power.
 
 ### piston_retract_cancel_same_tick
 **Verdict:** confirmed
@@ -399,7 +399,7 @@ In every one the base is moving_piston at the retract event R and at R+1, and re
 **Use:** A base always takes 2 gt to retract, and no 0-tick shortens it. A spit shortens the pushed block's trip, not the piston's. Schedule the next use of a piston from R+2.
 
 ### piston_block_event_dedupe
-**Verdict:** confirmed
+**Verdict:** confirmed (one push); deduplication itself not shown
 **Behaviour:** A normal piston with two stones in front is fed by a repeater behind it and a repeater beside it.
 - With both inputs on at the same instant, both repeaters and the piston are on from +2. At +7 the head is in the first cell, the stones are one cell on, and the cell beyond them is air.
 - With the second repeater a tick later, the end state is the same.

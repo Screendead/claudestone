@@ -1,5 +1,5 @@
 name: piston_retract_cancel_same_tick
-description: 'A retraction queued and re-powered before block events run is cancelled: the piston stays extended with no moving_piston at any tick, whether the power drops and returns by two commands with no tick between, or in-tick (one repeater turning off and another turning on in the same scheduled-tick phase). Control: the power removed alone retracts it.'
+description: 'A retraction queued and re-powered before block events run is cancelled: the piston stays extended with no moving_piston at any tick, whether the power drops and returns by two commands with no tick between, or in-tick (one repeater turning off and another turning on in the same tick; that the off runs first is inferred from tick priority). Control: the power removed alone retracts it.'
 traits: [piston_based, flat, entityless, tick_accurate]
 palette:
   .: air
