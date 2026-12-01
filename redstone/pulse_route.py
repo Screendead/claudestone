@@ -1023,10 +1023,11 @@ def score(prob: Problem, els, run) -> tuple:
 
 
 def solve(prob: Problem, kinds=("obs", "note", "trap", "rep"), tries=None, seconds=60.0, seed=0, log=None,
-          out_cost=0.0, first=False):
+          out_cost=0.0, first=False, patience=40):
     """Route with restarts until `seconds` (or `tries`) run out: targets that failed go first next
     time; every routing is run on redsim, and a mismatch the model did not predict bans the
-    element at fault. With `first`, stop at the first routing redsim passes. The best (fewest
+    element at fault. Once one passes, stop after `patience` tries without a smaller one (with
+`first`, at once). The best (fewest
     targets off on redsim, then fewest cells): (elements, model outcome, redsim run)."""
     import time
     t0 = time.time()
@@ -1062,9 +1063,9 @@ def solve(prob: Problem, kinds=("obs", "note", "trap", "rep"), tries=None, secon
                 router.banned.add(e)
                 if log:
                     log(f"  ban {e.label()}")
-        if first and best[0][0] == 0:
+        if best[0][0] == 0 and (first or since >= patience):
             break
-        if since >= 25:  # stuck: start the priorities again
+        if since >= 25 and best[0][0]:  # stuck: start the priorities again
             prio.clear()
             since = 0
     return best[1], best[2], best[3]
@@ -1082,7 +1083,10 @@ def solve_parallel(spec_path, schedule, region=None, grow=1, seeded=False, kinds
     """`solve` with one seed per process; the best result's elements and its seed."""
     from concurrent.futures import ProcessPoolExecutor
     args = [(spec_path, schedule, region, grow, seeded, kinds, seconds, seed, first) for seed in range(jobs)]
-    with ProcessPoolExecutor(jobs) as pool:
-        results = list(pool.map(_solve_worker, args))
+    try:
+        with ProcessPoolExecutor(jobs) as pool:
+            results = list(pool.map(_solve_worker, args))
+    except PermissionError:  # no process pools here (a sandbox without semaphores): one search
+        results = [_solve_worker(args[0])]
     sc, seed, els = min(results)
     return [El(k, p, f, d) for k, p, f, d in els], seed, sorted(r[0] for r in results)
