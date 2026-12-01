@@ -22,7 +22,7 @@ pub enum TickPriority {
     ExtremelyLow = 3,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct LevelTicks {
     /// (triggerTick, priority, subTickOrder, pos, type): DRAIN_ORDER.
     queue: BTreeSet<(i64, TickPriority, i64, BlockPos, Block)>,

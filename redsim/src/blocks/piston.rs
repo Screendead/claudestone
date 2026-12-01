@@ -61,7 +61,7 @@ fn moving_piston_state(direction: Direction, sticky: bool) -> BlockState {
 
 fn new_moving_entity(level: &mut Level, pos: BlockPos, state: BlockState, moved_state: BlockState, direction: Direction, extending: bool, source: bool) {
     let piston = PistonData { moved_state, direction, extending, source, progress: 0.0, progress_o: 0.0, last_ticked: 0 };
-    level.add_block_entity(BlockEntity { pos, state, removed: false, piston: Some(piston), output: 0 });
+    level.add_block_entity(BlockEntity { pos, state, removed: false, piston: Some(piston), output: 0, item: 0 });
 }
 
 fn get_neighbor_signal(level: &Level, pos: BlockPos, push_direction: Direction) -> bool {

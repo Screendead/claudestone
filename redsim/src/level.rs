@@ -35,6 +35,7 @@ pub mod flags {
     pub const UPDATE_LIMIT: i32 = 512;
 }
 
+#[derive(Clone)]
 struct Section {
     states: Box<[u16; 4096]>,
     non_air: u16,
@@ -57,7 +58,12 @@ pub struct BlockEntity {
     pub piston: Option<PistonData>,
     /// ComparatorBlockEntity.output.
     pub output: i32,
+    /// A dispenser's one item, in slot 0: 0 none, ITEM_WATER_BUCKET or ITEM_BUCKET.
+    pub item: u8,
 }
+
+pub const ITEM_WATER_BUCKET: u8 = 1;
+pub const ITEM_BUCKET: u8 = 2;
 
 /// PistonMovingBlockEntity's fields.
 #[derive(Clone, Copy, Debug)]
@@ -78,6 +84,7 @@ pub struct TickerWrapper {
     pub bound: Option<usize>,
 }
 
+#[derive(Clone)]
 pub struct Level {
     sections: HashMap<(i32, i32, i32), Section>,
     pub game_time: i64,

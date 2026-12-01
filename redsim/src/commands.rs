@@ -55,9 +55,18 @@ impl BlockInput {
 
 /// `setblock <pos> <block> [replace|strict]`: false where the command fails.
 pub fn setblock(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bool) -> bool {
+    setblock_with(level, pos, block, strict, |_, _| {})
+}
+
+/// `setblock` with block-entity NBT: BlockInput.place loads it into the new block entity
+/// right after setBlock, before the command's neighbour updates.
+pub fn setblock_with(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bool, load: impl FnOnce(&mut Level, usize)) -> bool {
     let old = level.get_block_state(pos);
     if !block.place(level, pos, 2 | if strict { 816 } else { 256 }) {
         return false;
+    }
+    if let Some(be) = level.get_block_entity(pos) {
+        load(level, be);
     }
     if !strict {
         level.update_neighbours_on_block_set(pos, old);
