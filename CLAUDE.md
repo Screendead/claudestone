@@ -305,7 +305,8 @@ trace → `package` data pack.
   function over every cell is too big for a 1 GB satellite to parse), occupancy flags on each
   piston's line every tick, fired pistons' head cells, and entities. With a `lever` input tick
   0 is the first tick after the click. A move starting in the tick another lands in the same
-  cell shows as progress 0, 0.5, 0, 0.5 and counts as two movements. A moving
+  cell shows as progress 0, 0.5, 0, 0.5 and counts as two movements; so does 0, 0, 0.5 of two blocks, a sticky
+  piston's half-out head placed early as the block it pulls in from beyond takes the cell (not a 0-tick pull). A moving
   piston's `blockState` is a bare id when the block is in its default state, else
   `{Name, Properties}`. Broken bounds are collected failures; per-tick changes go under `door`
   in the trace.

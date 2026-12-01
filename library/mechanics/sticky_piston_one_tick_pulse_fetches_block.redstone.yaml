@@ -1,0 +1,55 @@
+name: sticky_piston_one_tick_pulse_fetches_block
+description: A sticky piston given a 1 gt pulse across an empty cell brings back the block beyond it; the arm is placed early and the pulled block takes its cell in the same tick.
+traits: [piston_based, one_wide, flat, entityless, tick_accurate]
+palette:
+  .: air
+  a: {input: a}
+  P: {name: piston, block: 'sticky_piston[facing=east]'}
+  S: stone
+layers:
+  0: |
+    .....
+  1: |
+    aP.S.
+tests:
+- name: 1 gt pulse fetches the block two cells ahead
+  steps:
+  - drive: {a: 1}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]
+  - check: if block ~2 ~1 ~0 moving_piston{progress:0.0f,extending:1b,source:1b,blockState:{id:"minecraft:piston_head"}}
+  - check: if block ~3 ~1 ~0 stone
+  - drive: {a: 0}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 moving_piston{progress:0.0f,extending:0b,source:1b}
+  - check: if block ~2 ~1 ~0 moving_piston{progress:0.0f,extending:0b,source:0b,blockState:"minecraft:stone"}
+  - check: if block ~3 ~1 ~0 air
+  - wait: 1
+  - check: if block ~2 ~1 ~0 moving_piston{progress:0.5f,extending:0b,source:0b,blockState:"minecraft:stone"}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - check: if block ~2 ~1 ~0 stone
+  - check: if block ~3 ~1 ~0 air
+- name: 2 gt pulse fetches it the same way
+  steps:
+  - drive: {a: 1}
+  - wait: 2
+  - check: if block ~2 ~1 ~0 moving_piston{progress:0.5f,extending:1b,source:1b}
+  - drive: {a: 0}
+  - wait: 1
+  - check: if block ~2 ~1 ~0 moving_piston{progress:0.0f,extending:0b,source:0b,blockState:"minecraft:stone"}
+  - check: if block ~3 ~1 ~0 air
+  - wait: 2
+  - check: if block ~2 ~1 ~0 stone
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+- name: a block three cells ahead stays (control)
+  steps:
+  - run: setblock ~3 ~1 ~0 air
+  - run: setblock ~4 ~1 ~0 stone
+  - drive: {a: 1}
+  - wait: 1
+  - drive: {a: 0}
+  - wait: 6
+  - check: if block ~4 ~1 ~0 stone
+  - check: if block ~2 ~1 ~0 air
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
