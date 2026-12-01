@@ -369,6 +369,15 @@ trace → `package` data pack.
   that `spec.run` drives unchanged; it refuses blocks and steps not ported yet. Its README says
   what is ported and how to rebuild; `redsim/check.sh` runs its tests (the pre-commit hook does,
   when redsim code is staged). The decompile it was read from is never committed.
+- `gpu/`: GPU kernels for the 3090, each with a CPU twin compiled from the same C header (NVRTC
+  through CuPy on the GPU, zig cc on the desktop's CPUs, cc on the laptop); the twin is the
+  acceptance test and every result is compared by `cmp`. `g1.h` is G1, the schedule evaluator:
+  pistons, slime and honey on a horizontal plane, tick by tick, driven by redstone blocks set
+  under the pistons; anything it does not follow sets a flag and ends the run, never a guess.
+  `g1.py` runs the twin from Python and is G1 as a differential-harness subject;
+  `g1_authority.py` runs its random layouts on a Docker satellite through the harness
+  (`redstone/oracle`) and compares every cell of every tick. `make_twin.sh` stages `twin/`
+  and `gpurun/` for `scripts.remote_run`; `RESULTS.md` holds the measurements and run lines.
 
 ## Orientation traps
 

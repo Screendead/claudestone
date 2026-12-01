@@ -1,0 +1,19 @@
+{
+ "compared_frames": 407976,
+ "count": 10000,
+ "differ": 0,
+ "differ_unflagged": 0,
+ "first": 0,
+ "flagged": 93,
+ "judged": 10000,
+ "mismatches": {},
+ "profile": "door",
+ "sat": "dsat6",
+ "seconds": 726.1,
+ "seed": 2,
+ "skipped": 0,
+ "skips": {},
+ "unflagged": 9907,
+ "unflagged_branched": 7342,
+ "unflagged_moved": 9759
+}

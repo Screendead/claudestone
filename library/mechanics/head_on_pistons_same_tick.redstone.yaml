@@ -1,0 +1,105 @@
+name: head_on_pistons_same_tick
+description: 'Two pistons facing each other across one cell, both armed by quasi-connectivity and woken by one block placed between them: the one the neighbour update reaches first (west before east, north before south) pushes the block and the other, still retracted, piston one cell on; the other''s event finds a moving block and is dropped. A copy elsewhere gives the same winner. Fired 1 gt apart, the earlier one wins the same way. Control: the block placed without the arming does nothing.'
+traits: [piston_based, flat, entityless, tick_accurate]
+update_pass: strict
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  A: {name: a1, block: 'piston[facing=east]'}
+  B: {name: b1, block: 'piston[facing=west]'}
+  C: {name: a2, block: 'piston[facing=south]'}
+  D: {name: b2, block: 'piston[facing=north]'}
+  E: {name: a3, block: 'piston[facing=east]'}
+  F: {name: b3, block: 'piston[facing=west]'}
+  G: {name: a4, block: 'piston[facing=east]'}
+  H: {name: b4, block: 'piston[facing=west]'}
+  I: {name: a5, block: 'piston[facing=east]'}
+  J: {name: b5, block: 'piston[facing=west]'}
+  S: stone
+layers:
+  0: |
+    ==========
+    ==========
+    ==========
+    ==========
+    ==========
+    ==========
+    ==========
+    ==========
+    ==========
+    ==========
+    ==========
+    =a=b======
+  1: |
+    .A.B....C.
+    ..........
+    ........D.
+    ..........
+    ..........
+    ..E.F.....
+    ..........
+    ..........
+    .G.H......
+    ..........
+    ..........
+    .ISJ......
+  2: |
+    ..........
+    ..........
+    ..........
+    ..........
+    ..........
+    ..........
+    ..........
+    ..........
+    ..........
+    ..........
+    ..........
+    ..........
+tests:
+- name: along x the west piston wins
+  steps:
+  - run: setblock ~2 ~2 ~0 redstone_block
+  - wait: 2
+  - expect: {a1: 0, b1: 0}
+  - run: setblock ~2 ~1 ~0 stone
+  - wait: 4
+  - expect: {a1: 1, b1: 0}
+  - check: if block ~3 ~1 ~0 stone
+  - check: if block ~4 ~1 ~0 piston[facing=west,extended=false]
+- name: along z the north piston wins
+  steps:
+  - run: setblock ~8 ~2 ~1 redstone_block
+  - wait: 2
+  - expect: {a2: 0, b2: 0}
+  - run: setblock ~8 ~1 ~1 stone
+  - wait: 4
+  - expect: {a2: 1}
+  - check: if block ~8 ~1 ~2 stone
+  - check: if block ~8 ~1 ~3 piston[facing=north,extended=false]
+- name: a copy elsewhere, the west piston wins again
+  steps:
+  - run: setblock ~3 ~2 ~5 redstone_block
+  - wait: 2
+  - run: setblock ~3 ~1 ~5 stone
+  - wait: 4
+  - expect: {a3: 1, b3: 0}
+  - check: if block ~4 ~1 ~5 stone
+  - check: if block ~5 ~1 ~5 piston[facing=west,extended=false]
+- name: the block without the arming wakes neither (control)
+  steps:
+  - run: setblock ~2 ~1 ~8 stone
+  - wait: 4
+  - expect: {a4: 0, b4: 0}
+  - check: if block ~2 ~1 ~8 stone
+- name: fired 1 gt apart, the east piston first, it wins
+  steps:
+  - drive: {b: 1}
+  - wait: 1
+  - drive: {a: 1}
+  - wait: 4
+  - expect: {b5: 1, a5: 0}
+  - check: if block ~1 ~1 ~11 stone
+  - check: if block ~0 ~1 ~11 piston[facing=east,extended=false]

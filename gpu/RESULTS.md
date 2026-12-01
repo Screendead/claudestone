@@ -1,0 +1,171 @@
+# M1 GPU proof: results (2026-12-01)
+
+**Verdict: GO.** Benchmark 3 runs at **~80x** the CPU twin on 12 desktop threads, with
+bit-identical outputs on 10^6 schedules. That is well above the plan's 5x bar, so M13 (the schedule
+evaluator) may start. The bar it must then clear is its own: 3x its own 12-thread twin.
+
+Everything here was measured on the desktop today (COMPUTED). Each command line is given so the
+run can be repeated.
+
+## Machine
+- GPU: RTX 3090, 82 SMs, 24576 MiB, driver 621.40, max SM clock 2100 MHz. Software: CuPy 14.2.0,
+  NVRTC from the pip wheels, Python 3.14.4.
+- CPU: Intel i9-9900K @ 3.60 GHz, which has 8 physical cores and 16 threads. The Docker VM sees
+  16 CPUs and 13.6 GB.
+  - So "12 desktop cores" means 12 hardware threads on 8 physical cores. A 16-thread run inside
+    the 12-CPU container was slower (5.64e7/s).
+  - One desktop thread is about 0.55x of a Mac core on the BFS load (3.41e7 against 6.2e7
+    successors/s), but about the same on the replay (6.7e6 against 7.1e6 schedules/s).
+- During the runs, `docker stats` showed only dsat5 and dsat6 up, each at 0.3-2.3% CPU and about
+  1 GB of memory. They were taken before and after every timed run. No other remote_run or job
+  was running, so the slot was effectively quiet.
+
+## Benchmark 1: toolchain (pass)
+`remote_run <gpu_smoke> --jobs 1 --memory 2g --gpus -- python3 smoke.py`
+- NVRTC compiled and launched a kernel: 10^8 mask tests in 1.1 ms.
+- This is the first kernel compile and launch seen on the desktop.
+- The pathfinder warning "Cannot determine the NVRTC version" is harmless.
+
+## Benchmark 2: existing BFS kernel (pass)
+`remote_run gpu_bench --jobs 2 --memory 4g --gpus -- python3 kin_bfs_gpu.py val`, then `scale`.
+- **val:** prints `2097152 states, open at depth 9, max depth 21, 65 pistons`, exactly the C
+  reference's figures. It took 7.6 s, mostly per-depth overhead on a tiny toy.
+- **scale:**
+  - Rate: 1.25e9 successors/s, against 3.41e7 for `kin_bfs_scale.c` on one desktop thread
+    (37x). This ratio decides nothing.
+  - `--cap` is checked only after each depth, so a cap of 2e7 overshoots to 1.22e8 states at
+    depth 7.
+  - `--cap 5e8` runs out of VRAM at depth 8: it tried to allocate 14.5 GB on top of 19.4 GB
+    already held. The driver's `concatenate` + `unique` dedup needs chunking, or hash v2, before
+    larger tables will fit.
+
+## Benchmark 3: schedule replay (the deciding one)
+**Setup**
+- Code: `sched.h`, which holds the whole replay. It is shared verbatim by `sched_gpu.py` (NVRTC)
+  and `sched_twin.c` (zig cc `-O3 -march=native`, pthreads).
+- Load:
+  - one random 20-pulse schedule per thread, drawn in-header by splitmix64 from (seed, id);
+  - pulses chosen over the 224 lines of the 8x8 board;
+  - `kin_expand.h`'s move: push up to 12, spit, sticky pull;
+  - a fixed 14-block start board.
+- Output: the final board, plus an order-free checksum over all ids.
+
+**Non-vacuous:** on average 8.11 of the 20 pulses move something, and 99.99% of final boards
+differ from the start.
+
+**Bit-identical:**
+
+| Check | Result |
+|---|---|
+| 10^6 final boards, GPU against twin | sha256 `0ca777b4…bac7b` on both files; `cmp` reports identical |
+| Plain-Python replay of the first 5,000 schedules (`sched_ref.py`) | agrees with both files |
+| Checksums at 1e6, 2e8 and 2e9 schedules | GPU and twin agree: `9c16c7d70828897c`, `98d5a382630d5cdd`, `9bc4446e8c810a1a` |
+
+**Rates (schedules/s):**
+
+| Run | Rate |
+|---|---|
+| GPU, shared-memory line table, 1e10 schedules, 3 reps | 5.19e9, 5.18e9, 5.26e9 wall (kernel-only 5.26-5.33e9). Longest launch 9.7 ms |
+| GPU, global line table, 1e10 | 4.83e9 |
+| GPU, 2e9 | 5.36e9 |
+| Twin, 12 threads, `remote_run --jobs 12 --memory 4g`, 2e9 schedules, 3 reps | **6.45e7**, 6.08e7, 6.08e7 |
+| Twin, 1 thread | 6.71e6 |
+
+**Ratio:**
+- GPU median wall rate against the twin's best run: 5.19e9 / 6.45e7 = **80x**.
+- Against the twin's median it is 85x.
+- gpu_plan estimated 10-30x for this class.
+
+**Reading the result:**
+- This is the GPU's best case: a register-only, low-branch replay with no slime or honey.
+- A good result here is permission to continue, not a forecast for the branchy evaluator.
+- What it does show:
+  - Launch overhead is negligible (wall time is within 2% of kernel time).
+  - Short launches (under 10 ms) cost nothing.
+  - The twin method works: the same header runs under NVRTC and zig cc, the outputs are compared
+    by `cmp`, and a Python reference cross-checks both.
+
+## How to rerun
+```
+# from the repo root, with the desktop's Docker reachable
+python -m scripts.remote_run <gpu_bench> --jobs 2 --memory 4g --gpus -- sh -c 'python3 sched_gpu.py verify && python3 sched_ref.py gpu_1e6.bin 5000 && python3 sched_gpu.py bench 1e10'
+<gpu_bench>/make_twin.sh
+python -m scripts.remote_run <gpu_bench>/twin --jobs 12 --memory 4g -- sh run.sh sh -c './sched_twin verify 1e6 12 twin_1e6.bin && python3 sched_ref.py twin_1e6.bin 5000 && ./sched_twin bench 2e9 12'
+cmp <gpu_bench>/gpu_1e6.bin <gpu_bench>/twin/twin_1e6.bin
+```
+- `twin/` is generated and untracked. Per-launch times are now taken on the host after a device sync (they were CUDA events when the figures above were measured). Its `requirements.txt` (ziglang, numpy) is the image's
+  only C compiler.
+- The .bin files are ignored.
+
+## Next
+1. Before running BFS beyond about 1.5e8 states: hash-table dedup (v2), or chunked
+   concatenate + unique.
+
+# M13, G1 the schedule evaluator: results (2026-12-01)
+
+**Code:** `g1.h` holds the whole model and the random layouts. `g1_gpu.py` (NVRTC), `g1_twin.c`
+(zig cc on the desktop, cc on the laptop) and `g1lib.c` (the twin for Python, `g1.py`) compile
+that text unchanged.
+
+**Model:** pistons and sticky pistons, slime, honey, stone and obsidian on a horizontal plane, tick by
+tick, from the 26.3 source: `checkIfExtend` at the command (the resolver must pass for the event to be
+queued), block events in queue order, `moveBlocks` with the structure resolver's exact list order
+(12-limit, sticky lines, branching, the reorder at a collision), retraction with the arm's final tick,
+spit and pull, and landing in the tick two after a move starts. Power comes only from a redstone block
+set under a piston's cell by command, and set back to air. Anything outside that sets a flag and ends
+the run (see `g1.h`'s head comment); a flagged case is compared only up to the tick its flag was
+raised in.
+
+**Load ("door"):** a 12 x 11 interior ringed with obsidian; cells air 40%, stone 16%, slime 12%,
+honey 12%, piston 10%, sticky piston 10%, random facings; 40 ticks; each tick until the last 8,
+with chance 1/2, one idle piston that can extend now goes on for 1 to 6 ticks. Drawn by splitmix64
+from (seed, id) inside the header, as the run goes. Per schedule: 13.6 commands, 98.3% move a block,
+79% fire a slime or honey branch that adds blocks, 1.0% flagged.
+
+## Kernel against twin (pass)
+- 10^6 schedules, the 32-byte result of each (final-board hash, flags and flag tick, commands,
+  blocks moved, branches, events): GPU `g1_gpu.bin`, the desktop twin on 12 threads and the laptop
+  twin on 8 are the same bytes (`cmp`; sha256 `79d35359da078ee5...`). Order-free checksum
+  `c4db5ec34abfc263` on all three; `a5c1b105b7dfeb0f` on 10^7 for GPU and desktop twin.
+
+## Twin against the server (pass)
+- 10^4 random door-load layouts (seed 2, ids 0..9999), run as differential-harness cases on dsat6:
+  250 to a world, the commands as the cases' inputs, in their order. Every cell of the plane and of the
+  driver layer was compared on every tick, moving pistons included (moved block, facing, extending,
+  source, type, saved progress). Result file: `results/authority_door_2_0_10000.json`.
+- **10,000 judged, none skipped or escaped. 0 differ.** 407,976 frames compared, 726 s.
+- 9,907 unflagged (99.1%); of those, 9,759 moved a block (98.5%) and 7,342 fired a slime or honey branch
+  (74%). The 93 flagged cases were compared up to their flag's tick and agreed too.
+- The first pilot (200 cases) differed in every case, on one field only: a moving block's saved
+  progress. The block entity saves `progressO`, a tick behind `progress`; the view was corrected, and
+  then the pilot showed no differences. The model itself did not change.
+- Not yet covered: vertical planes, and anything flagged.
+
+## Speed (pass)
+| Run | Schedules/s |
+|---|---|
+| GPU, 10^7, launches of 2^18 ids (64 ms), 3 reps | 3.98e6, 4.21e6, 4.21e6 (2^20-id launches, 245 ms: 4.29e6 to 4.30e6) |
+| Twin, 12 threads, `--jobs 12 --memory 4g`, 10^7, 3 reps | 1.97e5, 1.98e5, 1.99e5 |
+| Twin, 1 thread, 10^6 | 3.11e4 |
+| Rerun with only dsat2 and dsat3 busy (about 4 CPUs): twin 12 threads, 10^7 / 1 thread, 10^6 | 2.31e5 / 3.46e4 |
+| Laptop twin, 1 core / 8 threads, 10^6 | 6.6e4 / 5.0e5 |
+
+- **Ratio:** 4.21e6 / 1.99e5 = **21x** its 12-thread twin, as measured; 18x against the quieter rerun (2.31e5). The bar is 3x.
+- The desktop was busy (below), so the twin's figures are low by an unknown amount. Bounds that do
+  not rest on them: 12 times the one-thread rate (3.73e5) gives 11x; 12 times an uncontended laptop
+  core (7.9e5; M1 found a desktop thread about equal to one on the replay), more than 12 threads on
+  8 cores can give, still leaves **5.3x**.
+- The kernel uses 240 registers and 1088 bytes of local memory a thread (the board and its
+  resolver); nothing is tuned yet.
+- `docker stats` before the twin runs showed dsat1, 2, 4, 5 and 6 together at about 9.6 CPUs
+  (dsat6 was this lane's server run), and after at about 11 CPUs.
+
+## How to rerun G1
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --memory 4g --gpus -- sh -c 'python3 g1_gpu.py verify 1e6 && python3 g1_gpu.py bench 1e7'
+python -m scripts.remote_run gpu/twin --jobs 12 --memory 4g -- sh run.sh sh -c './g1_twin verify 1e6 12 twin_g1.bin && ./g1_twin bench 1e7 12'
+cmp gpu/gpurun/g1_gpu.bin gpu/twin/twin_g1.bin
+# from a checkout that has redstone/oracle, with a Docker satellite to use
+python <this repo>/gpu/g1_authority.py --oracle . --sat dsat6 --seed 2 --count 10000
+```

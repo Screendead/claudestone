@@ -1,0 +1,91 @@
+name: double_extender_stage_gap_and_fetch
+description: 'A sideways double sticky-piston extender. Extending, the inner piston fires 3 gt after the outer one however early it is powered (it lands at E+2 and extends at E+3); powered after landing it fires 1 gt after its power. Retracting, the outer piston pulls the inner one back only if its retraction comes 3 gt or more after the inner one''s; any sooner and the inner piston, still moving or landing, is not pulled and stays out. Pulled back, the inner piston leaves its load one cell ahead, and a pull pulse as short as 1 gt fetches it. Control: no fetch pulse, and the load stays a cell short.'
+traits: [piston_based, flat, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  X: {name: p1, block: 'sticky_piston[facing=east]'}
+  Y: sticky_piston[facing=east]
+  S: stone
+layers:
+  0: |
+    =======
+    =======
+    =======
+  1: |
+    .......
+    aXYS...
+    ..cb...
+tests:
+- name: inner stage powered with the outer one fires 3 gt after it
+  steps:
+  - drive: {a: 1}
+  - drive: {b: 1}
+  - wait: 1
+  - expect: {p1: 1}
+  - check: if block ~2 ~1 ~1 moving_piston
+  - wait: 2
+  - check: if block ~3 ~1 ~1 sticky_piston[extended=false]
+  - check: if block ~4 ~1 ~1 stone
+  - wait: 1
+  - check: if block ~3 ~1 ~1 sticky_piston[extended=true]
+  - wait: 2
+  - check: if block ~4 ~1 ~1 piston_head[facing=east,type=sticky]
+  - check: if block ~5 ~1 ~1 stone
+- name: inner stage powered 3 gt after the outer one fires at the same tick
+  steps:
+  - drive: {a: 1}
+  - wait: 3
+  - drive: {b: 1}
+  - check: if block ~3 ~1 ~1 sticky_piston[extended=false]
+  - wait: 1
+  - check: if block ~3 ~1 ~1 sticky_piston[extended=true]
+- name: inner stage powered 4 gt after the outer one fires 1 gt later
+  steps:
+  - drive: {a: 1}
+  - wait: 4
+  - drive: {b: 1}
+  - check: if block ~3 ~1 ~1 sticky_piston[extended=false]
+  - wait: 1
+  - check: if block ~3 ~1 ~1 sticky_piston[extended=true]
+- name: outer released 2 gt after the inner leaves the inner piston out
+  initial: {a: 1, b: 1}
+  steps:
+  - check: if block ~3 ~1 ~1 sticky_piston[extended=true]
+  - check: if block ~5 ~1 ~1 stone
+  - drive: {b: 0}
+  - wait: 2
+  - drive: {a: 0}
+  - wait: 6
+  - check: if block ~1 ~1 ~1 sticky_piston[extended=false]
+  - check: if block ~2 ~1 ~1 air
+  - check: if block ~3 ~1 ~1 sticky_piston[extended=false]
+  - check: if block ~4 ~1 ~1 stone
+- name: outer released 3 gt after the inner pulls it back and the load stays ahead (control)
+  initial: {a: 1, b: 1}
+  steps:
+  - drive: {b: 0}
+  - wait: 3
+  - drive: {a: 0}
+  - wait: 6
+  - check: if block ~2 ~1 ~1 sticky_piston[extended=false]
+  - check: if block ~3 ~1 ~1 air
+  - check: if block ~4 ~1 ~1 stone
+- name: a 1 gt pull pulse fetches the load
+  initial: {a: 1, b: 1}
+  steps:
+  - drive: {b: 0}
+  - wait: 4
+  - drive: {a: 0}
+  - wait: 6
+  - check: if block ~4 ~1 ~1 stone
+  - drive: {c: 1}
+  - wait: 1
+  - drive: {c: 0}
+  - wait: 6
+  - check: if block ~2 ~1 ~1 sticky_piston[extended=false]
+  - check: if block ~3 ~1 ~1 stone
+  - check: if block ~4 ~1 ~1 air

@@ -1,0 +1,52 @@
+name: piston_head_relays_bud
+description: 'An extended sticky piston held only by quasi-connectivity keeps its arm out when that power is removed without updating it, and an update reaching only its head retracts it: the head passes every neighbour update on to its base. Control: the same update one cell further away leaves it extended.'
+traits: [piston_based, entityless, tick_accurate]
+update_pass: strict
+palette:
+  .: air
+  '=': smooth_stone
+  P: {name: pist, block: 'sticky_piston[facing=east,extended=true]'}
+  h: 'piston_head[facing=east,type=sticky]'
+  Q: {name: pist2, block: 'sticky_piston[facing=east,extended=true]'}
+  R: redstone_block
+layers:
+  0: |
+    =====
+    =====
+    =====
+    =====
+  1: |
+    .Ph..
+    .....
+    .....
+    .Qh..
+  2: |
+    .....
+    .....
+    .....
+    .....
+  3: |
+    .R...
+    .....
+    .....
+    .R...
+tests:
+- name: an update beside the head retracts the budded piston
+  steps:
+  - expect: {pist: 1}
+  - run: setblock ~1 ~3 ~0 air
+  - wait: 4
+  - expect: {pist: 1}
+  - run: setblock ~2 ~2 ~0 stone
+  - wave: {pist: '1000000'}
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - check: if block ~2 ~1 ~0 air
+- name: an update one cell past the head does nothing (control)
+  steps:
+  - expect: {pist2: 1}
+  - run: setblock ~1 ~3 ~3 air
+  - wait: 4
+  - expect: {pist2: 1}
+  - run: setblock ~3 ~2 ~3 stone
+  - wave: {pist2: '1111111'}
+  - check: if block ~2 ~1 ~3 piston_head

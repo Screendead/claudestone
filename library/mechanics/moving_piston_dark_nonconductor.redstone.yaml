@@ -1,0 +1,44 @@
+name: moving_piston_dark_nonconductor
+description: 'A redstone block powers nothing while it moves: dust beside its origin goes dark in the push event tick E, and dust beside its destination stays at 0 through E+1 and reads 15 only from the landing at E+2. Control: a pushed stone never powers the destination dust.'
+traits: [piston_based, flat, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  r: {block: 'repeater[facing=west]', fixture: true}
+  P: {name: pist, block: 'piston[facing=east]'}
+  R: redstone_block
+  o: {name: org, block: redstone_wire}
+  d: {name: dst, block: redstone_wire}
+  Q: {name: pist2, block: 'piston[facing=east]'}
+  S: stone
+  c: {name: dst2, block: redstone_wire}
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+  1: |
+    ...o..
+    arPR..
+    ....d.
+    ......
+    brQS..
+    ....c.
+tests:
+- name: dark while moving, lit from the landing
+  steps:
+  - level: {org: 15, dst: 0}
+  - drive: {a: 1}
+  - wave: {pist: '0011111111', org: '1100000000', dst: '0000111111'}
+  - level: {dst: 15, org: 0}
+  - check: if block ~4 ~1 ~1 redstone_block
+- name: a pushed stone leaves the dust dark (control)
+  steps:
+  - drive: {b: 1}
+  - wave: {pist2: '0011111111', dst2: '0000000000'}
+  - check: if block ~4 ~1 ~4 stone
