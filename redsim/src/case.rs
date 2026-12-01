@@ -32,22 +32,29 @@ fn text(s: BlockState) -> String {
     }
 }
 
-fn value(level: &Level, p: BlockPos) -> Value {
+/// A cell's state and, for a moving piston or a comparator, its block entity as text.
+fn cell(level: &Level, p: BlockPos) -> (BlockState, Option<String>) {
     let s = level.get_block_state(p);
-    let state = text(s);
+    if s.is_air() {
+        return (s, None);
+    }
     let be = level.block_entities.get(&p).map(|&id| &level.be_arena[id]).filter(|be| !be.removed);
-    match (s.block().name(), be) {
-        ("moving_piston", Some(be)) => match be.piston {
-            Some(d) => {
-                let m = d.moved_state;
-                let moved = if m == m.block().default_state() { m.block().name().to_string() } else { text(m) };
-                let be = format!("{moved};{};{};{};{}", (d.progress_o * 2.0).round() as i32, d.extending as u8, d.source as u8, d.direction.data3d());
-                json!([state, be])
-            }
-            None => json!(state),
-        },
-        ("comparator", Some(be)) => json!([state, be.output.to_string()]),
-        _ => json!(state),
+    let be = match (s.block().name(), be) {
+        ("moving_piston", Some(be)) => be.piston.map(|d| {
+            let m = d.moved_state;
+            let moved = if m == m.block().default_state() { m.block().name().to_string() } else { text(m) };
+            format!("{moved};{};{};{};{}", (d.progress_o * 2.0).round() as i32, d.extending as u8, d.source as u8, d.direction.data3d())
+        }),
+        ("comparator", Some(be)) => Some(be.output.to_string()),
+        _ => None,
+    };
+    (s, be)
+}
+
+fn value(cell: &(BlockState, Option<String>)) -> Value {
+    match &cell.1 {
+        Some(be) => json!([text(cell.0), be]),
+        None => json!(text(cell.0)),
     }
 }
 
@@ -65,7 +72,8 @@ fn block(state: &str) -> Result<BlockInput, String> {
 
 /// The case's trace, or the name of a block the simulator does not port. `case` holds the
 /// harness's `origin`, `inputs`, `ticks` and `box`, and under `commands` the text of
-/// Build.to_commands for its blocks and placement.
+/// Build.to_commands for its blocks and placement. With `journal` true the trace also lists,
+/// by level tick (-1: the placement), every scheduled tick and block event the level ran.
 pub fn run(case: &Value) -> Result<Value, String> {
     let o = ints(&case["origin"]);
     let origin = BlockPos::new(o[0], o[1], o[2]);
@@ -97,8 +105,14 @@ pub fn run(case: &Value) -> Result<Value, String> {
     for _ in 0..FLUSH_TICKS {
         level.tick();
     }
+    let journal = case["journal"].as_bool().unwrap_or(false);
+    level.journal_on = journal;
+    let mut ran = Vec::new();
     for c in &commands {
         Fixture::run_command(&mut level, origin, c);
+    }
+    if journal {
+        ran.push(json!([-1, std::mem::take(&mut level.journal)]));
     }
 
     // pack.cells: y, then z, then x.
@@ -111,17 +125,17 @@ pub fn run(case: &Value) -> Result<Value, String> {
         }
     }
     let ticks = case["ticks"].as_i64().expect("ticks");
-    let mut now: Vec<Value> = Vec::new();
+    let mut now: Vec<(BlockState, Option<String>)> = Vec::new();
     let mut first = Vec::new();
     let mut changes = Vec::new();
     for k in 0..=ticks {
-        let frame: Vec<Value> = cells.iter().map(|&p| value(&level, p)).collect();
+        let frame: Vec<(BlockState, Option<String>)> = cells.iter().map(|&p| cell(&level, p)).collect();
         if k == 0 {
-            first = frame.clone();
+            first = frame.iter().map(value).collect();
         } else {
             for (i, v) in frame.iter().enumerate() {
                 if *v != now[i] {
-                    changes.push(json!([k, i, v]));
+                    changes.push(json!([k, i, value(v)]));
                 }
             }
         }
@@ -132,6 +146,12 @@ pub fn run(case: &Value) -> Result<Value, String> {
             }
         }
         level.tick();
+        if journal {
+            ran.push(json!([k, std::mem::take(&mut level.journal)]));
+        }
+    }
+    if journal {
+        return Ok(json!({"first": first, "changes": changes, "journal": ran}));
     }
     Ok(json!({"first": first, "changes": changes}))
 }

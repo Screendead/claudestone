@@ -4,6 +4,8 @@ simulator (redstone.oracle.redsim), until the two agree on a long run of them.
     python -m scripts.converge run [--sats a,b] [--target N] [--budget S] [--rounds N]
     python -m scripts.converge status [--write]        # --write: oracle/results/convergence.json
     python -m scripts.converge bank [FILE ...] [--sats a]   # found cases the simulator now gets right
+    python -m scripts.converge shrink FILE.raw.json ... [--sats a,b]   # shrink cases kept whole
+    python -m scripts.converge doors [SPEC ...] [--sats a,b] [--write]  # library/door, every cell of every tick
     python -m scripts.jobs start converge . --local -- .venv/bin/python -m scripts.converge run   # day and night
 
 `run` never ends by itself. Each round takes the tier with the shortest clean run, generates
@@ -15,6 +17,11 @@ consecutive agreeing cases starts again at a difference, and when the simulator'
 the generator changes. The state is server/oracle/convergence.json, written after every
 round, so a restart goes on where it stopped; a desktop that stops answering ends the run
 with exit 255, which scripts.jobs waits out.
+
+`doors` makes a case of every test in library/door it can (cases.from_spec: drive, wait,
+repeat and setblock steps, and a door_cycle through a repeater input) and has a satellite run
+and judge each alone; with --write the table goes to oracle/results/doors.json. A test that
+makes no case, or holds a block the simulator does not port, is listed with the reason.
 
 `bank` runs each found case again on a server with the simulator as built now. One that
 agrees moves to oracle/regressions/, which redsim's tests replay (redsim/tests/regressions.rs)
@@ -28,8 +35,11 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from redstone import fileformat, library
+from redstone.oracle import cases as cases_module
 from redstone.oracle import client, diff, generate, pack, redsim, states
 from redstone.servers import ROOT as SERVER
 from scripts import oracle, remote_keep
@@ -228,9 +238,61 @@ def bank(files: list[str], sats: list[str]) -> int:
     return 1 if left else 0
 
 
+def shrink(files: list[str], sats: list[str], budget: float) -> int:
+    for path in map(Path, files):
+        held = oracle.load(path)
+        shrink_one(held["case"], held["verdict"], held.get("tier", "doors"), sats, budget, redsim.version())
+    return 0
+
+
+def doors(names: list[str], sats: list[str], write: bool) -> int:
+    paths = [library.path_of(n) for n in names] or [p for p in library.paths(extra=False) if p.parent.name == "door"]
+    rows, todo = {}, []
+    for path in sorted(paths):
+        spec = fileformat.load(path)
+        for test in spec.tests:
+            name = f"{library.name_of(path)}::{test['name']}"
+            try:
+                case = cases_module.from_spec(spec, test)
+                if "unsupported" in (reply := redsim.ask({**case, "ticks": 0})):
+                    raise diff.Unsupported(f"{reply['unsupported']} is not ported")
+            except diff.Unsupported as e:
+                rows[name] = {"skip": str(e)}
+                continue
+            lo, hi = case["box"]
+            rows[name] = {"blocks": len(case["blocks"]), "ticks": case["ticks"],
+                          "cells": (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)}
+            todo.append((name, case))
+    todo.sort(key=lambda item: rows[item[0]]["cells"] * rows[item[0]]["ticks"])
+
+    def work(sat: str) -> None:
+        while todo:
+            name, case = todo.pop()
+            report = client.run(sat, {"cases": [case], "subject": SUBJECT, "runs": [{"cases": [0], "traces": False}]}, timeout=7200)
+            verdict = report["runs"][0]["verdicts"]["0"]
+            rows[name]["verdict"] = verdict
+            say(f"{name}: {verdict if 'same' not in verdict else 'same'} ({report['total_s']:.0f} s on {sat})")
+            if "signature" in verdict:
+                oracle.save(FOUND / slug(verdict["signature"]) / f"{diff.digest(case)}.raw.json",
+                            {"case": case, "verdict": verdict, "tier": name, "simulator": redsim.version()})
+
+    with ThreadPoolExecutor(len(sats)) as pool:
+        for f in [pool.submit(work, sat) for sat in sats]:
+            f.result()
+    counts = {"same": sum(1 for r in rows.values() if r.get("verdict", {}).get("same")),
+              "differ": sum(1 for r in rows.values() if "signature" in r.get("verdict", {})),
+              "escaped or refused on the run": sum(1 for r in rows.values() if "skip" in r.get("verdict", {})),
+              "no case": sum(1 for r in rows.values() if "skip" in r)}
+    out = {"simulator": redsim.version(), "counts": counts, "tests": dict(sorted(rows.items()))}
+    print(json.dumps(counts, indent=1))
+    if write:
+        oracle.save(oracle.DATA / "results" / "doors.json", out)
+    return 1 if counts["differ"] else 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.converge")
-    parser.add_argument("action", choices=("run", "status", "bank"))
+    parser.add_argument("action", choices=("run", "status", "bank", "shrink", "doors"))
     parser.add_argument("files", nargs="*")
     parser.add_argument("--sats", default=",".join(oracle.SATS))
     parser.add_argument("--target", type=int, default=100_000)
@@ -243,6 +305,10 @@ def main(argv: list[str]) -> int:
         return run(sats, args.target, args.budget, args.rounds)
     if args.action == "bank":
         return bank(args.files, sats)
+    if args.action == "shrink":
+        return shrink(args.files, sats, args.budget)
+    if args.action == "doors":
+        return doors(args.files, sats, args.write)
     return status(args.write)
 
 

@@ -59,7 +59,10 @@ def ask(case: dict, timeout: float = TIMEOUT) -> dict:
         path.chmod(0o755)
         _child = subprocess.Popen([str(path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     sent = {"origin": case["origin"], "box": case["box"], "ticks": case["ticks"], "inputs": case["inputs"],
-            "commands": pack.build_of(case).to_commands(case.get("place", "strict"))}
+            "commands": pack.build_of(case).to_commands(case.get("place", "strict")), "journal": bool(case.get("journal"))}
+    lo, hi = case["box"]
+    # A large box over thousands of ticks (a door slice) takes the simulator seconds.
+    timeout += (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1) * case["ticks"] / 1e6
     try:
         _child.stdin.write(json.dumps(sent, separators=(",", ":")).encode() + b"\n")
         reply = b""
