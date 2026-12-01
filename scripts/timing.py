@@ -92,6 +92,8 @@ class TimingRig(SimRig):
         self.sim.record_fired(True)
         self.sim.take_fired()
         if self.schedule is not None:
+            if not hasattr(self.sim, "fire_on_landing"):
+                raise SystemExit(f"redsim.so predates scripted landing fires: rebuild it. {BUILD_HINT}")
             self.sim.scripted(True)
 
     def step(self, n: int = 1) -> None:

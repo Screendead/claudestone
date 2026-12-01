@@ -479,9 +479,10 @@ rest; `--from/--to` picks a window, `--all` adds pistons that never fire, `--png
 - `--edit "x,y,z: 26->28; x,y,z: 40->none; x,y,z: +extend 50"` or `--schedule FILE.json`:
   replays the build with every piston scripted. Pistons ignore power and fire only at the
   schedule's ticks, in its order; everything else (wiring, moving blocks) runs as before. An
-  event at a piston still moving waits for it to land in that tick and fires then, as power
-  fires a landing piston from its placement check (a short retraction lands the block it
-  pushed in the retraction's own tick, so the next piston can fire in that tick). A
+  event at a piston still moving waits for it to land during that tick and is queued then, as
+  power queues a landing piston's event from its placement check: a piston that a short
+  retraction lands mid-tick fires in that same tick; one that lands at the end of the tick
+  fires the next tick (the chart shows the tick it really fired). A
   moved event goes last in its new tick, or k-th with `28#k`. Whether a retraction is short (spits
   its block) is decided as checkIfExtend decides it, when the event is queued. The
   replay prints the new chart, when the doorway is clear and closed (and any cell never

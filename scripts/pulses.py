@@ -90,6 +90,7 @@ class World:
         self.door_block = {p: spec.build.blocks.get(p, "air").split("[")[0].removeprefix("minecraft:") for p in self.doorway}
         self.sims = 0
         self.mask = None
+        self.unsettled = set()  # (state, op) that did not come to rest within SETTLE_CAP ticks
 
     # ---- cells ----
     def region(self, sim) -> bytes:
@@ -129,10 +130,11 @@ class World:
                 out.append((self.pos(i), timing.FACE[props["facing"]], name == "sticky_piston", props.get("extended") == "true"))
         return out
 
-    def ops(self, state, allowed=None):
+    def ops(self, state, others=frozenset()):
+        """The ops at every piston of `state` but those standing on an `others` cell."""
         out = []
         for p, face, sticky, ext in self.pistons(state):
-            if allowed is not None and p not in allowed:
+            if p in others:
                 continue
             if ext:
                 if self.holds:
@@ -184,13 +186,14 @@ class World:
         self.sims += 1
         sim = self.load(state)
         evs = op.events(1)
-        last, result = evs[-1].tick, None
+        last, result, rest = evs[-1].tick, None, False
         for t in range(1, SETTLE_CAP + 1):
             ok = True
             for e in evs:
                 if e.tick == t and not sim.fire(add(self.origin, e.pos), e.kind == 0):
                     ok = False
             if not ok:
+                rest = True
                 break
             sim.tick(1)
             if t >= last and not sim.pending_events and not sim.pending_ticks:
@@ -200,12 +203,17 @@ class World:
                         a, b = self.ids(state), self.ids(new)
                         changed = {self.pos(i) for i in range(len(a)) if a[i] != b[i]}
                         result = (new, frozenset(changed | self.reads(state, op)))
+                    rest = True
                     break
+        if not rest:
+            self.unsettled.add(key)
         self.moves[key] = result
         return result
 
     def same(self, a: bytes, b: bytes) -> bool:
         """Whether two frames agree on every cell a piston move has touched (wiring may differ)."""
+        if a == b:
+            return True
         if self.mask is None:
             cells = set(self.doorway).union(*(r[1] for r in self.moves.values() if r))
             self.mask = sorted(i for i in map(self.index, cells) if i >= 0)
@@ -223,10 +231,10 @@ class World:
 @dataclass
 class Group:
     seeds: frozenset  # piston cells at the start
-    allowed: set = field(default_factory=set)  # cells its ops may fire from
     touched: set = field(default_factory=set)
     dist: dict = field(default_factory=dict)  # state -> (depth, parent state, op)
     capped: bool = False
+    others: frozenset = frozenset()  # other groups' piston cells at the start: never fired by this one
     own: set = field(default_factory=set)  # cells touched near the start: the doorway cells it must clear
 
     def name(self):
@@ -235,7 +243,7 @@ class Group:
 
 def explore(world, g: Group, depth: int, cap: int) -> None:
     """Breadth-first from the start over the group's own ops, to `depth` ops."""
-    g.allowed, g.touched, g.capped = set(g.seeds), set(g.seeds), False
+    g.touched, g.capped = set(g.seeds), False
     g.dist = {world.start: (0, None, None)}
     q = deque([world.start])
     while q:
@@ -243,14 +251,13 @@ def explore(world, g: Group, depth: int, cap: int) -> None:
         d = g.dist[s][0]
         if d >= depth:
             continue
-        for op in world.ops(s, g.allowed):
+        for op in world.ops(s, g.others):
             r = world.move(s, op)
             g.touched |= world.reads(s, op)
             if r is None:
                 continue
             new, touched = r
             g.touched |= touched
-            g.allowed |= {p for p in touched if world.at(new, p).split("[")[0] in PISTONS}
             if new not in g.dist:
                 if len(g.dist) >= cap:
                     g.capped = True
@@ -261,17 +268,20 @@ def explore(world, g: Group, depth: int, cap: int) -> None:
 
 def groups_of(world, depth: int, cap: int) -> list[Group]:
     """Pistons in groups whose moves share no cell, explored."""
-    gs = [Group(frozenset({p})) for p, *_ in world.pistons(world.start)]
-    for g in gs:
+    every = frozenset(p for p, *_ in world.pistons(world.start))
+
+    def group(seeds):
+        g = Group(seeds, others=every - seeds)
         explore(world, g, depth, cap)
+        return g
+    gs = [group(frozenset({p})) for p in every]
     merged = True
     while merged:
         merged = False
         for i in range(len(gs)):
             for j in range(i + 1, len(gs)):
                 if gs[i].touched & gs[j].touched:
-                    g = Group(gs[i].seeds | gs[j].seeds)
-                    explore(world, g, depth, cap)
+                    g = group(gs[i].seeds | gs[j].seeds)
                     gs = [x for k, x in enumerate(gs) if k not in (i, j)] + [g]
                     merged = True
                     break
@@ -301,7 +311,7 @@ def back_to(world, g: Group, frm, depth: int, cap: int):
         d = dist[s][0]
         if d >= depth:
             continue
-        for op in world.ops(s, g.allowed):
+        for op in world.ops(s, g.others):
             r = world.move(s, op)
             if r and r[0] not in dist:
                 if len(dist) >= cap:
@@ -324,9 +334,9 @@ def toggle_from(world, g: Group, o, depth: int, cap: int):
         if d >= depth:
             continue
         x, y = xy
-        for op in sorted(set(world.ops(x, g.allowed)) | set(world.ops(y, g.allowed))):
+        for op in sorted(set(world.ops(x, g.others)) | set(world.ops(y, g.others))):
             rx, ry = world.move(x, op), world.move(y, op)
-            if rx is None and ry is None:
+            if rx is None and ry is None or (x, op) in world.unsettled or (y, op) in world.unsettled:
                 continue
             nxt = (rx[0] if rx else x, ry[0] if ry else y)
             if nxt not in dist:
@@ -393,18 +403,20 @@ def search(world, toggle: bool, depth: int, cap: int, top: int, group_depth: int
         plans, lines, stuck = {}, [], []
         for g in gs:
             explore(world, g, depth, cap)
+            before = len(world.unsettled)
             found, capped, cells = solve(world, g, toggle, depth, cap, top)
+            capped |= len(world.unsettled) > before or any(k[0] in g.dist for k in world.unsettled)
             plans[g.seeds] = found
             if found is None:
                 continue
             if not found:
                 lines.append(f"[{g.name()}]: no {what} of up to {depth} ops"
-                             + (f" found before the {cap}-state cap (not exhaustive)" if capped else
+                             + (" found, but not exhaustive (state cap hit, or a move that never came to rest)" if capped else
                                 f" exists ({len(g.dist)} states searched exhaustively)"))
             else:
                 n = len(found[0].open) if toggle else f"{len(found[0].open)}+{len(found[0].close)}"
                 lines.append(f"[{g.name()}]: {len(g.dist)} states; shortest {what}: {n} ops"
-                             + (" (state cap hit: not exhaustive)" if capped else ""))
+                             + (" (not exhaustive: state cap hit, or a move that never came to rest)" if capped else ""))
         covered = set().union(*(g.own | g.touched for g in gs)) if gs else set()
         stuck = [p for p in world.doorway if p not in covered and world.at(world.start, p) != "air"]
         best = [v[0] for v in plans.values() if v]
@@ -417,8 +429,8 @@ def search(world, toggle: bool, depth: int, cap: int, top: int, group_depth: int
             gs = [Group(frozenset().union(*(g.seeds for g in gs)), own=set().union(*(g.own for g in gs)))]
             continue
         break
-    log(f"{len(world.pistons(world.start))} pistons in {len(gs)} group{'s' * (len(gs) != 1)} that move apart "
-        f"(within {group_depth} ops of the start); {world.sims} moves run on redsim, {time.time() - t0:.1f} s")
+    log(f"{len(world.pistons(world.start))} pistons in " + (f"{len(gs)} groups that move apart (within {group_depth} ops of the start)"
+        if len(gs) > 1 else "one group") + f"; {world.sims} moves run on redsim, {time.time() - t0:.1f} s")
     for line in lines:
         log("  " + line)
     if stuck:
@@ -443,6 +455,7 @@ class Train:
     ops: list
     pre: list
     gaps: list
+    quiet: frozenset = frozenset()  # ops that find no piston to fire, or nothing to move, this time
 
     def ticks(self, t0) -> list[int]:
         out = []
@@ -453,11 +466,11 @@ class Train:
     def events(self, t0):
         evs = []
         for k, (t, op) in enumerate(zip(self.ticks(t0), self.ops)):
-            evs.extend((e.tick, k, i, e) for i, e in enumerate(op.events(t)))
+            evs.extend((e.tick, k, i, e, k in self.quiet) for i, e in enumerate(op.events(t)))
         return evs
 
     def span(self, t0):
-        return max([e.tick for *_, e in self.events(t0)] + [t0]) - t0
+        return max([x[3].tick for x in self.events(t0)] + [t0]) - t0
 
 
 @dataclass
@@ -470,6 +483,8 @@ class Result:
     t1: int = 0
     open_at: int = 0
     closed_at: int = 0
+    idle: list = field(default_factory=list)  # events of quiet ops that did not fire
+    loose: bool = False  # the end differs from the start only in cells no piston move touches
 
     def score(self):
         return (self.open_at - self.t0) + (self.closed_at - self.t1)
@@ -483,13 +498,16 @@ def evaluate(world, opening: list, closing: list) -> Result:
     span = max([t.span(T0) for t in opening] + [0])
     t1 = T0 + span + 20
     evs = sorted([x for t in opening for x in t.events(T0)] + [x for t in closing for x in t.events(t1)], key=lambda x: x[:3])
-    events = [e for *_, e in evs]
+    events = [x[3] for x in evs]
+    quiet = {id(x[3]) for x in evs if x[4]}
     run = timing.simulate(world.spec, world.test, events)
     res = Result(False, run=run, events=events, t0=T0, t1=t1)
+    res.idle = [e for e in run.unfired if id(e) in quiet]
+    unfired = [e for e in run.unfired if id(e) not in quiet]
     if run.error:
         res.why = run.error
-    elif run.unfired:
-        res.why = "not fired: " + ", ".join(f"{e.tick}:{'ER'[e.kind]}@{e.pos}" for e in run.unfired[:4])
+    elif unfired:
+        res.why = "not fired: " + ", ".join(f"{e.tick}:{'ER'[e.kind]}@{e.pos}" for e in unfired[:4])
     elif run.ticks <= max(e.tick for e in events) + 2:
         res.why = "the run ended before the last event"
     else:
@@ -507,6 +525,7 @@ def evaluate(world, opening: list, closing: list) -> Result:
             while b > t1 and way[b - 2][1]:
                 b -= 1
             res.ok, res.open_at, res.closed_at = True, a, b
+            res.loose = run.frames[-1] != run.frames[spec_module.SETTLE - 1]
     return res
 
 
@@ -514,21 +533,21 @@ def fit_gaps(world, plans, toggle: bool, log=print):
     """Lower every gap of the chosen plans as far as redsim allows; (opening, closing, result)."""
     def trains(gaps):
         opening, closing, k = [], [], 0
-        for pl, pre_o, pre_c in plans:
+        for pl, pre_o, pre_c, q_o, q_c in plans:
             n = len(pl.open)
             go = gaps[k:k + n]
             k += n
-            opening.append(Train(pl.open, pre_o, go))
+            opening.append(Train(pl.open, pre_o, go, q_o))
             if toggle:
-                closing.append(Train(pl.close, pre_c, go))
+                closing.append(Train(pl.close, pre_c, go, q_c))
             else:
-                closing.append(Train(pl.close, pre_c, gaps[k:k + len(pl.close)]))
+                closing.append(Train(pl.close, pre_c, gaps[k:k + len(pl.close)], q_c))
                 k += len(pl.close)
         return opening, closing
     n = sum(len(pl.open) + (0 if toggle else len(pl.close)) for pl, *_ in plans)
     firsts = []
     k = 0
-    for pl, pre_o, pre_c in plans:
+    for pl, pre_o, pre_c, *_ in plans:
         firsts += [not p for p in pre_o]
         if not toggle:
             firsts += [not p for p in pre_c]
@@ -607,7 +626,7 @@ def main(argv=None) -> int:
             d_open, d_close = deps(world, pl.open, world.start), deps(world, pl.close, o)
             if a.toggle:
                 d_open = d_close = [sorted(set(x) | set(y)) for x, y in zip(d_open, d_close)]
-            sel.append((pl, d_open, d_close))
+            sel.append((pl, d_open, d_close, quiet(world, pl.open, world.start), quiet(world, pl.close, o)))
         return fit_gaps(world, sel, a.toggle)
     t = time.time()
     trains, best = fitted(pick)
@@ -631,6 +650,11 @@ def main(argv=None) -> int:
         print(f"closing train: the same, from tick {best.t1}")
     print(f"doorway: clear from tick {best.open_at} ({best.open_at - best.t0} gt after the opening train starts), "
           f"closed from tick {best.closed_at} ({best.closed_at - best.t1} gt after the closing train starts)")
+    if best.idle:
+        print("events that find no piston, or a blocked push, and do nothing that time (as the search expects): "
+              + ", ".join(f"{e.tick}:{'ER'[e.kind]}@{e.pos[0]},{e.pos[1]},{e.pos[2]}" for e in best.idle))
+    if best.loose:
+        print("the end matches the start on every cell a piston moves; wiring cells differ")
     run = best.run
     print(timing.chart(run, spec, best.t0 - 1, best.closed_at + 2))
     if a.json:
@@ -644,6 +668,17 @@ def main(argv=None) -> int:
         timing.png(run, a.png, best.t0 - 1, best.closed_at + 2)
         print(f"png: {a.png}")
     return 0
+
+
+def quiet(world, ops, s) -> frozenset:
+    """The ops of a train, run from `s`, that change nothing."""
+    out = set()
+    for k, op in enumerate(ops):
+        r = world.move(s, op)
+        if r is None:
+            out.add(k)
+        s = r[0] if r else s
+    return frozenset(out)
 
 
 def run_ops(world, s, ops):

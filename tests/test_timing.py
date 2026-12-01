@@ -43,3 +43,26 @@ def test_scripted_piston_fires_on_its_landing_tick():
     run = timing.simulate(spec, test, sched)
     assert not run.unfired
     assert [(e.tick, e.pos, e.kind) for e in run.events if e.pos == B][0] == (32, B, 0)
+
+
+def test_landing_fire_replays_as_power_fires_it():
+    """A pushed piston that lands in a short retraction's tick beside a redstone block fires in
+    that tick under power; its scripted replay must give the same world on every tick."""
+    from redstone.build import Build
+    blocks = {(1, 1, 1): "sticky_piston[facing=east,extended=false]", (2, 1, 1): "sticky_piston[facing=up,extended=false]",
+              (3, 1, 2): "redstone_block", (6, 1, 1): "stone"}
+    spec = fileformat.Spec(name="landing", build=Build(blocks))
+
+    def run(schedule):
+        rig = timing.TimingRig(spec, schedule, size=(16, 16, 16))
+        rig.load(spec.build, update="strict")
+        for t in range(1, 30):
+            if t in (5, 7):
+                rig.sim.setblock(rig._at((0, 1, 1)), "redstone_block" if t == 5 else "air")
+            rig.tick1()
+        return rig.run_
+    base = run(None)
+    lands = [e for e in base.events if e.pos == (3, 1, 1)]
+    assert lands and lands[0].tick == [e for e in base.events if e.pos == (1, 1, 1)][1].tick
+    again = run(list(base.events))
+    assert not again.unfired and again.frames == base.frames
