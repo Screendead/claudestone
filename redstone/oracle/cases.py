@@ -21,8 +21,14 @@ EXCLUDED = ("daylight_detector", "dispenser", "dropper", "crafter", "water", "la
             "calibrated_sculk_sensor")
 
 
+# A dispenser that holds one bucket has nothing to choose between.
+ONE_BUCKET = re.compile(r'\{Items:\[\{Slot:0b,id:"minecraft:(water_)?bucket",count:1\}\]\}$')
+
+
 def excluded(states: list[str]) -> list[str]:
-    return sorted({s.split("[")[0].removeprefix("minecraft:") for s in states} & set(EXCLUDED))
+    names = {s.split("[")[0].split("{")[0].removeprefix("minecraft:") for s in states
+             if not (s.removeprefix("minecraft:").startswith("dispenser") and ONE_BUCKET.search(s))}
+    return sorted(names & set(EXCLUDED))
 
 
 def home(spec: Spec) -> list[int]:

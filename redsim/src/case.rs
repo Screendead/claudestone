@@ -5,7 +5,7 @@
 //! state with every property in name order, or [state, block entity text] for a moving
 //! piston or a comparator (redstone/oracle/driver.py, `canon`).
 
-use crate::commands::{setblock, BlockInput};
+use crate::commands::{setblock, setblock_with, BlockInput};
 use crate::core::BlockPos;
 use crate::fixture::Fixture;
 use crate::level::Level;
@@ -70,6 +70,36 @@ fn block(state: &str) -> Result<BlockInput, String> {
     }
 }
 
+/// What a placement command loads into its block's entity.
+enum Loaded {
+    Nothing,
+    Output(i32),
+    Item(u8),
+}
+
+/// A `setblock ~x ~y ~z block[{nbt}] [strict]` of the placement, in its parts. The NBT read is
+/// what SimRig reads (py/simrig.py): a comparator's OutputSignal, or one bucket in a
+/// dispenser's first slot.
+fn placement(command: &str) -> Result<(Vec<&str>, BlockInput, Loaded, bool), String> {
+    let t: Vec<&str> = command.splitn(5, ' ').collect();
+    let (rest, strict) = match t[4].strip_suffix(" strict") {
+        Some(rest) => (rest, true),
+        None => (t[4], false),
+    };
+    let (state, nbt) = match rest.find('{') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    let number = |text: &str| text.strip_prefix("{OutputSignal:").and_then(|v| v.strip_suffix('}')).and_then(|v| v.parse().ok());
+    let loaded = match nbt {
+        "" => Loaded::Nothing,
+        "{Items:[{Slot:0b,id:\"minecraft:water_bucket\",count:1}]}" => Loaded::Item(crate::level::ITEM_WATER_BUCKET),
+        "{Items:[{Slot:0b,id:\"minecraft:bucket\",count:1}]}" => Loaded::Item(crate::level::ITEM_BUCKET),
+        _ => Loaded::Output(number(nbt).ok_or_else(|| format!("NBT {nbt}"))?),
+    };
+    Ok((t, block(state)?, loaded, strict))
+}
+
 /// The case's trace, or the name of a block the simulator does not port. `case` holds the
 /// harness's `origin`, `inputs`, `ticks` and `box`, and under `commands` the text of
 /// Build.to_commands for its blocks and placement. With `journal` true the trace also lists,
@@ -80,11 +110,10 @@ pub fn run(case: &Value) -> Result<Value, String> {
     let (lo, hi) = (ints(&case["box"][0]), ints(&case["box"][1]));
     let commands: Vec<&str> = case["commands"].as_array().expect("commands").iter().map(|c| c.as_str().expect("a command")).collect();
     for c in &commands {
-        let t: Vec<&str> = c.split_whitespace().collect();
-        if t[0] == "setblock" {
-            block(t[4])?;
-        } else if t[0] != "clone" {
-            return Err(t[0].to_string());
+        if c.starts_with("setblock ") {
+            placement(c)?;
+        } else if !c.starts_with("clone ") {
+            return Err(c.split(' ').next().unwrap().to_string());
         }
     }
     let mut inputs: Vec<(i64, BlockPos, BlockInput, bool)> = Vec::new();
@@ -109,7 +138,17 @@ pub fn run(case: &Value) -> Result<Value, String> {
     level.journal_on = journal;
     let mut ran = Vec::new();
     for c in &commands {
-        Fixture::run_command(&mut level, origin, c);
+        if !c.starts_with("setblock ") {
+            Fixture::run_command(&mut level, origin, c);
+            continue;
+        }
+        let (t, b, loaded, strict) = placement(c)?;
+        let at = |i: usize, o: i32| o + t[i].trim_start_matches('~').parse::<i32>().unwrap_or(0);
+        setblock_with(&mut level, BlockPos::new(at(1, o[0]), at(2, o[1]), at(3, o[2])), &b, strict, |level, be| match loaded {
+            Loaded::Nothing => {}
+            Loaded::Output(v) => level.be_arena[be].output = v,
+            Loaded::Item(v) => level.be_arena[be].item = v,
+        });
     }
     if journal {
         ran.push(json!([-1, std::mem::take(&mut level.journal)]));
