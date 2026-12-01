@@ -496,8 +496,8 @@ tests:
   on, wait, `check` the doorway cells are air; off, wait, check the door blocks): `why`, `duty` and
   `patterns` run it, and they cannot run `door_cycle`.
 - Settle the motion before the wiring. `sketches/door/door_3x3_motion` is a layout with no wiring,
-  driven by `scripts.timing --schedule`; `door_3x3_words.py` beside it searches an abstract model for
-  the pulse order and `door_3x3_gaps.py` searches the gaps on redsim.
+  driven by `scripts.timing --schedule`; `python -m scripts.pulses` finds its pulse order and gaps
+  (below; `door_3x3_words.py` and `door_3x3_gaps.py` beside it are the hand-written first version).
 - Scale: the per-tick hallway probe and the piston-line pass for LegDen's 10x10 (8,616
   blocks, 1,684 pistons) are 35,000 commands and take about 20 ms a tick; each rest scan
   takes about 0.2 s. Data packs share a satellite's 1 GB heap: a 44 MB pack (an older
@@ -519,7 +519,11 @@ rest; `--from/--to` picks a window, `--all` adds pistons that never fire, `--png
   their piston are listed (an event the server cancels is not).
 - `--edit "x,y,z: 26->28; x,y,z: 40->none; x,y,z: +extend 50"` or `--schedule FILE.json`:
   replays the build with every piston scripted. Pistons ignore power and fire only at the
-  schedule's ticks, in its order; everything else (wiring, moving blocks) runs as before. A
+  schedule's ticks, in its order; everything else (wiring, moving blocks) runs as before. An
+  event at a piston still moving waits for it to land during that tick and is queued then, as
+  power queues a landing piston's event from its placement check: a piston that a short
+  retraction lands mid-tick fires in that same tick; one that lands at the end of the tick
+  fires the next tick (the chart shows the tick it really fired). A
   moved event goes last in its new tick, or k-th with `28#k`. Whether a retraction is short (spits
   its block) is decided as checkIfExtend decides it, when the event is queued. The
   replay prints the new chart, when the doorway is clear and closed (and any cell never
@@ -548,6 +552,85 @@ doorway  ######11...
 doorway: clear from tick 28, not closed at the end
 events: 26:R@8,2,1  26:R@8,1,1  26:R@3,2,1  28:R@3,1,1
 first difference from the original run: tick 26, 3 cells; 3,1,1 moving_piston[facing=east,type=sticky] -> sticky_piston[extended=true,facing=east]; 4,1,1 moving_piston[facing=east,type=normal] -> piston_head[facing=east,short=false,type=sticky]; 5,1,1 air -> smooth_quartz
+```
+
+## Firing orders
+
+`python -m scripts.pulses <spec> [--toggle]` finds which pistons of a door to fire, in what
+order and how far apart, so the doorway goes from closed to open and back to exactly the start.
+The spec is a motion layout with a `door:` section and a `door_cycle` test (pistons and door
+blocks; wiring may stay, since scripted pistons ignore power). It is the step before the wiring:
+settle the order here, then design the wiring that produces it.
+
+- An op fires the piston standing at a cell: `P2@x,y,z` is a 2 gt pulse (extend, retract 2 gt
+  later: a sticky piston leaves a pushed block out, or fetches the block two in front), `E@`
+  extends and holds, `R@` retracts. A piston another one moved is named by the cell it fires
+  from. `--width 1,2,3` tries other pulse lengths; `--no-holds` / `--no-pulses` narrow the ops.
+- The order search runs on rest-to-rest moves: each op is run on redsim from a world at rest
+  until it is at rest again and memoised, so the model is the game's own pistons, not a hand
+  model. Pistons whose moves within `--group-depth` (2) ops of the start share no cell are
+  searched apart and fired in parallel; the groups' plans are then run together once more, and
+  if they interfere, or a group has no plan, every piston is searched as one group.
+- Without `--toggle` it finds the shortest opening train and the shortest train back; with
+  `--toggle` one train that does both, the same pulses opening and closing (an op that finds no
+  piston, or a blocked one, does nothing that time). The search is breadth-first and exhaustive
+  up to `--max-ops` (10) ops a group, so "no train of up to N ops exists" is a fact about
+  one-op-at-a-time trains of those op kinds; a group that hits `--max-states` says it stopped.
+- Gaps: each op waits g ticks after the last earlier op of its train it shares cells with
+  (ops that share none fire together). All g start equal (the smallest of 3, 4, 6, 8, 12 that
+  works) and are lowered one at a time while redsim still opens, clears and closes the door and
+  brings the moved cells back: best found, not exhaustive. `--top K` fits K orders a group.
+- Prints each group's shortest train, the best schedule, its chart (as `scripts.timing`) and
+  when the doorway is clear and closed, counted from each train's first event. `--json FILE`
+  writes the schedule (`scripts.timing <spec> --schedule FILE` replays it to the same ticks);
+  `--png FILE` draws the chart.
+
+Limits: each op of the order search starts from rest, so overlapping moves (a piston fired
+before the last move has landed) appear only as the gap fitting finds them; a pulse on an
+extended piston (off, then on) is not an op; specs redsim cannot load; comparators lose their
+stored output between moves. Large doors (door16) blow up the state count: use `--max-states`
+and expect "not exhaustive".
+
+```
+$ python -m scripts.pulses sketches/door/door_3x3_motion.redstone.yaml --toggle --no-holds
+door_3x3_motion: toggle (one train opens and closes); ops: 2 gt pulses; up to 10 ops a group, one op at a time, each run to rest
+10 pistons in 7 groups that move apart (within 2 ops of the start); 1181 moves run on redsim, 1.4 s
+  [0,3,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [0,4,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [0,5,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [1,2,1 3,0,1 3,1,1 3,7,1]: 142 states; shortest one train that opens and closes: 7 ops
+  [6,3,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [6,4,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [6,5,1]: 2 states; shortest one train that opens and closes: 1 ops
+  best [0,3,1]: P2@0,3,1
+  best [0,4,1]: P2@0,4,1
+  best [0,5,1]: P2@0,5,1
+  best [1,2,1 3,0,1 3,1,1 3,7,1]: P2@3,1,1 P2@1,2,1 P2@3,0,1 P2@3,2,1 P2@3,0,1 P2@3,1,1 P2@3,7,1
+  best [6,3,1]: P2@6,3,1
+  best [6,4,1]: P2@6,4,1
+  best [6,5,1]: P2@6,5,1
+gaps fitted on redsim for 1 order in 0.4 s (descent: best found, not exhaustive)
+opening train from tick 24: +0 P2@0,3,1 | +0 P2@0,4,1 | +0 P2@0,5,1 | +0 P2@3,1,1  +3 P2@1,2,1  +6 P2@3,0,1  +9 P2@3,2,1  +12 P2@3,0,1  +16 P2@3,1,1  +16 P2@3,7,1 | +0 P2@6,3,1 | +0 P2@6,4,1 | +0 P2@6,5,1
+closing train: the same, from tick 62
+doorway: clear from tick 42 (18 gt after the opening train starts), closed from tick 80 (18 gt after the closing train starts)
+== ticks 23..82
+           |    3    |    4    |    5    |    6    |    7    |    8  
+         345678901234567890123456789012345678901234567890123456789012
+  0,3,1  .E>R<..................................E>r<.................
+  0,4,1  .E>R<..................................E>r<.................
+  0,5,1  .E>R<..................................E>r<.................
+  1,2,1  ....E>R<..................................E>r<..............
+  3,0,1  .......E>r<..E>R<............................E>r<..E>R<.....
+  3,1,1  .E>R<..~~    ~~~~.ER<..................E>r<..~~    ~~~~.ER<.
+  3,2,1            E>R<.   ~~~                  ~~ ~~ ~~.E>r<.   ~   
+  3,7,1  .................E>R<..................................E>r<.
+  6,3,1  .E>R<..................................E>r<.................
+  6,4,1  .E>R<..................................E>r<.................
+  6,5,1  .E>R<..................................E>r<.................
+    rep  111111111111111111111111111111111111111111111111111111111111
+doorway  ###2222222332222222....................777777888998888899###
+doorway: clear at ticks 42..61, closed at ticks 23..25 80..82
+E extend fires  R retract fires  r short retract (spits)  > extending  < retracting  # extended  . retracted  ~ pushed by another piston  (blank) no piston here  doorway: . clear, # closed, n cells occupied  signals: _ off, 1-9 a-f level
 ```
 
 ## How a truth table is measured

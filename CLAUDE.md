@@ -39,6 +39,7 @@ python -m tools.plane_door PICTURE.txt > <spec>.redstone.yaml   # a one-plane do
 python -m scripts.patterns [<name> | --for <spec> | --score <spec>... | --check]   # the pattern book (docs/PATTERNS.md): multi-duty idioms, and which fit a spec's one-job blocks
 python -m scripts.why_check --sat dsatN <spec>...   # redsim's causal log against the microscope's update order
 python -m scripts.timing <spec> [--test T] [--png F] [--extract F.json | --edit "x,y,z: 26->28; ..." | --schedule F.json | --trace]   # tick chart of piston firings; replay an edited firing schedule (redsim)
+python -m scripts.pulses <spec> [--toggle] [--max-ops N] [--width 2] [--no-holds] [--json F.json]   # a door's piston firing order (exhaustive to N ops) and shortest gaps (redsim)
 python -m scripts.render <spec> [--layers] [--iso] [--front] [--frames <test> [--sim]] [--colour duty --duty FILE] [--side-by-side A B]   # PNG/GIF pictures of a build for a vision model (renders/, offline)
 python -m scripts.journal {add,search,list,show}   # design notebook: ideas tried and why they failed (database set by $REDSTONE_JOURNAL)
 python -m scripts.servers {start,stop,status} [laptop|docker|all]   # satellites
