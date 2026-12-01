@@ -235,19 +235,23 @@ def split_spec(name: str = "extender_up4_compact_split_drivers", k0: int = 6, z:
 GLOW = "glowstone"
 WEST = -6  # the build's westmost column
 DUST = "redstone_wire[east=side,west=side,north=side,south=side]"
-LEVER_CELL, INPUT_BLOCK = (2, -1, -1), (2, -1, 0)
+LEVER_CELL, INPUT_BLOCK = (2, 0, -1), (2, 0, 0)
+TORCHES = {(2, 1, 0): False, (2, 3, 0): True, (2, 5, 0): False, (1, 2, 0): True, (1, 6, 0): True}  # lit with the input on
 
 
-def ladder() -> dict:
-    """East of the level repeaters: the input block under a dust ladder on glowstone, so the lever's level reaches
-    all four level repeaters in the same tick, and a note block beside the input block that an observer under the
-    column watches: it hands each lever edge to the west side as a 2 gt pulse."""
-    b = {INPUT_BLOCK: STONE, (2, 0, 0): DUST, (1, -1, 0): "note_block", (0, -1, 0): "observer[facing=east]"}
-    for y in (1, 3, 5):
-        b[(2, y, 0)] = GLOW
-        b[(2, y + 1, 0)] = DUST
-        b[(3, y - 1, 0)] = GLOW
-        b[(3, y, 0)] = DUST
+def tower() -> dict:
+    """East of the column: a torch tower on the input block. The input block feeds source 0's repeater; each
+    torch adds 2 gt, so the wall torch at height 2, the repeater at height 4 (on glowstone, which the torch
+    under it cannot power) and the wall torch at height 6 switch 2 gt apart bottom-up, on both edges. A note
+    block under the input block follows the lever; two observers hand each edge under the column to the west
+    side as a 2 gt pulse."""
+    b = {INPUT_BLOCK: STONE, (2, -1, 0): "note_block", (1, -1, 0): "observer[facing=east]",
+         (0, -1, 0): "observer[facing=east]",
+         (1, 0, 0): "repeater[facing=east,delay=1]", (1, 3, 0): GLOW, (1, 4, 0): "repeater[facing=east,delay=1]",
+         (2, 2, 0): STONE, (2, 4, 0): STONE, (2, 6, 0): STONE}
+    for q, lit_on in TORCHES.items():
+        kind = "redstone_wall_torch[facing=west," if q[0] == 1 else "redstone_torch["
+        b[q] = f"{kind}lit={'false' if lit_on else 'true'}]"
     return b
 
 
@@ -272,11 +276,7 @@ def burst_generator() -> dict:
 
 
 def design() -> dict:
-    d = column() | holds() | splitter() | ladder() | burst_generator()
-    d[(1, -1, 0)] = "note_block"
-    del d[(0, -1, 0)]
-    d[(0, -1, 0)] = "observer[facing=east]"
-    return d
+    return column() | splitter() | burst_generator() | tower()
 
 
 TIMELINE = Path(__file__).with_name("compact_timeline.json")
@@ -296,24 +296,24 @@ def chunks(conds: list, limit: int = 900) -> list:
 
 
 def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 140, down: int = 180, turns: int = 0,
-              reload: bool = False) -> Spec:
+              reload: bool = False, timeline: dict | None = None) -> Spec:
     """The whole build on one input: a lever on the input block's north face, or a fixture repeater in its
     place, turned `turns` quarter turns. Each cycle checks every column cell against the timeline the game gave
     (compact_timeline.json) at every tick where the column changes and the tick before; at rest it checks every
     repeater, observer and note block, that nothing stands above the floor outside the column, and 100 gt
     later the column again."""
     blocks = design()
-    fl = floor(ROD, WEST, 3)
+    fl = floor(ROD, WEST, 2)
     extra = {LEVER_CELL: "lever[face=wall,facing=north,powered=false]"} if lever else {
-        LEVER_CELL: "repeater[facing=north,delay=1]", (2, -2, -1): STONE}
+        LEVER_CELL: "repeater[facing=north,delay=1]", (2, -1, -1): STONE}
     R = lambda q: rotate_pos(q, turns)
-    allc = [R(q) for q in list(blocks) + list(fl) + list(extra) + [(2, -1, -2), (2, -2, -1)]]
+    allc = [R(q) for q in list(blocks) + list(fl) + list(extra) + [(2, 0, -2), (2, -1, -1)]]
     lo = [min(c[i] for c in allc) for i in range(3)]
     at = lambda q: tuple(a - b for a, b in zip(R(q), lo))
     spec = Spec(name, Build(), description=(
-        "A compact upward 4-block sticky-piston extender in one vertical slice 10 wide: four stacked sticky pistons "
-        "under a 3-block honey rod, level repeaters on one side, a note-block pulse splitter and its burst generator "
-        f"on the other. Extension 13 gt, retraction 42 gt after the {'lever click' if lever else 'input repeater'}."
+        "A compact upward 4-block sticky-piston extender in one vertical slice 9 wide: four stacked sticky pistons "
+        "under a 3-block honey rod, a torch tower on one side, a note-block pulse splitter and its burst generator "
+        f"on the other. Extension 13 gt, retraction 44 gt after the {'lever click' if lever else 'input repeater'}."
         + (f" Turned {90 * turns} degrees." if turns else "")))
     for q, st in (blocks | fl | extra).items():
         spec.build.place(at(q), rotate_state(st, turns))
@@ -324,11 +324,11 @@ def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 140, down: int 
     else:
         spec.fixtures |= {at(q) for q in extra}
         spec.named["rep"] = at(LEVER_CELL)
-        spec.inputs["in"] = at((2, -1, -2))
-    tl = json.loads(TIMELINE.read_text())["lever" if lever else "repeater"]
+        spec.inputs["in"] = at((2, 0, -2))
+    tl = (timeline or json.loads(TIMELINE.read_text()))["lever" if lever else "repeater"]
     cell = lambda q: "~{} ~{} ~{}".format(*at(q))
     column_at = lambda col: chunks([f"if block {cell((0, y, 0))} {CODE[c]}" for y, c in enumerate(col)])
-    hold_reps = {q for q in holds() if blocks[q].startswith("repeater")}
+    hold_reps = {(1, 0, 0), (1, 4, 0)}
 
     def rest(on: bool) -> list:
         conds = []
@@ -339,14 +339,16 @@ def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 140, down: int 
             elif kind == "observer":
                 conds.append(f"if block {cell(q)} observer[powered=false]")
             elif kind == "note_block":
-                conds.append(f"if block {cell(q)} note_block[powered={'true' if on and q == (1, -1, 0) else 'false'}]")
+                conds.append(f"if block {cell(q)} note_block[powered={'true' if on and q == (2, -1, 0) else 'false'}]")
+            elif q in TORCHES:
+                conds.append(f"if block {cell(q)} {kind}[lit={'true' if on == TORCHES[q] else 'false'}]")
         return chunks(conds)
 
     def above_floor() -> list:
         # every cell above the floor except the column's own: air (compared with the empty sky 40 above)
         y0, y1 = floor_y() + 1, floor_y() + 5
         out = []
-        for a, b in (((WEST, y0, -2), (-1, y1, 2)), ((1, y0, -2), (3, y1, 2)), ((0, y0, -2), (0, y1, -1)),
+        for a, b in (((WEST, y0, -2), (-1, y1, 2)), ((1, y0, -2), (2, y1, 2)), ((0, y0, -2), (0, y1, -1)),
                      ((0, y0, 1), (0, y1, 2))):
             pa, pb = at(a), at(b)
             l = [min(u, v) for u, v in zip(pa, pb)]
