@@ -1,0 +1,250 @@
+"""Simulator convergence: random contraptions, tier by tier, on the real server and on the Rust
+simulator (redstone.oracle.redsim), until the two agree on a long run of them.
+
+    python -m scripts.converge run [--sats a,b] [--target N] [--budget S] [--rounds N]
+    python -m scripts.converge status [--write]        # --write: oracle/results/convergence.json
+    python -m scripts.converge bank [FILE ...] [--sats a]   # found cases the simulator now gets right
+    python -m scripts.jobs start converge . --local -- .venv/bin/python -m scripts.converge run   # day and night
+
+`run` never ends by itself. Each round takes the tier with the shortest clean run, generates
+250 cases a satellite from the tier's next seed (a seed is never used twice), and has the
+satellites run and judge them. A case that differs is written at once to
+oracle/found/<signature>/<digest>.raw.json; the first few of a signature are then shrunk,
+run again alone, and written beside it with the server's trace. A tier's count of
+consecutive agreeing cases starts again at a difference, and when the simulator's binary or
+the generator changes. The state is server/oracle/convergence.json, written after every
+round, so a restart goes on where it stopped; a desktop that stops answering ends the run
+with exit 255, which scripts.jobs waits out.
+
+`bank` runs each found case again on a server with the simulator as built now. One that
+agrees moves to oracle/regressions/, which redsim's tests replay (redsim/tests/regressions.rs)
+against the server's trace stored in it; one that still differs stays.
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from redstone.oracle import client, diff, generate, pack, redsim, states
+from redstone.servers import ROOT as SERVER
+from scripts import oracle, remote_keep
+
+SUBJECT = "redstone.oracle.redsim"
+STATE = SERVER / "oracle" / "convergence.json"
+FOUND = oracle.DATA / "found"
+REGRESSIONS = oracle.DATA / "regressions"
+PER = 250
+SHRINKS = 2  # cases shrunk per signature and simulator
+RAW = 20  # unshrunk cases kept per signature
+RETRIES = 3
+
+
+def slug(signature: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", signature.lower()).strip("_")[:60]
+
+
+def versions() -> dict:
+    return {"simulator": redsim.version(),
+            "generator": hashlib.sha256(Path(generate.__file__).read_bytes()).hexdigest()[:12]}
+
+
+def fresh() -> dict:
+    return {"consecutive": 0, "best": 0, "same": 0, "differ": 0, "skipped": 0, "escaped": 0, "buckets": {}, "seconds": 0.0}
+
+
+def read_state() -> dict:
+    try:
+        return oracle.load(STATE)
+    except FileNotFoundError:
+        return {"versions": None, "cursor": {}, "tiers": {}, "shrunk": {}, "history": []}
+
+
+def write_state(state: dict) -> None:
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=1, sort_keys=True))
+    tmp.replace(STATE)
+
+
+def decoded(trace: dict) -> dict:
+    """A server trace with its state codes as text, as redsim-case writes its own."""
+    def value(v):
+        return states.decode(v) if isinstance(v, int) else [states.decode(v[0]), v[1]]
+
+    return {"first": [value(v) for v in trace["first"]], "changes": [[k, i, value(v)] for k, i, v in trace["changes"]]}
+
+
+def entry(case: dict, trace: dict, **more) -> dict:
+    return {"case": case, "commands": pack.build_of(case).to_commands(case.get("place", "strict")),
+            "server": decoded(trace), **more}
+
+
+def say(text: str) -> None:
+    print(f"converge {time.strftime('%m-%d %H:%M:%S')}: {text}", flush=True)
+
+
+def shrink_one(case: dict, verdict: dict, tier: str, sats: list[str], budget: float, simulator: str) -> None:
+    signature, name = verdict["signature"], diff.digest(case)
+    s = oracle.shrunk(case, verdict, sats, budget, SUBJECT)
+    alone = oracle.solo([s.case], sats[:1], SUBJECT, traces=True)[0]
+    ok = s.keeps(alone["verdict"])
+    small, shown = (s.case, alone) if ok else (case, oracle.solo([case], sats[:1], SUBJECT, traces=True)[0])
+    oracle.save(FOUND / slug(signature) / f"{name}.json",
+                entry(small, shown["trace"], signature=signature, verdict=shown["verdict"], tier=tier, of=name, simulator=simulator))
+    say(f"  {signature}: {name} shrunk from {len(case['blocks'])} to {len(small['blocks'])} blocks, {s.tested} candidates"
+        + ("" if ok else "; the shrunk case did not differ alone, the whole case is kept"))
+
+
+def one_round(state: dict, tier: str, sats: list[str], budget: float) -> None:
+    seed = state["cursor"].get(tier, 0)
+    cases = generate.batch(seed, PER * len(sats), tier)
+    began = time.time()
+    results = oracle.packed(cases, sats, SUBJECT, traces=False)
+    took = time.time() - began
+    t = state["tiers"].setdefault(tier, fresh())
+    state["cursor"][tier] = seed + 1
+    counts = {"same": 0, "differ": 0, "skipped": 0, "escaped": 0}
+    found = []
+    for case, result in zip(cases, results):
+        verdict = result["verdict"]
+        if verdict.get("same"):
+            counts["same"] += 1
+            t["consecutive"] += 1
+        elif "skip" in verdict:
+            counts["escaped" if verdict["skip"].startswith("escaped") else "skipped"] += 1
+        else:
+            counts["differ"] += 1
+            t["consecutive"] = 0
+            t["buckets"][verdict["signature"]] = t["buckets"].get(verdict["signature"], 0) + 1
+            found.append((case, verdict))
+        t["best"] = max(t["best"], t["consecutive"])
+    for key, n in counts.items():
+        t[key] += n
+    t["seconds"] += took
+    for case, verdict in found:
+        folder = FOUND / slug(verdict["signature"])
+        if len(list(folder.glob("*.raw.json"))) < RAW:
+            oracle.save(folder / f"{diff.digest(case)}.raw.json", {"case": case, "verdict": verdict, "tier": tier,
+                                                                 "simulator": state["versions"]["simulator"]})
+    write_state(state)
+    say(f"{tier} seed {seed}: {counts['same']} same, {counts['differ']} differ, {counts['skipped']} skipped, "
+        f"{counts['escaped']} escaped in {took:.0f} s; {t['consecutive']} consecutive")
+    for case, verdict in found:
+        signature = verdict["signature"]
+        if state["shrunk"].get(signature, 0) >= SHRINKS:
+            continue
+        state["shrunk"][signature] = state["shrunk"].get(signature, 0) + 1
+        write_state(state)
+        try:
+            shrink_one(case, verdict, tier, sats, budget, state["versions"]["simulator"])
+        except (client.JobFailed, OSError, subprocess.SubprocessError) as e:
+            say(f"  {signature}: shrink failed: {str(e).splitlines()[-1][:200]}")
+
+
+def run(sats: list[str], target: int, budget: float, rounds: int | None) -> int:
+    state, now = read_state(), versions()
+    if state["versions"] != now:
+        if state["tiers"]:
+            state["history"].append({"versions": state["versions"], "tiers": state["tiers"], "ended": time.strftime("%Y-%m-%d %H:%M")})
+            say(f"the simulator or the generator changed ({state['versions']} to {now}): every tier counts from 0")
+        state |= {"versions": now, "tiers": {}, "shrunk": {}}
+        write_state(state)
+    say(f"simulator {now['simulator']}, generator {now['generator']}, satellites {', '.join(sats)}, target {target} a tier")
+    failures, reached = 0, set()
+    while rounds is None or rounds > 0:
+        tier = min(generate.TIERS, key=lambda name: state["tiers"].get(name, fresh())["consecutive"])
+        try:
+            one_round(state, tier, sats, budget)
+        except (client.JobFailed, OSError, subprocess.SubprocessError) as e:
+            failures += 1
+            say(f"round failed ({failures}): {str(e).splitlines()[-1][:300]}")
+            if not remote_keep.docker_answers():
+                return remote_keep.LOST
+            if failures >= RETRIES:
+                return 1
+            time.sleep(15)
+            continue
+        failures = 0
+        if rounds is not None:
+            rounds -= 1
+        done = {name for name in generate.TIERS if state["tiers"].get(name, fresh())["consecutive"] >= target}
+        if done == set(generate.TIERS) and reached != done:
+            say(f"every tier has {target} consecutive cases with no difference")
+        reached = done
+    return 0
+
+
+def rate(t: dict) -> float | None:
+    judged = t["same"] + t["differ"]
+    return round(t["differ"] / judged * 1e5, 2) if judged else None
+
+
+def summary(state: dict) -> dict:
+    def tiers(found: dict) -> dict:
+        return {name: {**t, "judged": t["same"] + t["differ"], "differ_per_1e5": rate(t),
+                       "cases_per_second": round((t["same"] + t["differ"] + t["skipped"] + t["escaped"]) / t["seconds"], 1) if t["seconds"] else None}
+                for name, t in found.items()}
+
+    return {"versions": state["versions"], "tiers": tiers(state["tiers"]), "seeds_used": state["cursor"],
+            "earlier": [{"versions": h["versions"], "ended": h["ended"], "tiers": tiers(h["tiers"])} for h in state["history"]],
+            "found": sorted(str(p.relative_to(oracle.DATA)) for p in FOUND.glob("*/*.json") if not p.name.endswith(".raw.json")),
+            "regressions": sorted(str(p.relative_to(oracle.DATA)) for p in REGRESSIONS.glob("*/*.json"))}
+
+
+def status(write: bool) -> int:
+    out = summary(read_state())
+    print(json.dumps(out, indent=1))
+    if write:
+        oracle.save(oracle.DATA / "results" / "convergence.json", out)
+    return 0
+
+
+def bank(files: list[str], sats: list[str]) -> int:
+    """Found cases (or bare cases, as oracle/controls holds them) the simulator agrees on, run
+    again on a server and moved to oracle/regressions/ with that run's trace."""
+    paths = [Path(f) for f in files] or sorted(p for p in FOUND.glob("*/*.json") if not p.name.endswith(".raw.json"))
+    left = 0
+    for path in paths:
+        held = oracle.load(path)
+        if "case" not in held:
+            held = {"case": held, "signature": path.parent.name}
+        again = oracle.solo([held["case"]], sats[:1], SUBJECT, traces=True)[0]
+        if again["verdict"] != {"same": True}:
+            print(f"{path}: still differs: {again['verdict']}")
+            left += 1
+            continue
+        kept = {k: v for k, v in held.items() if k in ("signature", "tier", "of")}
+        to = REGRESSIONS / slug(held["signature"]) / path.name
+        oracle.save(to, entry(held["case"], again["trace"], **kept))
+        print(f"{path}: agrees; banked as {to.relative_to(oracle.ROOT)}")
+        if FOUND in path.parents:
+            for stale in (path, path.with_name(path.stem + ".raw.json")):
+                stale.unlink(missing_ok=True)
+    return 1 if left else 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="python -m scripts.converge")
+    parser.add_argument("action", choices=("run", "status", "bank"))
+    parser.add_argument("files", nargs="*")
+    parser.add_argument("--sats", default=",".join(oracle.SATS))
+    parser.add_argument("--target", type=int, default=100_000)
+    parser.add_argument("--budget", type=float, default=300, help="seconds a shrink may take")
+    parser.add_argument("--rounds", type=int, default=None)
+    parser.add_argument("--write", action="store_true")
+    args = parser.parse_args(argv)
+    sats = args.sats.split(",")
+    if args.action == "run":
+        return run(sats, args.target, args.budget, args.rounds)
+    if args.action == "bank":
+        return bank(args.files, sats)
+    return status(args.write)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

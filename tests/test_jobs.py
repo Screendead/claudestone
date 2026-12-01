@@ -1,6 +1,7 @@
 """scripts.jobs offline: remote_run is a local python that exits with scripted codes."""
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -132,3 +133,12 @@ def test_a_live_pid_of_another_program_is_not_the_job(tmp_path, work, monkeypatc
     finally:
         p.kill()
         p.wait()
+
+
+def test_local_job_runs_the_command_itself_in_its_dir(tmp_path, work):
+    root = tmp_path / "jobs"
+    job = jobs.start("j", work, [sys.executable, "-c", "import os; open('here', 'w').write(os.getcwd())"], jobs=root, local=True)
+    assert job["argv"] == job["cmd"]
+    wait_for(lambda: jobs.state(jobs.read(root / "j")) != "running")
+    assert jobs.state(jobs.read(root / "j")) == "finished"
+    assert os.path.samefile((work / "here").read_text(), work)

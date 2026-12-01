@@ -1,6 +1,6 @@
 """Long desktop jobs that outlive the shell that started them:
 
-    python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--resume CMD] -- <cmd> [args]...
+    python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--resume CMD] [--local] -- <cmd> [args]...
     python -m scripts.jobs status [<name>]
     python -m scripts.jobs stop <name>
     python -m scripts.jobs log <name> [-n LINES]
@@ -10,6 +10,10 @@ task time limit) that runs `scripts.remote_run <dir> --jobs N [--gpus] -- <cmd>`
 `scripts.remote_keep`'s loop: a lost desktop (exit 255) waits for Docker and runs it again.
 Everything the job prints goes to server/jobs/<name>/log; server/jobs/<name>/job.json
 holds pid, cmd, dir, started, restarts and exit.
+
+`--local` keeps <cmd> itself running, here in <dir>, in place of a remote_run of it: for a
+job that drives the desktop's satellites from the laptop and keeps its own state (scripts.converge).
+It exits 255 when the desktop is lost, like remote_run.
 
 A dropped container copies nothing back, so the log is the only checkpoint. `--resume CMD`
 runs here through the shell, in <dir>, before every start including the first, with
@@ -129,7 +133,7 @@ def run(d: Path, answers=remote_keep.docker_answers, poll: float = remote_keep.P
 
 
 def start(name: str, directory: Path, cmd: list[str], cpus: int = 1, resume_cmd: str | None = None,
-          jobs: Path = JOBS, gpus: bool = False) -> dict:
+          jobs: Path = JOBS, gpus: bool = False, local: bool = False) -> dict:
     d = job_dir(name, jobs)
     old = read(d)
     if old and state(old) == "running":
@@ -139,12 +143,15 @@ def start(name: str, directory: Path, cmd: list[str], cpus: int = 1, resume_cmd:
     d.mkdir(parents=True, exist_ok=True)
     directory = directory.resolve()
     job = {"name": name, "cmd": cmd, "dir": str(directory), "jobs": cpus, "resume": resume_cmd,
-           "argv": [*REMOTE_RUN, str(directory), "--jobs", str(cpus), *(["--gpus"] if gpus else []), "--", *cmd],
+           "argv": cmd if local else [*REMOTE_RUN, str(directory), "--jobs", str(cpus), *(["--gpus"] if gpus else []), "--", *cmd],
+           "local": local,
            "started": time.time(), "restarts": 0, "exit": None, "pid": None}
     write(d, job)
     with open(d / "log", "a") as log:
         say(log, f"--- {name}: {shlex.join(cmd)} in {directory}")
-        p = subprocess.Popen([sys.executable, "-m", "scripts.jobs", "run", str(d)], cwd=REPO,
+        # A local job's runner starts in <dir>, which its command inherits, and finds this module by path.
+        where = {"cwd": directory, "env": os.environ | {"PYTHONPATH": str(REPO)}} if local else {"cwd": REPO}
+        p = subprocess.Popen([sys.executable, "-m", "scripts.jobs", "run", str(d)], **where,
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     return update(d, pid=p.pid)
 
@@ -218,6 +225,7 @@ def main(argv: list[str]) -> int:
     s.add_argument("--jobs", type=int, default=1)
     s.add_argument("--resume")
     s.add_argument("--gpus", action="store_true")
+    s.add_argument("--local", action="store_true")
     sub.add_parser("status").add_argument("name", nargs="?")
     sub.add_parser("stop").add_argument("name")
     lg = sub.add_parser("log")
@@ -227,7 +235,7 @@ def main(argv: list[str]) -> int:
     if a.action == "start":
         if not cmd:
             ap.error("start needs -- <cmd>")
-        job = start(a.name, a.dir, cmd, a.jobs, a.resume, gpus=a.gpus)
+        job = start(a.name, a.dir, cmd, a.jobs, a.resume, gpus=a.gpus, local=a.local)
         print(f"{a.name}: started, pid {job['pid']}, log {job_dir(a.name) / 'log'}")
     elif a.action == "status":
         print("\n".join(summary(names=[a.name] if a.name else None)) or "no jobs")
