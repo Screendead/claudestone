@@ -5,6 +5,7 @@
                                                       # case is reported, bucketed, shrunk and confirmed
     python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N] [--sats a,b]
     python -m scripts.oracle calibrate [C1 ...] [--sats a,b]   # the calibration runs; results in oracle/results/
+    python -m scripts.oracle microscope --sats a,b [--count N]  # the agent's gate: a runs with it, b without
 """
 
 import argparse
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from redstone import fileformat, library
 from redstone.oracle import cases as cases_module
-from redstone.oracle import client, diff, generate, pack, shrink
+from redstone.oracle import client, diff, generate, microscope, pack, shrink
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "oracle"
@@ -427,9 +428,59 @@ def calibrate(sats: list[str], names: list[str]) -> int:
     return 0 if all(results[n]["pass"] for n in names or CALIBRATIONS) else 1
 
 
+# ---- the microscope -----------------------------------------------------------------------------
+
+STOPS = [5, 12, 20, 33, 47]
+
+
+def microscope_gate(sats: list[str], count: int) -> int:
+    """The same cases on a server with the agent listing every tick and on one without it: the
+    frames must be the same in every cell and the saved worlds the same at each checkpoint, and
+    there the agent's pending block ticks must be the region files', in their order."""
+    with_agent, without = sats[:2]
+    if not microscope.loaded(with_agent) or microscope.loaded(without):
+        print(f"{with_agent} must run with the agent and {without} without it")
+        return 1
+    began = time.time()
+    summary = {"cases": 0, "frames_differ": 0, "escaped": 0, "checkpoints": 0, "saved_worlds_differ": 0, "checkpoints_with_ticks": 0,
+               "pending_ticks": 0, "agent_ticks_differ": 0, "first": []}
+    for seed in range(900, 900 + -(-count // 1000)):
+        cases = generate.batch(seed, min(1000, count - summary["cases"]))
+        groups = [list(range(i, min(i + 250, len(cases)))) for i in range(0, len(cases), 250)]
+        jobs = {sat: {"cases": cases, "runs": [{"cases": group, "microscope": sat == with_agent, "checkpoints": STOPS}
+                                               for group in groups]}
+                for sat in (with_agent, without)}
+        reports = client.fan(jobs)
+        for n, group in enumerate(groups):
+            a, b = (reports[sat]["runs"][n] for sat in (with_agent, without))
+            for i in group:
+                summary["cases"] += 1
+                summary["escaped"] += a["traces"][str(i)]["escaped"] is not None
+                if not diff.same_traces(a["traces"][str(i)], b["traces"][str(i)]):
+                    summary["frames_differ"] += 1
+                    summary["first"].append(["frames", seed, i])
+            for stop, point in a["checkpoints"].items():
+                summary["checkpoints"] += 1
+                summary["checkpoints_with_ticks"] += bool(point["block_ticks"])
+                summary["pending_ticks"] += len(point["block_ticks"])
+                if point["digest"] != b["checkpoints"][stop]["digest"]:
+                    summary["saved_worlds_differ"] += 1
+                    summary["first"].append(["saved world", seed, n, stop])
+                if point["agent_ticks"] != point["block_ticks"]:
+                    summary["agent_ticks_differ"] += 1
+                    summary["first"].append(["agent ticks", seed, n, stop])
+        print(f"seed {seed}: {summary}", flush=True)
+    summary |= {"first": summary["first"][:10], "seconds": round(time.time() - began, 1),
+                "pass": summary["cases"] == count and not summary["frames_differ"] and not summary["saved_worlds_differ"]
+                        and not summary["agent_ticks_differ"] and summary["checkpoints_with_ticks"] > 0}
+    save(DATA / "results" / "microscope.json", summary)
+    print(json.dumps(summary, indent=1))
+    return 0 if summary["pass"] else 1
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.oracle")
-    parser.add_argument("action", choices=("directed", "seeded", "fuzz", "calibrate"))
+    parser.add_argument("action", choices=("directed", "seeded", "fuzz", "calibrate", "microscope"))
     parser.add_argument("names", nargs="*")
     parser.add_argument("--sats", default=",".join(SATS))
     parser.add_argument("--budget", type=float, default=600, help="seconds a shrink may take")
@@ -444,6 +495,8 @@ def main(argv: list[str]) -> int:
         return write_directed()
     if args.action == "seeded":
         return seeded(sats, args.budget, args.names)
+    if args.action == "microscope":
+        return microscope_gate(sats, args.count)
     if args.action == "fuzz":
         return fuzz(sats, args.seed, args.count, args.subject, args.profile, args.shrink, args.budget)
     return calibrate(sats, args.names)

@@ -9,6 +9,8 @@ python -m scripts.oracle calibrate [C1 ...] [--sats dsat1,dsat2]   # the nine ca
 python -m scripts.oracle seeded [--sats ...] [--budget S]           # the seeded-fault test, into oracle/results/seeded.json
 python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N]
 python -m scripts.oracle directed                                   # rewrite oracle/directed/ and oracle/controls/
+python -m redstone.oracle.microscope build | start dsatN            # the microscope: its jar, a satellite that loads it
+python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]  # its gate, into oracle/results/microscope.json
 ```
 
 ## A case
@@ -84,6 +86,31 @@ A shrink without the standing rule does not hold up. An earlier one of `y12_rear
 whose starting cell still differed at some tick, ended at 97 blocks of which the server dropped 14 as it
 placed them; with those 14 taken out the simulator and the server agreed in every cell, so the difference it
 kept was the missing support rule, not the dot.
+
+## The microscope
+
+Commands show block states. They do not show the queues, so a difference is found as "tick t, cell c" and
+its cause is guessed. The microscope (`tools/microscope/`, `redstone/oracle/microscope.py`) is a Java agent
+in the same, otherwise unmodified server: it adds one call at each return of `ServerLevel.tick`, and while
+`/srv/microscope/on` exists it appends a line a tick to `/srv/microscope/ticks.jsonl` with the game time and
+every pending block tick in the order it will run (block, position, ticks until due, priority, sub-tick
+order). It reads the level and writes only that file. A run with `microscope: true` arms it and carries its
+list at each checkpoint as `agent_ticks`, beside the region file's `block_ticks`.
+
+It is never the judge. A difference found with it is run again on a server without it, and no test or proof
+loads it. `start` replaces a satellite's container with one whose server loads the jar (built on the laptop,
+since the image has no compiler); the AOT cache is off under an agent, so that server takes about 10 s to
+boot. Stop the satellite when done: pytest takes any running one. The transformer's class names no game
+class, or the verifier loads `ServerLevel` with it before the transformer is added and the hook never lands.
+
+Its gate on 2026-12-01 (`oracle/results/microscope.json`), 10,000 generated cases, 250 to a world, on one
+satellite with the agent listing every tick and on one without it, 453 s:
+
+| Check | Result |
+|---|---|
+| frames of the two servers, every cell of every tick | the same in all 10,000 cases (1 escaped on both) |
+| saved worlds of the two servers at ticks 5, 12, 20, 33 and 47 | the same at all 200 checkpoints |
+| the agent's pending block ticks against the region files', in order | the same at all 200 checkpoints; 194 held ticks, 3,052 in all |
 
 ## Measured (2026-12-01, one Docker satellite unless said)
 
