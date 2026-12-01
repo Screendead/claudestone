@@ -233,6 +233,7 @@ def split_spec(name: str = "extender_up4_compact_split_drivers", k0: int = 6, z:
 
 
 GLOW = "glowstone"
+WEST = -6  # the build's westmost column
 DUST = "redstone_wire[east=side,west=side,north=side,south=side]"
 LEVER_CELL, INPUT_BLOCK = (2, -1, -1), (2, -1, 0)
 
@@ -251,22 +252,22 @@ def ladder() -> dict:
 
 
 def burst_generator() -> dict:
-    """West, under and beside the splitter. The edge pulse runs west under three repeaters (note block, two
-    observers, a block with dust on it). East of the dust, repeaters of 4, 1 and 4 ticks give source 0 one 8 gt
-    pulse that ends 2 gt after phase A's second pulse. Above the dust an observer starts three 4-tick repeaters
-    running west; observers on the first and third fire on both edges of the 8 gt pulse, four pulses 8 gt apart,
-    onto a dust line that feeds the splitter's repeater."""
+    """West, under and beside the splitter. The edge pulse runs west under the repeaters (note block, two
+    observers, a block) onto a dust line. East of it, repeaters of 1 and 4 ticks give source 0 one 8 gt pulse
+    that ends 2 gt after phase A's second pulse. West of it stand two 4-tick repeaters; observers on the dust and
+    on both repeaters fire on the pulse and on both edges of each repeater's 8 gt pulse, four times 8 gt apart,
+    onto a dust line that one more observer hands up to the splitter's repeater."""
     b = {(-1, -1, 0): "note_block", (-2, -1, 0): "observer[facing=east]", (-3, -1, 0): "observer[facing=east]",
-         (-4, -1, 0): STONE, (-4, 0, 0): DUST_EW,
-         (-3, 0, 0): "repeater[facing=west,delay=4]", (-2, 0, 0): "repeater[facing=west,delay=1]",
-         (-1, 0, 0): "repeater[facing=west,delay=4]",
+         (-4, -1, 0): STONE, (-4, 0, 0): DUST_EW, (-3, 0, 0): DUST_EW,
+         (-2, 0, 0): "repeater[facing=west,delay=1]", (-1, 0, 0): "repeater[facing=west,delay=4]",
          (-4, 1, 0): "observer[facing=down]", (-4, 2, 0): STONE,
+         (-5, 3, 0): "observer[facing=down]", (-5, 4, 0): DUST_EW,
          (-4, 4, 0): "repeater[facing=west,delay=1]", (-4, 3, 0): STONE}
-    for x in (-5, -6, -7):
-        b[(x, 2, 0)] = "repeater[facing=east,delay=4]"
-        b[(x, 1, 0)] = STONE
-        b[(x, 4, 0)] = DUST_EW
-    b |= {(-5, 3, 0): "observer[facing=down]", (-7, 3, 0): "observer[facing=down]", (-6, 3, 0): STONE}
+    for x in (-5, -6):
+        b[(x, 0, 0)] = "repeater[facing=east,delay=4]"
+        b[(x, -1, 0)] = STONE
+        b[(x, 1, 0)] = "observer[facing=down]"
+        b[(x, 2, 0)] = DUST_EW
     return b
 
 
@@ -302,7 +303,7 @@ def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 140, down: int 
     repeater, observer and note block, that nothing stands above the floor outside the column, and 100 gt
     later the column again."""
     blocks = design()
-    fl = floor(ROD, -7, 3)
+    fl = floor(ROD, WEST, 3)
     extra = {LEVER_CELL: "lever[face=wall,facing=north,powered=false]"} if lever else {
         LEVER_CELL: "repeater[facing=north,delay=1]", (2, -2, -1): STONE}
     R = lambda q: rotate_pos(q, turns)
@@ -310,9 +311,9 @@ def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 140, down: int 
     lo = [min(c[i] for c in allc) for i in range(3)]
     at = lambda q: tuple(a - b for a, b in zip(R(q), lo))
     spec = Spec(name, Build(), description=(
-        "A compact upward 4-block sticky-piston extender in one vertical slice 11 wide: four stacked sticky pistons "
+        "A compact upward 4-block sticky-piston extender in one vertical slice 10 wide: four stacked sticky pistons "
         "under a 3-block honey rod, level repeaters on one side, a note-block pulse splitter and its burst generator "
-        f"on the other. Extension 13 gt, retraction 50 gt after the {'lever click' if lever else 'input repeater'}."
+        f"on the other. Extension 13 gt, retraction 42 gt after the {'lever click' if lever else 'input repeater'}."
         + (f" Turned {90 * turns} degrees." if turns else "")))
     for q, st in (blocks | fl | extra).items():
         spec.build.place(at(q), rotate_state(st, turns))
@@ -345,7 +346,7 @@ def full_spec(lever: bool, name: str, cycles: int = 3, up: int = 140, down: int 
         # every cell above the floor except the column's own: air (compared with the empty sky 40 above)
         y0, y1 = floor_y() + 1, floor_y() + 5
         out = []
-        for a, b in (((-7, y0, -2), (-1, y1, 2)), ((1, y0, -2), (3, y1, 2)), ((0, y0, -2), (0, y1, -1)),
+        for a, b in (((WEST, y0, -2), (-1, y1, 2)), ((1, y0, -2), (3, y1, 2)), ((0, y0, -2), (0, y1, -1)),
                      ((0, y0, 1), (0, y1, 2))):
             pa, pb = at(a), at(b)
             l = [min(u, v) for u, v in zip(pa, pb)]
