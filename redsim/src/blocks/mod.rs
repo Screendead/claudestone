@@ -3,6 +3,7 @@
 //! whose behaviour is fully ported, so a build using anything else can be refused.
 
 pub mod piston;
+pub mod repeater;
 pub mod wire;
 
 use crate::core::{BlockPos, Direction};
@@ -20,6 +21,7 @@ pub enum Kind {
     StickyPiston,
     MovingPiston,
     PistonHead,
+    Repeater,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -36,6 +38,8 @@ pub struct Kinds {
     pub honey_block: Block,
     pub obsidian: Block,
     pub hopper: Block,
+    pub repeater: Block,
+    pub comparator: Block,
     pub trapdoors: Vec<Block>,
 }
 
@@ -65,6 +69,7 @@ pub fn kinds() -> &'static Kinds {
         kind[b("sticky_piston").0 as usize] = Kind::StickyPiston;
         kind[b("moving_piston").0 as usize] = Kind::MovingPiston;
         kind[b("piston_head").0 as usize] = Kind::PistonHead;
+        kind[b("repeater").0 as usize] = Kind::Repeater;
         let trapdoors = (0..crate::state::BLOCK_COUNT as u16)
             .map(Block)
             .filter(|x| x.name().ends_with("_trapdoor"))
@@ -81,6 +86,8 @@ pub fn kinds() -> &'static Kinds {
             honey_block: b("honey_block"),
             obsidian: b("obsidian"),
             hopper: b("hopper"),
+            repeater: b("repeater"),
+            comparator: b("comparator"),
             trapdoors,
         }
     })
@@ -106,6 +113,7 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
     match kind(state) {
         Kind::RedstoneWire => wire::get_signal(level, state, pos, d),
         Kind::RedstoneBlock => 15,
+        Kind::Repeater => repeater::get_signal(state, d),
         _ => 0,
     }
 }
@@ -113,6 +121,7 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
 pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
     match kind(state) {
         Kind::RedstoneWire => wire::get_direct_signal(level, state, pos, d),
+        Kind::Repeater => repeater::get_signal(state, d),
         _ => 0,
     }
 }
@@ -121,8 +130,8 @@ pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Dir
 pub fn should_redstone_wire_connect_to(state: BlockState, d: Option<Direction>) -> bool {
     match kind(state) {
         Kind::RedstoneWire => true,
-        // RepeaterBlock / ObserverBlock overrides; the rest of both arrives with the logic tier.
-        Kind::Unported if state.block().name() == "repeater" => {
+        // ObserverBlock's override; the rest of it arrives with the logic tier.
+        Kind::Repeater => {
             let f = state.get_dir("facing");
             Some(f) == d || Some(f.opposite()) == d
         }
@@ -136,6 +145,7 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::RedstoneWire => wire::neighbor_changed(level, state, pos, block, moved_by_piston),
         Kind::Piston | Kind::StickyPiston => piston::neighbor_changed(level, state, pos),
         Kind::PistonHead => piston::head_neighbor_changed(level, state, pos, block),
+        Kind::Repeater => repeater::neighbor_changed(level, state, pos),
         _ => {}
     }
 }
@@ -144,6 +154,7 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
     match kind(state) {
         Kind::RedstoneWire => wire::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
         Kind::PistonHead => piston::head_update_shape(level, state, pos, d),
+        Kind::Repeater => repeater::update_shape(level, state, pos, d, neighbor_state),
         _ => state,
     }
 }
@@ -152,6 +163,7 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
     match kind(state) {
         Kind::RedstoneWire => wire::on_place(level, state, pos, old, moved_by_piston),
         Kind::Piston | Kind::StickyPiston => piston::on_place(level, state, pos, old),
+        Kind::Repeater => repeater::on_place(level, state, pos),
         _ => {}
     }
 }
@@ -160,6 +172,7 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
     match kind(state) {
         Kind::RedstoneWire => wire::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::PistonHead => piston::head_affect_neighbors_after_removal(level, state, pos),
+        Kind::Repeater => repeater::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         _ => {}
     }
 }
@@ -171,8 +184,9 @@ pub fn update_indirect_neighbour_shapes(level: &mut Level, state: BlockState, po
 }
 
 /// BlockState.tick for a scheduled tick.
-pub fn tick(_level: &mut Level, state: BlockState, _pos: BlockPos) {
+pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     match kind(state) {
+        Kind::Repeater => repeater::tick(level, state, pos),
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }

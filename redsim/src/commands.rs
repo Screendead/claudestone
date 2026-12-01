@@ -151,8 +151,10 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     // copyAreaFrom: pending ticks of the source area are scheduled again at the destination.
-    if !level.block_ticks.is_empty() {
-        unimplemented!("clone of an area with pending scheduled ticks");
+    // Onto itself, outside a tick, every copy is still queued at its own (pos, type), so
+    // LevelChunkTicks.schedule drops it and nothing changes.
+    if !level.block_ticks.is_empty() && offset != (0, 0, 0) {
+        unimplemented!("clone of an area with pending scheduled ticks to another place");
     }
     if count == 0 { None } else { Some(count) }
 }
