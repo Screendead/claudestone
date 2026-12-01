@@ -1,0 +1,1 @@
+{"blocks":[[0,0,0,"stone"],[1,0,0,"stone"],[1,1,0,"repeater[facing=west,delay=1]"],[2,0,0,"stone"],[2,1,0,"comparator[facing=west]"],[3,0,0,"stone"],[3,1,0,"repeater[facing=west,delay=1]"],[4,0,0,"stone"]],"box":[[-2,-2,-2],[6,3,2]],"inputs":[[2,0,1,0,"redstone_block",false],[3,0,1,0,"air",false]],"origin":[140,72,140],"place":"strict","ticks":16,"tripwire":true}

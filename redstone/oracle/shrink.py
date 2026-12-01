@@ -1,0 +1,109 @@
+"""Shrinks a case that diverges from a subject to a smaller one that diverges the same way.
+
+`judge(cases)` gives a verdict per case (diff.judge, on a server); a candidate is kept only
+if its verdict has the starting signature. Candidates keep the case's origin: they are the
+same blocks at the same coordinates, fewer of them. Each round's candidates go to `judge`
+together, and the first that is kept, in a fixed order, is taken, so a shrink is repeatable.
+"""
+
+import time
+
+from . import cases as cases_module
+from . import states
+
+RADII = (1, 2, 3, 4, 6, 8, 12)
+# A simpler block to try in a block's place.
+SIMPLER = [("sticky_piston", "piston"), ("slime_block", "stone"), ("honey_block", "stone"), ("smooth_stone", "stone"),
+           ("cobblestone", "stone")]
+
+
+class Shrinker:
+    def __init__(self, case: dict, verdict: dict, judge, budget: float = 600, log=lambda text: None):
+        self.case, self.verdict, self.judge, self.log = case, verdict, judge, log
+        self.signature = verdict["signature"]
+        self.deadline = time.time() + budget
+        self.tested = 0
+        self.ground = not case.get("tripwire", True)
+
+    def take(self, candidates: list[dict]) -> bool:
+        """Replace the case with the first candidate whose verdict has the signature."""
+        if not candidates or time.time() > self.deadline:
+            return False
+        verdicts = self.judge(candidates)
+        self.tested += len(candidates)
+        for candidate, verdict in zip(candidates, verdicts):
+            if verdict.get("signature") == self.signature:
+                self.case, self.verdict = candidate, verdict
+                return True
+        return False
+
+    def with_blocks(self, blocks: list) -> dict:
+        return {**self.case, "blocks": blocks}
+
+    def truncate(self) -> None:
+        ticks = min(self.case["ticks"], self.verdict["tick"] + 2)
+        candidate = {**self.case, "ticks": ticks, "inputs": [e for e in self.case["inputs"] if e[0] < ticks]}
+        if self.take([candidate]):
+            self.log(f"truncated to {ticks} ticks")
+
+    def near(self) -> None:
+        """Keep only the blocks within a distance of the cell that differs, the least distance that works."""
+        cx, cy, cz = self.verdict["cell"]
+        candidates = [self.with_blocks([b for b in self.case["blocks"] if max(abs(b[0] - cx), abs(b[1] - cy), abs(b[2] - cz)) <= r])
+                      for r in RADII]
+        candidates = [c for c in candidates if len(c["blocks"]) < len(self.case["blocks"])]
+        if self.take(candidates):
+            self.log(f"kept the {len(self.case['blocks'])} blocks nearest the cell")
+
+    def ddmin(self, key: str) -> None:
+        """Delta debugging over the case's list `key`, removing complements of ever finer parts."""
+        n = 2
+        while len(self.case[key]) >= 2 and time.time() < self.deadline:
+            items = self.case[key]
+            n = min(n, len(items))
+            size = len(items) / n
+            parts = [items[round(i * size):round((i + 1) * size)] for i in range(n)]
+            candidates = [{**self.case, key: [x for j, part in enumerate(parts) if j != i for x in part]} for i in range(n)]
+            if self.take(candidates):
+                n = max(n - 1, 2)
+                self.log(f"{key}: {len(self.case[key])} left")
+            elif n >= len(items):
+                break
+            else:
+                n = min(n * 2, len(items))
+        if len(self.case[key]) == 1 and self.take([{**self.case, key: []}]):
+            self.log(f"{key}: none left")
+
+    def simplify(self) -> None:
+        """Swap blocks for simpler ones, one at a time, as long as any swap is kept."""
+        while time.time() < self.deadline:
+            candidates = []
+            for i, (x, y, z, state) in enumerate(self.case["blocks"]):
+                name, props = states.split(state)
+                swaps = [states.join(new, props if new == "piston" else {}) for old, new in SIMPLER if old == name]
+                if name == "repeater" and props.get("delay", "1") != "1":
+                    swaps.append(states.join(name, {**props, "delay": "1"}))
+                if name == "comparator":
+                    swaps.append(states.join("repeater", {k: v for k, v in props.items() if k in ("facing", "powered")}))
+                for new in swaps:
+                    blocks = list(self.case["blocks"])
+                    blocks[i] = [x, y, z, new]
+                    candidates.append(self.with_blocks(blocks))
+            if not self.take(candidates):
+                break
+            self.log("simplified one block")
+
+    def crop(self) -> None:
+        candidate = cases_module.boxed(self.case, 2, self.ground)
+        if candidate["box"] != self.case["box"] and self.take([candidate]):
+            self.log(f"box cropped to {candidate['box']}")
+
+    def run(self) -> tuple[dict, dict]:
+        self.truncate()
+        self.near()
+        self.ddmin("blocks")
+        self.ddmin("inputs")
+        self.simplify()
+        self.ddmin("blocks")
+        self.crop()
+        return self.case, self.verdict
