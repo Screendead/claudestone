@@ -6,6 +6,7 @@ pub mod leaves;
 pub mod observer;
 pub mod piston;
 pub mod repeater;
+pub mod shape;
 pub mod torch;
 pub mod wire;
 
