@@ -435,15 +435,15 @@ STOPS = [5, 12, 20, 33, 47]
 
 def microscope_gate(sats: list[str], count: int) -> int:
     """The same cases on a server with the agent listing every tick and on one without it: the
-    frames must be the same in every cell, and at each checkpoint the agent's pending block
-    ticks must be the region files', in their order."""
+    frames must be the same in every cell and the saved worlds the same at each checkpoint, and
+    there the agent's pending block ticks must be the region files', in their order."""
     with_agent, without = sats[:2]
     if not microscope.loaded(with_agent) or microscope.loaded(without):
         print(f"{with_agent} must run with the agent and {without} without it")
         return 1
     began = time.time()
-    summary = {"cases": 0, "frames_differ": 0, "escaped": 0, "checkpoints": 0, "checkpoints_differ": 0, "pending_ticks": 0,
-               "first": []}
+    summary = {"cases": 0, "frames_differ": 0, "escaped": 0, "checkpoints": 0, "saved_worlds_differ": 0, "checkpoints_with_ticks": 0,
+               "pending_ticks": 0, "agent_ticks_differ": 0, "first": []}
     for seed in range(900, 900 + -(-count // 1000)):
         cases = generate.batch(seed, min(1000, count - summary["cases"]))
         groups = [list(range(i, min(i + 250, len(cases)))) for i in range(0, len(cases), 250)]
@@ -461,14 +461,18 @@ def microscope_gate(sats: list[str], count: int) -> int:
                     summary["first"].append(["frames", seed, i])
             for stop, point in a["checkpoints"].items():
                 summary["checkpoints"] += 1
+                summary["checkpoints_with_ticks"] += bool(point["block_ticks"])
                 summary["pending_ticks"] += len(point["block_ticks"])
+                if point["digest"] != b["checkpoints"][stop]["digest"]:
+                    summary["saved_worlds_differ"] += 1
+                    summary["first"].append(["saved world", seed, n, stop])
                 if point["agent_ticks"] != point["block_ticks"]:
-                    summary["checkpoints_differ"] += 1
-                    summary["first"].append(["checkpoint", seed, n, stop])
+                    summary["agent_ticks_differ"] += 1
+                    summary["first"].append(["agent ticks", seed, n, stop])
         print(f"seed {seed}: {summary}", flush=True)
     summary |= {"first": summary["first"][:10], "seconds": round(time.time() - began, 1),
-                "pass": summary["cases"] == count and not summary["frames_differ"] and not summary["checkpoints_differ"]
-                        and summary["pending_ticks"] > 0}
+                "pass": summary["cases"] == count and not summary["frames_differ"] and not summary["saved_worlds_differ"]
+                        and not summary["agent_ticks_differ"] and summary["checkpoints_with_ticks"] > 0}
     save(DATA / "results" / "microscope.json", summary)
     print(json.dumps(summary, indent=1))
     return 0 if summary["pass"] else 1

@@ -46,6 +46,8 @@ python -m scripts.oracle calibrate [C1 ...] [--sats dsat1,dsat2]   # the differe
 python -m scripts.oracle seeded [--sats ...] [--budget S]   # seeded-fault test: the old simulator against the server on oracle/directed/
 python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N]   # random planar cases, packed
 python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
+python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it
+python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)
 python -m scripts.watch {off,on} [player]...  # opt players out of / back into being watched (in game: /trigger watch_off, /trigger watch_on)
 python -m scripts.watch poses [--seconds N]   # read-only: each watch camera's steps, reversals, jerk
@@ -335,7 +337,13 @@ trace → `package` data pack.
   its cases can reach (their boxes grown by 13 cells, air from the surface up, the ground copied back from 16
   down) when it starts, when it ends and after a run that tripped a wire. It disables and deletes its pack
   and restores the gamerules it set (`random_tick_speed 0`, `block_drops false`, a raised
-  `max_command_sequence_length`) and the tick rate when it ends. `scripts/door2/subject.py` is the old Python simulator as a
+  `max_command_sequence_length`) and the tick rate when it ends. `microscope.py` and `tools/microscope/` are
+  the microscope, a Java agent that adds one call at each return of `ServerLevel.tick` and, while
+  `/srv/microscope/on` exists, writes the block ticks pending at the end of every tick to
+  `/srv/microscope/ticks.jsonl`; a run with `microscope: true` carries them at each checkpoint. It is built
+  on the laptop against `server/versions/` and `server/libraries/` into `server/microscope/`, and `start`
+  replaces a dsat's container with one that loads it (no AOT cache then, so about 10 s to boot). It is never
+  the judge and no test loads it: stop that dsat when done, since pytest takes any running one. `scripts/door2/subject.py` is the old Python simulator as a
   subject; `oracle/` holds the directed and control cases, shrunk cases and results.
 - `redstone/rcon.py`: the server writes every RCON client's output into one shared buffer
   (`DedicatedServer.runCommand`), so two clients' commands at once get each other's replies.
