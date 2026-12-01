@@ -103,8 +103,14 @@ def status(entry: dict, test_names: list[str] | None) -> str:
 
 
 def _misplaced(plot: str, name: str) -> bool:
-    """Reference rebuilds stand only in the references plot, and nothing else does."""
-    return name.startswith("ref_") != (plot == REFERENCES.name)
+    """Reference rebuilds stand only in the references plot, and nothing else does. Specs from
+    $REDSTONE_SPEC_PATH (outside library/) never stand on main: they may be private."""
+    if name.startswith("ref_") != (plot == REFERENCES.name):
+        return True
+    try:
+        return library.LIBRARY not in library.path_of(name).parents
+    except LookupError:
+        return False
 
 
 def title(plot: str, name: str, path=None) -> str:
