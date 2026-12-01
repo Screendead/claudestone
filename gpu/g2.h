@@ -412,7 +412,7 @@ G2_FN void g2_note(g2_case *k, int i) {
                               (unsigned long long)k->out[i] << 8 | (unsigned long long)k->dust[i] << 12 | (unsigned long long)k->t << 16));
 }
 // A tick's place in the scheduling order is its phase, times 4, plus a slot: 1 for the phase's ticks
-// as a set, 0 and 2 for an observer's tick known to come before or after them (g2_class).
+// as a set, 0 for an observer's turn-off, known to come before them (g2_class).
 G2_FN void g2_sched_slot(g2_case *k, int z, int when, int prio, int slot) {
   if (k->pend[z] >= 0) return;  // LevelChunkTicks.schedule drops a second tick for the same block
   k->pend[z] = (short)when; k->pm |= 1ULL << z; k->pp[z] = (signed char)prio; k->ps[z] = (unsigned short)(k->phase * 4 + slot);
@@ -536,7 +536,6 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
   unsigned char dust1[G2_MAXN], A1[G2_MAXN], B1[G2_MAXN], dustL[G2_MAXN], AL[G2_MAXN], BL[G2_MAXN];
   unsigned long long N = 0, inc = 0, dec = 0, spl = 0, tel = 0;  // tel: the nodes whose change sends updates
   unsigned long long sc = 0, obsoff = 0;  // nodes whose state changed (shape updates); observers turning off
-  int lockch = 0;
   k->phase++;
   for (int i = 0; i < n; i++) { on1[i] = k->on[i]; out1[i] = k->out[i]; }
   for (unsigned long long m = mem; m; m &= m - 1) {
@@ -644,27 +643,16 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       if (k->kind[z] == K_REP) {
         int l = k->B[z] > 0;
         if (l && !k->lock[z]) k->locks++;
-        if (l != k->lock[z]) { k->lock[z] = (unsigned char)l; g2_note(k, z); sc |= 1ULL << z; lockch = 1; }
+        if (l != k->lock[z]) { k->lock[z] = (unsigned char)l; g2_note(k, z); sc |= 1ULL << z; }
       }
   // Observers facing a cell that changed. One turning off in this group heard it before or after,
   // as the order has it: flagged. Otherwise one that is off with nothing queued starts a pulse.
-  // Facing the one member of the group, and with no lock moved (a lock change runs among the shape
-  // updates), its tick's place in the phase is known: a repeater, comparator or torch updates its
-  // neighbours before the shape updates go out (onPlace, or the update flag), so the observer's tick
-  // comes after the phase's others; an observer, driver or lamp sends its shape updates first.
-  int x = mem && !(mem & (mem - 1)) && !lockch ? g2_ctz(mem) : -1, xs = 1;
-  if (x >= 0) {
-    int kx = k->kind[x];
-    xs = (kx == K_REP || kx == K_CMP || g2_torch(kx)) ? 2 : (kx == K_OBS || kx == K_DRV || kx == K_LAMP) ? 0 : 1;
-  }
-  for (unsigned long long m = sc & ~k->shm; m; m &= m - 1) {
-    int w = g2_ctz(m);
-    for (unsigned long long o = k->wm[w]; o; o &= o - 1) {
+  for (unsigned long long m = sc & ~k->shm; m; m &= m - 1)
+    for (unsigned long long o = k->wm[g2_ctz(m)]; o; o &= o - 1) {
       int i = g2_ctz(o);
       if (obsoff >> i & 1) g2_flag(k, F_OBSERVER);
-      else if (!k->on[i] && k->pend[i] < 0) g2_sched_slot(k, i, G + 2, 0, w == x ? xs : 1);
+      else if (!k->on[i] && k->pend[i] < 0) g2_sched(k, i, G + 2, 0);
     }
-  }
   for (; spl; spl &= spl - 1) g2_split(k, g2_ctz(spl), G);
 }
 
