@@ -825,55 +825,58 @@ G2_FN int g2_run(g2_case *k, const g2_params *p, unsigned long long *s, g2_cmd *
   k->hash = 0x6A09E667F3BCC909ULL;
   if (!ok) { k->flags = 0; g2_flag(k, F_NOREST); return 0; }
   int nout = 0;
-  // Each tick is a list of groups, each run by the one call of g2_class: drivers due go off (each its
-  // own group, in order), an idle driver may go on, then the scheduled ticks due at t + 1. One call
-  // site keeps a GPU warp's cases together, whatever stage each is in.
-  for (k->t = 0; k->t < p->ticks && !k->flags; k->t++) {
-    int t = k->t, j = 0, st = 0;  // st: 0 drivers off, 1 a driver on, 2 ticks due, 3 groups, 4 done (5 without the lamp check)
-    unsigned long long cls[4], amb = 0;
-    unsigned char a0[G2_MAXN];
-    if (frames) g2_frame(k, frames + t * G2_CELLS);
-    for (;;) {
-      unsigned long long mem = 0;
-      int on = 0;
-      if (st == 0) {
-        for (; j < k->ndrv && !k->flags; j++) {
-          int nd = k->nid[k->drv[j]];
-          if (!(k->on[nd] && k->drv_off[j] == t)) continue;
-          if (nout >= G2_MAXCMD) { g2_flag(k, F_OVERFLOW); break; }
-          if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[j]; cmds_out[nout].on = 0; }
-          nout++;
-          mem = 1ULL << nd; j++;
-          break;
-        }
-        if (!mem) st = 1;
+  // One loop over the whole run, one group a pass, so a GPU warp's cases wait for each other only at
+  // the end of the run, not at each tick. A tick's groups, each run by the one call of g2_class:
+  // drivers due go off (each its own group, in order), an idle driver may go on, then the scheduled
+  // ticks due at t + 1.
+  int t = 0, j = 0, st = 0;  // st: 0 drivers off, 1 a driver on, 2 ticks due, 3 groups, 4 done (5 without the lamp check)
+  unsigned long long cls[4] = {0, 0, 0, 0}, amb = 0;
+  unsigned char a0[G2_MAXN];
+  if (frames && p->ticks > 0) g2_frame(k, frames);
+  while (t < p->ticks && !k->flags) {
+    unsigned long long mem = 0;
+    int on = 0;
+    if (st == 0) {
+      for (; j < k->ndrv && !k->flags; j++) {
+        int nd = k->nid[k->drv[j]];
+        if (!(k->on[nd] && k->drv_off[j] == t)) continue;
+        if (nout >= G2_MAXCMD) { g2_flag(k, F_OVERFLOW); break; }
+        if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[j]; cmds_out[nout].on = 0; }
+        nout++;
+        mem = 1ULL << nd; j++;
+        break;
       }
-      if (!mem && st == 1) {
-        st = 2;
-        if (!k->flags && t < p->ticks - p->quiet && g2_below(s, 256) < p->p_on) {
-          int jj = g2_below(s, k->ndrv), nd = k->nid[k->drv[jj]];
-          if (!k->on[nd]) {
-            if (nout >= G2_MAXCMD) g2_flag(k, F_OVERFLOW);
-            else {
-              if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[jj]; cmds_out[nout].on = 1; }
-              nout++;
-              k->drv_off[jj] = (unsigned char)(t + 1 + g2_below(s, p->max_len));
-              mem = 1ULL << nd; on = 1;
-            }
+      if (!mem) st = 1;
+    }
+    if (!mem && st == 1) {
+      st = 2;
+      if (!k->flags && t < p->ticks - p->quiet && g2_below(s, 256) < p->p_on) {
+        int jj = g2_below(s, k->ndrv), nd = k->nid[k->drv[jj]];
+        if (!k->on[nd]) {
+          if (nout >= G2_MAXCMD) g2_flag(k, F_OVERFLOW);
+          else {
+            if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[jj]; cmds_out[nout].on = 1; }
+            nout++;
+            k->drv_off[jj] = (unsigned char)(t + 1 + g2_below(s, p->max_len));
+            mem = 1ULL << nd; on = 1;
           }
         }
       }
-      if (!mem && st == 2) st = (!k->flags && g2_due(k, t + 1, cls, &amb, a0)) ? 3 : 5;
-      if (!mem && st == 3) { mem = g2_group(k, cls); if (!mem) st = 4; }
-      if (!mem) break;
+    }
+    if (!mem && st == 2) st = (!k->flags && g2_due(k, t + 1, cls, &amb, a0)) ? 3 : 5;
+    if (!mem && st == 3) { mem = g2_group(k, cls); if (!mem) st = 4; }
+    if (mem) {
       g2_class(k, mem, st == 3 ? t + 1 : t, on);
       if (st == 3) {
         int cnt = 0;
         for (unsigned long long m = mem; m; m &= m - 1) cnt++;
         k->ticks_run += (unsigned)cnt; k->multi += cnt > 1;
       }
+      continue;
     }
     if (st == 4) g2_amb_end(k, amb, a0);
+    k->t = ++t; j = 0; st = 0;
+    if (frames && t < p->ticks && !k->flags) g2_frame(k, frames + t * G2_CELLS);
   }
   if (!k->flags) { if (frames) g2_frame(k, frames + p->ticks * G2_CELLS); g2_mixstate(k); }
   return nout;
