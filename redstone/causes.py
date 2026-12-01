@@ -36,6 +36,10 @@ def _simrig():
     return simrig
 
 
+def supported(state: str) -> bool:
+    return _simrig().redsim.Sim.supported(state.split("{", 1)[0])
+
+
 @dataclass
 class Event:
     i: int
@@ -67,6 +71,20 @@ class Log:
 
     def parent(self, e: Event) -> Event | None:
         return self.events[e.parent] if e.parent >= 0 else None
+
+    def sibling_change(self, e: Event) -> Event | None:
+        """For an update from block X: X's change that sent it, when X changed in the same frame
+        and sent its updates after its own change returned (dust, commands)."""
+        if not hasattr(self, "_by_parent"):
+            self._by_parent = {}
+            for x in self.events:
+                if x.kind == "B":
+                    self._by_parent.setdefault((x.parent, x.pos), []).append(x)
+        found = None
+        for x in self._by_parent.get((e.parent, e.other), []):
+            if x.i < e.i:
+                found = x
+        return found
 
     def changes(self, pos=None):
         return [e for e in self.events if e.kind == "B" and (pos is None or e.pos == pos)]
@@ -111,7 +129,7 @@ def find_spec(name: str) -> fileformat.Spec:
         return fileformat.load(name)
     try:
         return fileformat.load(library.path_of(name))
-    except (KeyError, FileNotFoundError, ValueError) as e:
+    except (LookupError, FileNotFoundError, ValueError) as e:
         raise SystemExit(f"no spec {name!r}: {e}") from None
 
 
@@ -231,6 +249,9 @@ def chain(log: Log, e: Event) -> list[Hop]:
         links, p = [], log.parent(cur)
         while p is not None and p.kind != "B" and p.kind != "C":
             links.append(p)
+            if p.kind in "NU" and (b := log.sibling_change(p)) is not None:
+                p = b
+                break
             p = log.parent(p)
         hops.append(Hop(cur, describe_link(log, cur, links, p)))
         if p is None or p.kind == "C":

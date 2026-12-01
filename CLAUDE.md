@@ -33,6 +33,9 @@ python -m scripts.lint [<spec>]          # offline checks, whole library by defa
 python -m scripts.try <spec> [--test NAME]... [--trace]   # lint + run on a satellite
 REDSTONE_SPEC_PATH=<dir> python -m scripts.try <spec>   # also find specs in <dir> (laid out like library/, plot from the folder name, not in INDEX.md)
 python -m scripts.look {trace <spec> <test> [--cells a,b] [--from T --to T] [--levels],world <plot> [--y N]}   # read a trace or the live blocks
+python -m scripts.why <spec> [<test>] {"<question>",--cell x,y,z|name [--tick T] [--why-not],--first-diff <spec>}   # cause chain on redsim
+python -m scripts.duty <spec> [--test T] [--json FILE|-]   # each block's jobs (powers, conducts, supports, moved, ...); one-job blocks
+python -m scripts.why_check --sat dsatN <spec>...   # redsim's causal log against the microscope's update order
 python -m scripts.servers {start,stop,status} [laptop|docker|all]   # satellites
 python -m redstone.docker_sats {start,stop,status} [dsatN]...   # Docker satellites only
 python -m scripts.satellite_image        # rebuild the Docker satellite image on the desktop

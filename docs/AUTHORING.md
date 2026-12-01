@@ -41,6 +41,53 @@ Run a CPU-heavy offline search (pysat, brute force) on the desktop, not the lapt
 `python -m scripts.remote_run <dir> --jobs N -- python3 script.py`. Its container has python3,
 pyyaml and python-sat; anything else goes in a `requirements.txt` in `<dir>`.
 
+## Why, and who does what
+
+Two offline tools run a test on the simulator (`redsim/`, the same 26.3 rules; seconds, no
+server) with its causal log on: for every state change, the change, update, scheduled tick,
+block event or piston move it came from, back to the harness command that started it.
+
+```sh
+python -m scripts.why <spec> [<test>] "why is out on at t32"     # a cell name or x,y,z, and tN
+python -m scripts.why <spec> <test> --cell out --tick 32        # the same, structured
+python -m scripts.why <spec> <test> --cell piston --why-not     # why it did not change
+python -m scripts.why <spec> <test> --first-diff <other spec>   # where two builds first act differently
+python -m scripts.duty <spec> [--test T] [--json FILE|-] [--all]   # each block's jobs over the tests
+```
+
+`why` prints a cause chain like a call stack, the asked change first, with what powers the cell
+(direct, `strong` or `weak` through a block, `qc`, dust) and each link (neighbour update, update
+through a block, scheduled tick with its delay and when it was queued, a piston's block event,
+a moving block landing, carried by glue from a slime or honey block). Runs of dust are one line;
+`--depth N` or `--full` shows more than 8 changes, `--list` every change of the cell. Ticks are
+the trace's: steps start after the settle (20 ticks unless the test sets one).
+
+```
+redstone_lamp @5,1,0 (out) lit=true at t22
+       powered by repeater @4,1,0 (direct, 15)
+  <- repeater @4,1,0 powered=true at t22
+       via scheduled tick (queued t20, delay 2) <- neighbour update
+  <- dust x3 @3,1,0 .. @1,1,0 power 13..15 at t20
+  <- harness: drive 0 1 0 on (input a) at t20
+```
+
+`--why-not` says whether the cell was ever powered and by what, whether an update reached it
+after (a block powered only by quasi-connectivity that hears no update is a BUD), and every
+refused piston move with the block in the way (`blocked: immovable`, `blocked: push limit 12`).
+`--first-diff` runs both specs on the same test name and shows, for the first tick where a cell
+changes differently, the chain on each side.
+
+`duty` counts each design block's jobs (fixtures left out): powers X, conducts (dust, or a solid
+block signal goes through), qc, supports X, moved, carried by glue, carries, triggers observer,
+observes, stops a piston, delays, inverts, moves (a piston), output. The table lists the fewest
+jobs first: a block with one job is a merge candidate (could a neighbour do it as well as its
+own?), one with none did nothing the tests saw. `--json` gives the same per block, in spec
+coordinates, for a render to colour by.
+
+Both refuse a spec the simulator does not model (levers, buttons, entities, door probes, a few
+blocks) and say why. The chain is what made the cell re-check, which is not always everything
+holding it; the power line shows what holds it.
+
 ## File
 
 `library/<family>/<name>.redstone.yaml`; `name` is unique across the library.

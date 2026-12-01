@@ -494,6 +494,10 @@ impl Level {
                 self.cause_enter_run('E', e.pos, e.block, e.a, e.b);
                 blocks::trigger_event(self, state, e.pos, e.a, e.b);
                 self.cause_leave();
+            } else if self.cause.is_some() {
+                // Dropped: the block changed since it was queued. Logged as run, as the microscope does.
+                self.cause_enter_run('E', e.pos, e.block, e.a, e.b);
+                self.cause_leave();
             }
         }
     }

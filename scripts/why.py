@@ -152,6 +152,10 @@ def first_diff(a_spec, a_test, b_spec, b_test, depth) -> list[str]:
             for side, log, ev in (("A", logs[0], a.get(p)), ("B", logs[1], b.get(p))):
                 if ev is None:
                     lines.append(f"  {side}: {short(log.state_at(p, t))} {at(p)} did not change (stays {log.state_at(p, t)})")
+                    pending = [e for e in log.events if e.kind == "P" and e.pos == p and e.tick <= t
+                               and not any(x.kind == "S" and x.parent == e.i and x.tick <= t for x in log.events)]
+                    for e in pending:
+                        lines.append(f"     a tick is pending: queued {tick_text(e.tick)}, delay {e.text.split()[1]}")
                     continue
                 lines.append(f"  {side}:")
                 lines += ["    " + line for line in causes.render(log, causes.chain(log, ev), depth)]
