@@ -289,6 +289,10 @@ gate0 reads d through one dust at its back and subtracts s on its side |
 | door16_quart_slice4 | 74x22x46 | 74888 | 4829 | - | piston_based, entityless | QUART-seamless in-plane piston door slice: 4 row pairs (rows 4-11), 5 columns per half, both halves, one input |
 | door16_shuttle_band | 9x4x6 | 216 | 22 | - | piston_based, entityless | One shuttle band for an in-plane 16x16 door |
 | door_2x2_flush_harness_check | 12x4x4 | 192 | 56 | - |  | Harness check for door tests |
+| extender_up4_plain_drivers | 3x8x3 | 72 | 32 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block on the top piston): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 12 gt) |
+| extender_up4_rod | 38x14x39 | 20748 | 711 | - |  | A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every piston and wire stays below the floor |
+| extender_up4_rod_drivers | 3x10x3 | 90 | 36 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block carried on a 4-block honey rod): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 12 gt) |
+| extender_up4_rod_lever | 38x14x40 | 21280 | 712 | - |  | A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every piston and wire stays below the floor |
 | ref_legden_fastest_10x10 | 44x22x14 | 13552 | 8616 | - | piston_based, observer_based, entityless | Our rebuild of a published door: LegDen's fastest 10x10 seamless piston door (video https://youtu.be/bZtwoJV967k, finished 02.06.2026; layout inspiration credited by LegDen to JensundLars, parkertoo and FPSL), block for block from LegDen's downloadable world (Java 1.21.11), saved open: 8,516 blocks in 44x22x14, of which 1843 observers, 1055 sticky pistons, 629 pistons |
 
 ## doorbell_jingle
@@ -462,6 +466,7 @@ to up (9,2,7) |
 | dust_update_order_locational | 37x2x16 | 1184 | 725 | - | piston_based, flat, entityless | Two pistons on an equal dust fork (redstone_experiments off) fire in an order set by position, not design: an identical copy 12 blocks away picks the other side; tie-break with repeaters |
 | falling_block_update_and_break | 7x2x1 | 14 | 9 | - | pistonless, survival_friendly | Sand falls 2 game ticks after any placement or update (a plain setblock too; only setblock strict leaves it floating), and landing in a torch or slab cell drops it as an item |
 | furnace_power_locks_three_hoppers | 3x4x1 | 12 | 7 | - | container_based, compact | A repeater pointing into a furnace locks the hoppers above, beside and below it in the same update, and leaves a dropper two blocks above the furnace untriggered; so one repeater per furnace locks a furnace array slice's input tap, fuel tap and output hopper |
+| honey_block_does_not_conduct | 3x2x3 | 18 | 12 | - |  | A repeater pointing into a honey block does not power the sticky piston on its far side; with stone in its place the piston fires (control) |
 | hopper_chain_first_hop_cooldown | 4x2x2 | 16 | 16 | - | container_based, tick_accurate, lightless, pistonless, entityless, flat, survival_friendly | A lone item moves one hop down a hopper chain every 7 gt (not 8), in either build direction; a source hopper emits one item per 8 gt, so a stream arrives 8 gt apart |
 | hopper_chain_rate_container_steps | 7x3x1 | 21 | 15 | - | compact, container_based | A chest over two hoppers into a chest moves one item every 8 gt; also the live check of the insert, expect_items and throughput steps (fresh containers, comparator updates, shulker components) |
 | hopper_lock_instant_accepts_input | 3x3x3 | 27 | 9 | - | container_based, lockable, entityless, survival_friendly | A powered hopper locks in the same tick and stops pushing and pulling but still accepts items from the hopper feeding it; it is not quasi-powered (a piston beside it is) |
@@ -612,6 +617,12 @@ east face |
 | or_vertical_spiral | 4x6x4 | 96 | 16 | 0 | ultrafast, instant, vertical, stackable, lightless, silent, pistonless, entityless, analog, survival_friendly, reset_safe | Vertical n-input OR in a 2x2 column, zero delay and isolated |
 | or_wide_instant | 5x3x3 | 45 | 18 | 0 | ultrafast, instant, compact, tileable, lightless, silent, pistonless, entityless, analog, survival_friendly, reset_safe | n-input OR with zero delay and full isolation, tileable along x |
 | or_wide_repeater | 5x2x2 | 20 | 18 | 2 | fast, compact, tileable, flat, horizontal, lightless, silent, pistonless, entityless, survival_friendly, reset_safe | n-input OR as a flat bus: a dust line along x with one repeater per input pointing into it from the south |
+
+## pulse
+
+| variant | size | volume | blocks | delay | traits | summary |
+|---|---|---|---|---|---|---|
+| falling_edge_comparator_4gt | 3x2x5 | 30 | 23 | - | compact | A 4 gt pulse on the falling edge only: a subtract comparator whose rear reads the input 8 gt late and its side 4 gt late; nothing on the rise |
 
 ## pulse_extender
 
