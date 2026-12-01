@@ -21,7 +21,9 @@
 #define D_FIRE 160   // piston events of a firing candidate, both phases
 
 // Each phase lasts phase ticks; toggles and events fall in its first cmdt, then everything lands.
-typedef struct { int w, h, m, phase, cmdt; } door_geo;
+// drive: a firing candidate is scored as the driver commands a flat harness case places (door_eval's
+// how 3), so every hit can be checked on the server; otherwise as piston events.
+typedef struct { int w, h, m, phase, cmdt, drive; } door_geo;
 // Iterations without improvement before a chain restarts; random moves applied to a seed at a restart.
 typedef struct { int miss, hit, perturb; } door_lim;
 
@@ -415,8 +417,9 @@ G1_FN void door_eval(const door_geo *g, const door_cand *d, door_res *r, int tra
 // can shrink after them), 1 per open and close tick. A miss, above
 // every hit: 32 per doorway cell left, 8 per cell not restored, 16 if anything still moves when open.
 G1_FN int door_score(const door_geo *g, const door_cand *d, door_res *r) {
-  door_eval(g, d, r, 0, 0, 0, 0);
-  if (r->hit) door_eval(g, d, r, 1, 0, 0, 0);
+  int how = d->fire && g->drive ? 3 : 0;
+  door_eval(g, d, r, 0, 0, 0, how);
+  if (r->hit) door_eval(g, d, r, 1, 0, 0, how);
   int wh = g->w * g->h;
   if (r->flags) r->energy = 4096 + 32 * wh + 1024;
   else if (!r->hit) r->energy = 4096 + 32 * r->door_left + 8 * (r->mismatch < 64 ? r->mismatch : 64) + (r->moving ? 16 : 0);
