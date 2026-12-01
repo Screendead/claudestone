@@ -36,7 +36,19 @@ import java.util.Map;
 public final class Agent {
     /** Probe.`probe` is called as `method` is entered, with the receiver (if any) and the
      *  arguments, or, `atReturn`, at each of its returns with the receiver alone. */
-    private record Hook(String method, String descriptor, String probe, boolean atReturn) {}
+    private static final class Hook {
+        final String method;
+        final String descriptor;
+        final String probe;
+        final boolean atReturn;
+
+        Hook(String method, String descriptor, String probe, boolean atReturn) {
+            this.method = method;
+            this.descriptor = descriptor;
+            this.probe = probe;
+            this.atReturn = atReturn;
+        }
+    }
 
     private static final String POS = "Lnet/minecraft/core/BlockPos;";
     private static final String BLOCK = "Lnet/minecraft/world/level/block/Block;";
@@ -89,9 +101,9 @@ public final class Agent {
                 }
                 CodeTransform calls = CodeTransform.ACCEPT_ALL;
                 for (Hook hook : HOOKS.get(name)) {
-                    if (method.methodName().equalsString(hook.method()) && method.methodType().equalsString(hook.descriptor())) {
+                    if (method.methodName().equalsString(hook.method) && method.methodType().equalsString(hook.descriptor)) {
                         calls = calls.andThen(call(hook, method.flags().has(AccessFlag.STATIC)));
-                        done.add(hook.probe());
+                        done.add(hook.probe);
                     }
                 }
                 builder.transformMethod(method, MethodTransform.transformingCode(calls));
@@ -108,7 +120,7 @@ public final class Agent {
     }
 
     private static CodeTransform call(Hook hook, boolean isStatic) {
-        List<ClassDesc> parameters = hook.atReturn() ? List.of() : MethodTypeDesc.ofDescriptor(hook.descriptor()).parameterList();
+        List<ClassDesc> parameters = hook.atReturn ? List.of() : MethodTypeDesc.ofDescriptor(hook.descriptor).parameterList();
         List<ClassDesc> passed = new ArrayList<>();
         if (!isStatic) {
             passed.add(ConstantDescs.CD_Object);
@@ -128,19 +140,19 @@ public final class Agent {
                     code.loadLocal(kind, slot);
                     slot += kind.slotSize();
                 }
-                code.invokestatic(PROBE, hook.probe(), probe);
+                code.invokestatic(PROBE, hook.probe, probe);
             }
 
             @Override
             public void atStart(CodeBuilder code) {
-                if (!hook.atReturn()) {
+                if (!hook.atReturn) {
                     emit(code);
                 }
             }
 
             @Override
             public void accept(CodeBuilder code, CodeElement element) {
-                if (hook.atReturn() && element instanceof ReturnInstruction) {
+                if (hook.atReturn && element instanceof ReturnInstruction) {
                     emit(code);
                 }
                 code.with(element);
