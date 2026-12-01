@@ -1,5 +1,5 @@
 """Run library specs through redstone.spec.run on SimRig and compare with the server's last
-result (traces/<spec>/<test>.json in the repo, or $REDSIM_SERVER_TRACES: no failures = passed).
+result (traces/<spec>/<test>.json in the repo, or the dirs in $REDSIM_SERVER_TRACES, first found: no failures = passed).
 
     python py/run_specs.py <spec>... | --all-supported
 
@@ -20,12 +20,13 @@ from redstone.harness import BUTTON_TICKS  # noqa: E402,F401
 import os
 
 REPO = Path(__file__).resolve().parents[2]
-SERVER_TRACES = Path(os.environ.get("REDSIM_SERVER_TRACES", REPO / "traces"))
+# Searched in order: the first that holds a test's trace is used.
+SERVER_TRACES = [Path(d) for d in os.environ.get("REDSIM_SERVER_TRACES", str(REPO / "traces")).split(os.pathsep)]
 spec_module.TRACE_DIR = Path(__file__).resolve().parent.parent / "target/sim-traces"
 
 
 def server_trace(name, test):
-    p = SERVER_TRACES / name / f"{test}.json"
+    p = next((d / name / f"{test}.json" for d in SERVER_TRACES if (d / name / f"{test}.json").exists()), SERVER_TRACES[0] / name / f"{test}.json")
     return (json.loads(p.read_text()), p.stat().st_mtime) if p.exists() else (None, 0)
 
 
