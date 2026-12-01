@@ -527,10 +527,7 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
 ```
 
 ## Next, by what the data says
-- **Comparator priority:** the load barely tests it (the mutation shows in 7 of 10,000 cases). Add a
-  motif of a comparator feeding a diode beside other ticks of its tick.
-- **Lamps:** most flags are `lamp_race`. A lamp holds no signal, so the possible second tick could
-  be followed exactly (two lamp states), not flagged.
+- **Comparator priority** and **lamps**: done, in "G2 widened" below.
 - **Observers:** an observer's pulse is a scheduled tick (priority 0, 2 ticks) set off by a shape
   update, not a neighbour update. Its watched cell is static here, so the same set argument applies
   once shape updates are in the masks. It is the natural next part.
@@ -540,6 +537,69 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
   needs, but block events and moving blocks change the netlist itself.
 - **Speed:** the 12-thread twin, once the search CPUs are free, for a measured ratio. Beyond that,
   divergence: the `--same` probe puts the ceiling at about 5x the present rate.
+
+# G2 widened: lamps told early, comparator priority (2026-12-01)
+
+**What changed** (`g2.h`; results differ from the header above, so the chain below is new):
+- **Lamps.** A lamp lit and unpowered may queue a second tick if it is told before its power arrives.
+  - The header above raised `lamp_race` whenever that was possible.
+  - Every change tells its readers after it is made. So a change that itself powers the lamp (one of
+    the lamp's inputs, giving it power once made) can never tell it early.
+  - Only a telling change that does not power the lamp leaves the order open (`g2_early`).
+- **Both worlds, where the order is open.** A lamp holds no signal and updates no neighbour, so the
+  world with the extra tick differs from the one without only in that lamp.
+  - The lamp is followed in both: a shadow node, a copy of the lamp with the tick queued.
+  - A frame where the two show the lamp differently is flagged; the shadow is dropped once they agree.
+  - On 200,000 cases this frees only 5 of 1,322 `lamp_race` cases: where the order is open, the two
+    worlds almost always show a different lamp in a later frame.
+- **Due ticks keep their phase.** A tick taken off the pending list for this tick is grouped by the
+  phase that queued it, even if the block queues a new tick before it runs (a lamp told while its
+  own tick is due).
+  - This changes the trace hash of 766 unflagged cases in 10^6 (seed `0x5EED`), and no frame: redsim
+    agrees with both orders on the 327 such cases in 400,000 (seed 7, three origins, mirrored).
+- **Generator:** a fourth motif, a comparator feeding a repeater (into its rear, or its side, which
+  locks it), so the comparator's tick lands among the repeater's ticks.
+
+**Flag rate: 0.77% -> 0.21%** (GPU, 10^7 cases). Per 10^6 cases:
+| Flag | Merged header | Widened |
+|---|---|---|
+| `lamp_race` | 6,442 | 949 |
+| `two_inputs` | 780 | 788 |
+| `member` | 384 | 348 |
+| `mixed`, `burnout`, `no_rest` | 26 | 19 |
+
+## Proof chain (pass)
+- **Kernel against twin.** 10^6 cases: the GPU's `g2_gpu.bin` and the desktop twin's (2 threads, in
+  the same container) are the same bytes (`cmp`). Checksum `955dd302b5287fec`, the laptop twin's
+  too.
+- **Twin against redsim.** 10,000 cases (seed 13, ids 0..9999), each at three origins and mirrored
+  (60,000 runs): **9,977 unflagged, 0 differ, every placement at rest.** Result file:
+  `results/g2_redsim_13_0_10000.json`.
+- **The cases the lamp rule frees.** Of seed 7's first 400,000 cases, the merged header flags 2,127
+  that the widened one does not (`results/g2_lamp_freed_7.txt`). Each was run in redsim at five
+  origins, mirrored at each (21,270 runs): **0 differ** (`results/g2_redsim_7_ids_g2_lamp_freed_7.json`).
+- **Twin against the server.** The same 10,000 cases as differential-harness cases on dsat6, 250 to a
+  world, every cell of the box on every tick: **10,000 judged, none skipped, 9,977 unflagged, 0
+  differ.** 609,087 frames, 1,533 s. Result file: `results/g2_server_13_0_10000.json`.
+- **Mutations are caught** (redsim, one origin unless noted):
+  - **The lamp rule.** Never seeing an early tell, so never splitting: 53 of the 385 cases that
+    still carry `lamp_race` alone (seed 7, five origins, mirrored) differ.
+  - **Comparator priority.** Every comparator at Normal priority: 21 of 10,000 cases differ (seed 11).
+    The merged header's load showed 7; the motif triples it.
+
+## Speed
+In one `--gpus` container: GPU 1.162e6 cases/s, twin 1 thread 1.71e4 to 1.75e4, so **5.6x** the
+12 x 1-thread bound. The merged speed header gave 1.151e6 in the same container.
+
+## How to rerun
+```
+(cd redsim && cargo build --release --bin g2ref)
+python gpu/g2_authority.py redsim --seed 13 --count 10000 --origins 3 --mirror
+python gpu/g2_authority.py redsim --seed 7 --ids gpu/results/g2_lamp_freed_7.txt --origins 5 --mirror
+python gpu/g2_authority.py server --sat dsat6 --seed 13 --count 10000
+sh gpu/g2_make.sh
+python -m scripts.remote_run gpu/g2bench --gpus --jobs 2 --memory 4g -- sh run.sh sh g2_diag.sh ""
+```
 
 # Door screen: seeded compaction (2026-12-01)
 
@@ -551,6 +611,8 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
 - **Server check of a firing candidate.** `door.case` places its events as driver commands (extend sets the redstone block, retract clears it). `door.as_drivers` runs those commands on the twin and compares every frame with the firing run; `door_authority.py` places a candidate only on the planes (`--planes`, now also `flat`) where they agree with no flag. On a standing wall a driver quasi-powers the piston under the one it drives, so a mechanism with stacked pistons is placeable only flat. G1's flat and wall models are the same apart from that check (both were checked against the server on 10^4 cases each).
 - `door_gpu.py search` reports the lowest energy a chain has reached at a launch's end (`best energy`), which shows progress while nothing hits.
 
+- **Drive mode** (`--drive`, geo's sixth number). A firing search can be scored on events that no fixed wiring could give: an event at a cell fires whatever piston stands there, and a piston pushed into a cell whose driver is still on is not fired. A first seeded 4x4 search did this. Its frontier points flagged as driver commands, so none could be placed. With `--drive`, a firing candidate is scored as the driver commands a flat harness case places (`door_eval`'s how 3). The search still mutates events, but every hit can be checked on the server.
+
 ## Proof chain (COMPUTED)
 - **Kernel equals twin**, 16,384 chains × 256 iterations each, `cmp` byte-identical, GPU against the laptop's `door_twin`:
 
@@ -559,8 +621,9 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
 | 2x2, random, phase 16 | `4e87be96dbf96d92` |
 | 2x2 firing seed `seeds/door_2x2.json`, perturb 3 | `17e3e44ca3964562` |
 | 3x3, random, phase 24 (settle 4) | `460c7adce39a4cda` |
+| 2x2 firing seed, perturb 3, `--drive` | `3b4bb85d4f5b8a02` |
 
-  The same check passed on a 4x4 firing seed kept out of the repo (phase 32, 138 events) at perturb 0 and 2; at perturb 0 all 16,384 chains hit on their first evaluation, so the seed reproduces.
+  The same check passed on a 4x4 firing seed kept out of the repo (phase 32, 138 events) at perturb 0 and 2, and at perturb 2 with `--drive`; at perturb 0 all 16,384 chains hit on their first evaluation, so the seed reproduces.
 - **The 2x2 seed** (`seeds/door_2x2.json`: the 2x2 door above as four pulls and four pushes) scores box 12, 4 pistons, 1 + 3 ticks, as the toggle version does. As driver commands it is placeable on all three planes, and on dsat6 the server agreed with the twin on every cell of both layers on every frame, flat and on both walls (`results/door_authority_firing_seed_2x2.json`, 3 of 3).
 
 ## How to rerun
