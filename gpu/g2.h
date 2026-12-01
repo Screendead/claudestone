@@ -744,11 +744,13 @@ G2_FN void g2_put(g2_case *k, int x, int z, unsigned short v) {
   k->c[i] = v;
 }
 // Small motifs the plain draw rarely makes: a repeater locked by another from its side; a torch on a
-// block that a repeater powers; a comparator with dust at its side.
+// block that a repeater powers; a comparator with dust at its side; a comparator feeding a repeater
+// (into its rear or its side), so the comparator's tick takes the higher priority and lands among
+// the repeater's ticks.
 G2_FN int g2_motifs(g2_case *k, unsigned long long *s, unsigned char *fed) {
   int m = 1 + g2_below(s, 4), nf = 0;
   for (int j = 0; j < m; j++) {
-    int kind = g2_below(s, 3), f = 2 + g2_below(s, 4), x = 1 + g2_below(s, G2_W - 2), z = 1 + g2_below(s, G2_D - 2);
+    int kind = g2_below(s, 4), f = 2 + g2_below(s, 4), x = 1 + g2_below(s, G2_W - 2), z = 1 + g2_below(s, G2_D - 2);
     int sd = g2_below(s, 2) ? g2_cw(f) : g2_opp(g2_cw(f)), sx = x + g2_dx(sd), sz = z + g2_dz(sd);
     if (kind == 0) {
       g2_put(k, x, z, (unsigned short)(K_REP | f << 4 | g2_below(s, 4) << 7));
@@ -761,10 +763,17 @@ G2_FN int g2_motifs(g2_case *k, unsigned long long *s, unsigned char *fed) {
       k->c[g2_nb(i, D_UP)] = K_TORCH;
       g2_put(k, sx, sz, (unsigned short)(K_REP | sd << 4 | g2_below(s, 4) << 7));
       fed[nf++] = (unsigned char)g2_at(sx, 1, sz);
-    } else {
+    } else if (kind == 2) {
       g2_put(k, x, z, (unsigned short)(K_CMP | f << 4 | g2_below(s, 2) << 7));
       g2_put(k, sx, sz, K_DUST);
       fed[nf++] = (unsigned char)g2_at(x, 1, z);
+    } else {
+      // The repeater in front reads the comparator from its rear, or from its side (and is locked).
+      int fx = x - g2_dx(f), fz = z - g2_dz(f), rf = g2_below(s, 2) ? f : sd;
+      if (fx < 0 || fx >= G2_W || fz < 0 || fz >= G2_D) continue;
+      g2_put(k, x, z, (unsigned short)(K_CMP | f << 4 | g2_below(s, 2) << 7));
+      g2_put(k, fx, fz, (unsigned short)(K_REP | rf << 4 | g2_below(s, 4) << 7));
+      fed[nf++] = (unsigned char)g2_at(x, 1, z); fed[nf++] = (unsigned char)g2_at(fx, 1, fz);
     }
   }
   g2_fix(k);
