@@ -198,18 +198,25 @@ pub fn update_from_neighbour_shapes(level: &mut Level, state: BlockState, pos: B
     s
 }
 
-// Block-entity hooks: the moving piston and containers arrive with their tiers.
+// Block-entity hooks: the moving piston's data and ticker, and containers, arrive with their tiers.
 pub fn should_changed_state_keep_block_entity(_new: BlockState, _old: BlockState) -> bool {
     false
 }
-pub fn pre_remove_side_effects(_level: &mut Level, _pos: BlockPos, _old: BlockState) {}
+pub fn pre_remove_side_effects(_level: &mut Level, _be: usize, _pos: BlockPos, _old: BlockState) {}
 pub fn is_rail(_b: Block) -> bool {
     false
 }
+/// BlockEntity.isValidBlockState: the block entity type accepts the state's block.
 pub fn block_entity_valid_for(be: &BlockEntity, state: BlockState) -> bool {
     be.state.block() == state.block()
 }
 pub fn new_block_entity(pos: BlockPos, state: BlockState) -> Option<BlockEntity> {
-    Some(BlockEntity { pos, state, removed: false, ticks: false })
+    Some(BlockEntity { pos, state, removed: false })
 }
-pub fn tick_block_entity(_level: &mut Level, _pos: BlockPos) {}
+/// BlockState.getTicker is non-null (on the server).
+pub fn has_ticker(state: BlockState) -> bool {
+    state.is(kinds().moving_piston)
+}
+pub fn tick_block_entity(_level: &mut Level, _be: usize, _pos: BlockPos, state: BlockState) {
+    unimplemented!("block entity ticker for {}", state.block().name());
+}

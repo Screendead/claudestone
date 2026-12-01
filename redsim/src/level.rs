@@ -48,21 +48,20 @@ pub struct BlockEventData {
     pub b: i32,
 }
 
-/// A block entity. Only the identity and removal matter to the skeleton; the moving piston's
-/// fields arrive with the piston tier.
+/// A block entity. Only identity, state and removal matter to the skeleton; the moving
+/// piston's fields arrive with the piston tier.
 #[derive(Clone, Debug)]
 pub struct BlockEntity {
     pub pos: BlockPos,
     pub state: BlockState,
     pub removed: bool,
-    pub ticks: bool,
 }
 
-/// A TickingBlockEntity wrapper; rebound in place when its position's ticker is replaced.
+/// LevelChunk.RebindableTickingBlockEntityWrapper: bound to a block entity, or to NULL_TICKER
+/// (None), which reports itself removed.
 #[derive(Clone, Debug)]
-pub struct Ticker {
-    pub pos: BlockPos,
-    pub removed: bool,
+pub struct TickerWrapper {
+    pub bound: Option<usize>,
 }
 
 pub struct Level {
@@ -76,9 +75,14 @@ pub struct Level {
     pub block_events: VecDeque<BlockEventData>,
     block_event_set: HashSet<BlockEventData>,
     pub block_ticks: LevelTicks,
-    pub block_entities: HashMap<BlockPos, BlockEntity>,
-    pub block_entity_tickers: Vec<Ticker>,
-    pub pending_block_entity_tickers: Vec<Ticker>,
+    /// Every block entity ever created; LevelChunk.blockEntities maps positions into it.
+    pub be_arena: Vec<BlockEntity>,
+    pub block_entities: HashMap<BlockPos, usize>,
+    /// LevelChunk.tickersInLevel.
+    tickers_in_level: HashMap<BlockPos, usize>,
+    pub wrappers: Vec<TickerWrapper>,
+    pub block_entity_tickers: Vec<usize>,
+    pub pending_block_entity_tickers: Vec<usize>,
     pub ticking_block_entities: bool,
     /// TickRateManager.runsNormally(): false while frozen and not stepping.
     pub runs_normally: bool,
@@ -113,7 +117,10 @@ impl Level {
             block_events: VecDeque::new(),
             block_event_set: HashSet::new(),
             block_ticks: LevelTicks::default(),
+            be_arena: Vec::new(),
             block_entities: HashMap::new(),
+            tickers_in_level: HashMap::new(),
+            wrappers: Vec::new(),
             block_entity_tickers: Vec::new(),
             pending_block_entity_tickers: Vec::new(),
             ticking_block_entities: false,
@@ -171,7 +178,9 @@ impl Level {
         let side_effects = fl & flags::UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS == 0;
         if block_changed && old.has_block_entity() && !blocks::should_changed_state_keep_block_entity(state, old) {
             if side_effects {
-                blocks::pre_remove_side_effects(self, pos, old);
+                if let Some(be) = self.get_block_entity(pos) {
+                    blocks::pre_remove_side_effects(self, be, pos, old);
+                }
             }
             self.remove_block_entity(pos);
         }
@@ -185,61 +194,113 @@ impl Level {
             blocks::on_place(self, state, pos, old, moved_by_piston);
         }
         if state.has_block_entity() && self.get_block_state(pos).is(new_block) {
-            let existing = self.block_entities.get(&pos).filter(|be| !be.removed).cloned();
-            match existing {
-                Some(be) if !blocks::block_entity_valid_for(&be, state) => {
+            let mut be = self.get_block_entity(pos);
+            if let Some(id) = be {
+                if !blocks::block_entity_valid_for(&self.be_arena[id], state) {
                     self.remove_block_entity(pos);
-                    self.add_new_block_entity(pos, state);
+                    be = None;
                 }
-                Some(_) => {
-                    self.block_entities.get_mut(&pos).unwrap().state = state;
-                    self.update_block_entity_ticker(pos);
+            }
+            match be {
+                None => {
+                    if let Some(new) = blocks::new_block_entity(pos, state) {
+                        self.be_arena.push(new);
+                        let id = self.be_arena.len() - 1;
+                        self.add_and_register_block_entity(id);
+                    }
                 }
-                None => self.add_new_block_entity(pos, state),
+                Some(id) => {
+                    self.be_arena[id].state = state;
+                    self.update_block_entity_ticker(id);
+                }
             }
         }
         Some(old)
     }
 
-    fn add_new_block_entity(&mut self, pos: BlockPos, state: BlockState) {
-        if let Some(be) = blocks::new_block_entity(pos, state) {
-            // LevelChunk.addAndRegisterBlockEntity -> setBlockEntity, then updateBlockEntityTicker.
-            if let Some(old) = self.block_entities.insert(pos, be) {
-                let _ = old; // the old one is marked removed by setBlockEntity
+    /// LevelChunk.getBlockEntity(pos, CHECK): a removed entry is dropped and not returned.
+    pub fn get_block_entity(&mut self, pos: BlockPos) -> Option<usize> {
+        let id = *self.block_entities.get(&pos)?;
+        if self.be_arena[id].removed {
+            self.block_entities.remove(&pos);
+            return None;
+        }
+        Some(id)
+    }
+
+    /// LevelChunk.addAndRegisterBlockEntity (the chunk is loaded).
+    fn add_and_register_block_entity(&mut self, id: usize) {
+        self.set_block_entity(id);
+        self.update_block_entity_ticker(id);
+    }
+
+    /// LevelChunk.setBlockEntity.
+    pub fn set_block_entity(&mut self, id: usize) {
+        let pos = self.be_arena[id].pos;
+        let state = self.get_block_state(pos);
+        if !state.has_block_entity() {
+            return; // the game logs a warning
+        }
+        if state != self.be_arena[id].state {
+            if !blocks::block_entity_valid_for(&self.be_arena[id], state) {
+                return;
             }
-            self.update_block_entity_ticker(pos);
+            self.be_arena[id].state = state;
+        }
+        self.be_arena[id].removed = false;
+        if let Some(prev) = self.block_entities.insert(pos, id) {
+            if prev != id {
+                self.be_arena[prev].removed = true;
+            }
         }
     }
 
-    /// LevelChunk.updateBlockEntityTicker: a position that already has a ticker is rebound in
-    /// place (keeps its slot); otherwise a new one goes to the pending list.
-    fn update_block_entity_ticker(&mut self, pos: BlockPos) {
-        let ticks = self.block_entities.get(&pos).map_or(false, |be| be.ticks);
-        let existing = self
-            .block_entity_tickers
-            .iter()
-            .chain(self.pending_block_entity_tickers.iter())
-            .any(|t| t.pos == pos && !t.removed);
-        if ticks && !existing {
-            self.pending_block_entity_tickers.push(Ticker { pos, removed: false });
-        } else if !ticks {
-            for t in self.block_entity_tickers.iter_mut().chain(self.pending_block_entity_tickers.iter_mut()) {
-                if t.pos == pos {
-                    t.removed = true;
-                }
+    /// LevelChunk.updateBlockEntityTicker: a position that already has a ticker wrapper is
+    /// rebound in place and keeps its slot in the ticker list.
+    fn update_block_entity_ticker(&mut self, id: usize) {
+        let pos = self.be_arena[id].pos;
+        if !blocks::has_ticker(self.be_arena[id].state) {
+            self.remove_block_entity_ticker(pos);
+            return;
+        }
+        match self.tickers_in_level.get(&pos) {
+            Some(&w) => self.wrappers[w].bound = Some(id),
+            None => {
+                self.wrappers.push(TickerWrapper { bound: Some(id) });
+                let w = self.wrappers.len() - 1;
+                self.add_block_entity_ticker(w);
+                self.tickers_in_level.insert(pos, w);
             }
         }
     }
 
+    /// Level.addBlockEntityTicker: pending only while block entities are ticking.
+    fn add_block_entity_ticker(&mut self, w: usize) {
+        if self.ticking_block_entities {
+            self.pending_block_entity_tickers.push(w);
+        } else {
+            self.block_entity_tickers.push(w);
+        }
+    }
+
+    fn remove_block_entity_ticker(&mut self, pos: BlockPos) {
+        if let Some(w) = self.tickers_in_level.remove(&pos) {
+            self.wrappers[w].bound = None;
+        }
+    }
+
+    /// LevelChunk.removeBlockEntity.
     pub fn remove_block_entity(&mut self, pos: BlockPos) {
-        if let Some(be) = self.block_entities.get_mut(&pos) {
-            be.removed = true;
+        if let Some(id) = self.block_entities.remove(&pos) {
+            self.be_arena[id].removed = true;
         }
-        self.block_entities.remove(&pos);
-        for t in self.block_entity_tickers.iter_mut().chain(self.pending_block_entity_tickers.iter_mut()) {
-            if t.pos == pos {
-                t.removed = true;
-            }
+        self.remove_block_entity_ticker(pos);
+    }
+
+    fn wrapper_removed(&self, w: usize) -> bool {
+        match self.wrappers[w].bound {
+            None => true,
+            Some(id) => self.be_arena[id].removed,
         }
     }
 
@@ -386,13 +447,19 @@ impl Level {
         let run = self.runs_normally;
         let mut i = 0;
         while i < self.block_entity_tickers.len() {
-            if self.block_entity_tickers[i].removed {
+            let w = self.block_entity_tickers[i];
+            if self.wrapper_removed(w) {
                 self.block_entity_tickers.remove(i);
                 continue;
             }
             if run {
-                let pos = self.block_entity_tickers[i].pos;
-                blocks::tick_block_entity(self, pos);
+                // BoundTickingBlockEntity.tick: skipped if removed or its state no longer fits.
+                let id = self.wrappers[w].bound.unwrap();
+                let pos = self.be_arena[id].pos;
+                let state = self.get_block_state(pos);
+                if !self.be_arena[id].removed && blocks::block_entity_valid_for(&self.be_arena[id], state) {
+                    blocks::tick_block_entity(self, id, pos, state);
+                }
             }
             i += 1;
         }
