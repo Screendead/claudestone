@@ -41,11 +41,12 @@ def spread(items: list, sats: list[str]) -> dict[str, list[int]]:
     return {sat: list(range(n, len(items), len(sats))) for n, sat in enumerate(sats) if n < len(items)}
 
 
-def solo(cases: list[dict], sats: list[str], subject: str | None = SUBJECT, traces: bool = False, **run) -> list[dict]:
+def solo(cases: list[dict], sats: list[str], subject: str | None = SUBJECT, traces: bool = False, anchor: dict | None = None,
+         **run) -> list[dict]:
     """Each case run alone at its own coordinates, shared over the satellites: its run's result,
     with the case's own `verdict` and `trace`."""
     share = spread(cases, sats)
-    reports = client.fan({sat: {"cases": [cases[i] for i in mine], "subject": subject,
+    reports = client.fan({sat: {"cases": [cases[i] for i in mine], "subject": subject, "anchor": anchor,
                                 "runs": [{"cases": [n], "traces": traces, **run} for n in range(len(mine))]}
                           for sat, mine in share.items()})
     out: list = [None] * len(cases)
@@ -56,8 +57,8 @@ def solo(cases: list[dict], sats: list[str], subject: str | None = SUBJECT, trac
     return out
 
 
-def judge(sats: list[str], subject: str = SUBJECT):
-    return lambda cases: [r["verdict"] for r in solo(cases, sats, subject)]
+def judge(sats: list[str], subject: str = SUBJECT, anchor: dict | None = None):
+    return lambda cases: [r["verdict"] for r in solo(cases, sats, subject, anchor=anchor)]
 
 
 # ---- directed cases ---------------------------------------------------------------------------
@@ -109,17 +110,22 @@ def write_directed() -> int:
 
 
 def shrunk(case: dict, verdict: dict, sats: list[str], budget: float, subject: str = SUBJECT, log=lambda text: None):
-    """A finished Shrinker for the case. The subject alone makes the first cut, off the laptop;
-    the servers judge the rest, from that cut if they confirm it and from the whole case if not."""
+    """A finished Shrinker for the case. The subject alone makes the first cut, off the laptop.
+    What it needs may not stand on a server (a diode's floor) or may leave out the other side of
+    a race, so the cut is tried with the case's blocks around it too, the fewest first. The
+    servers judge the rest: from the first cut whose first difference has the signature, else,
+    anchored, from the first cut whose starting cell still differs with it, else from the whole case."""
     began = time.time()
+    anchor = {"cell": verdict["cell"], "signature": verdict["signature"]}
     first = client.run(sats[0], {"subject": subject, "offline": {"case": case, "verdict": verdict, "budget": budget / 3}})["case"]
-    # What the subject needs may not stand on a server (a diode's floor) or may leave out the other
-    # side of a race: try it with the case's blocks around it too, the fewest first.
     cuts = [first] + [shrink.grown(case, first, r) for r in shrink.RADII]
-    again = judge(sats, subject)(cuts)
-    start = next(((c, v) for c, v in zip(cuts, again) if v.get("signature") == verdict["signature"]), (case, verdict))
-    log(f"the subject alone leaves {len(first['blocks'])} blocks; the server confirms a cut of {len(start[0]['blocks'])}")
-    s = shrink.Shrinker(*start, judge(sats, subject), budget - (time.time() - began), log)
+    again = judge(sats, subject, anchor)(cuts)
+    strict = next(((c, v) for c, v in zip(cuts, again) if v.get("signature") == verdict["signature"]), None)
+    loose = next(((c, v) for c, v in zip(cuts, again) if v.get("anchored") is not None), None)
+    start, anchored = (strict, False) if strict else (loose, True) if loose else ((case, verdict), False)
+    log(f"the subject alone leaves {len(first['blocks'])} blocks; the server confirms a cut of {len(start[0]['blocks'])}"
+        + (", anchored" if anchored else ""))
+    s = shrink.Shrinker(*start, judge(sats, subject, anchor), budget - (time.time() - began), log, verdict["signature"], anchored)
     s.run()
     s.tested += len(cuts)
     return s
@@ -152,14 +158,15 @@ def seeded(sats: list[str], budget: float, only: list[str]) -> int:
         began = time.time()
         s = shrunk(case, verdicts[name], sats, budget, log=lambda text, name=name: print(f"  {name}: {text}", flush=True))
         small = s.case
-        confirmed = solo([small], sats[:1], traces=True)[0]
+        confirmed = solo([small], sats[:1], traces=True, anchor={"cell": verdicts[name]["cell"], "signature": s.signature})[0]
         again = confirmed["verdict"]
-        ok = again.get("signature") == verdicts[name]["signature"] and len(small["blocks"]) < len(case["blocks"])
+        ok = s.keeps(again) and len(small["blocks"]) < len(case["blocks"])
         save(DATA / "shrunk" / f"{name}.json", {"case": small, "verdict": again, "of": diff.digest(case),
                                                 "server": confirmed["trace"]})
         summary["cases"][name] = {"signature": verdicts[name]["signature"], "blocks": [len(case["blocks"]), len(small["blocks"])],
                                   "inputs": [len(case["inputs"]), len(small["inputs"])], "ticks": [case["ticks"], small["ticks"]],
-                                  "candidates": s.tested, "seconds": round(time.time() - began, 1), "confirmed": ok}
+                                  "candidates": s.tested, "seconds": round(time.time() - began, 1), "confirmed": ok,
+                                  "first_difference": again.get("signature") == s.signature}
         print(f"shrunk {name}: {summary['cases'][name]}")
         if not ok:
             failed.append(f"{name}: the shrunk case was not confirmed")
@@ -377,12 +384,13 @@ CALIBRATIONS = {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5, "C6": c6, "C7"
 
 def calibrate(sats: list[str], names: list[str]) -> int:
     path = DATA / "results" / "calibration.json"
-    results = load(path) if path.exists() else {}
+    results = {}
     for name in names or list(CALIBRATIONS):
         began = time.time()
         results[name] = {"what": CALIBRATIONS[name].__doc__, **CALIBRATIONS[name](sats), "seconds": round(time.time() - began, 1)}
         print(name, json.dumps(results[name]), flush=True)
-        save(path, dict(sorted(results.items())))
+        # Read again before writing: runs on other satellites write the same file.
+        save(path, dict(sorted({**(load(path) if path.exists() else {}), **results}.items())))
     return 0 if all(results[n]["pass"] for n in names or CALIBRATIONS) else 1
 
 

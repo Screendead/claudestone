@@ -267,7 +267,7 @@ class Driver:
             if short:
                 raise RuntimeError(f"run {i}: cases {short[:5]} have fewer than {ticks + 1} frames")
             if self.subject is not None:
-                out["verdicts"] = {j: diff.judge(self.cases[j], traces.out[j], self.subject) for j in members}
+                out["verdicts"] = {j: diff.judge(self.cases[j], traces.out[j], self.subject, self.job.get("anchor")) for j in members}
             if run.get("traces", True):
                 out["traces"] = traces.out
         return out
