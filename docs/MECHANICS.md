@@ -2,6 +2,8 @@
 
 Every entry below is proven by a passing spec in `library/mechanics/<spec>.redstone.yaml`, run tick by tick on a real 26.3 server. Re-prove one with `python -m scripts.try <spec>`. Each entry carries a verdict: **confirmed** (the claim held), **differs** (the claim was partly wrong; the entry states what really happens) or **refuted** (the claim was wrong; the entry states what really happens).
 
+Combinations of these where one block does several jobs are in `docs/PATTERNS.md`, proven by the `idiom_*` specs here.
+
 Conventions: `gt` is a game tick; `+N` means N gt after the stimulus. "Strong" power is hard power from a block driven by a repeater, torch, etc.; "weak" power is what dust or a comparator gives a block it points into. Statements marked "inferred" or "not tested" in an entry were not proven; treat them as leads only. Unless an entry says otherwise, measurements were made by command-placed blocks, so player-only interactions (right-click, shearing, page turns) are usually not covered.
 
 Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; then Build ideas.

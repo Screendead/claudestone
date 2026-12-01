@@ -35,6 +35,7 @@ REDSTONE_SPEC_PATH=<dir> python -m scripts.try <spec>   # also find specs in <di
 python -m scripts.look {trace <spec> <test> [--cells a,b] [--from T --to T] [--levels],world <plot> [--y N]}   # read a trace or the live blocks
 python -m scripts.why <spec> [<test>] {"<question>",--cell x,y,z|name [--tick T] [--why-not],--first-diff <spec>}   # cause chain on redsim
 python -m scripts.duty <spec> [--test T] [--json FILE|-]   # each block's jobs (powers, conducts, supports, moved, ...); one-job blocks
+python -m scripts.patterns [<name> | --for <spec> | --score <spec>... | --check]   # the pattern book (docs/PATTERNS.md): multi-duty idioms, and which fit a spec's one-job blocks
 python -m scripts.why_check --sat dsatN <spec>...   # redsim's causal log against the microscope's update order
 python -m scripts.timing <spec> [--test T] [--png F] [--extract F.json | --edit "x,y,z: 26->28; ..." | --schedule F.json | --trace]   # tick chart of piston firings; replay an edited firing schedule (redsim)
 python -m scripts.render <spec> [--layers] [--iso] [--frames <test> [--sim]] [--colour duty --duty FILE] [--side-by-side A B]   # PNG/GIF pictures of a build for a vision model (renders/, offline)
@@ -83,6 +84,7 @@ entityless, flat, one_wide, instant, tileable/stackable from `tile` tests, ...) 
 against the blocks, fixtures excluded, by `tests/test_traits.py`; the rest are the
 designer's claim. `docs/AUTHORING.md` is the
 self-contained brief for designing a variant; keep it in step with the format and tools.
+`docs/PATTERNS.md` is the pattern book: idioms where one block does several jobs, each proven by a `library/mechanics/idiom_*` spec (`scripts.patterns`).
 `docs/MECHANICS.md` catalogues verified 26.3 mechanics, each proven by a spec in
 `library/mechanics/`. `docs/rules/` holds the community record ruleset (full rules and the plain summary); every record attempt is designed and judged against it. `docs/WINS.md` banks true wins, where we beat the community best against rebuilt `ref_<author>_<design>` specs.
 `githooks/pre-commit` (enabled by `git config core.hooksPath githooks`) runs `scripts.lint` on
