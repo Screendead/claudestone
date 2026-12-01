@@ -68,6 +68,16 @@ impl Sim {
         if be.removed { None } else { be.piston.map(|d| d.progress_o) }
     }
 
+    /// A moving piston block entity's saved fields: (moved state with every property, whether it
+    /// is its block's default state, facing as its 3D value, extending, source, progress).
+    fn piston_data(&self, p: (i32, i32, i32)) -> Option<(String, bool, u8, bool, bool, f32)> {
+        let id = *self.level.block_entities.get(&pos(p))?;
+        let be = &self.level.be_arena[id];
+        let d = be.piston.filter(|_| !be.removed)?;
+        let m = d.moved_state;
+        Some((m.to_string_full(), m == m.block().default_state(), d.direction.data3d(), d.extending, d.source, d.progress_o))
+    }
+
     /// Whether every block in the build's states is ported.
     #[staticmethod]
     fn supported(state: &str) -> bool {

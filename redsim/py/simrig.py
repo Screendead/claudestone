@@ -28,6 +28,59 @@ class Unsupported(Exception):
     pass
 
 
+def _snbt(text: str):
+    """The SNBT subset the specs use: compounds, quoted strings, numbers with a b/s/i/l/f/d suffix."""
+    i = 0
+
+    def value():
+        nonlocal i
+        if text[i] == "{":
+            i += 1
+            out = {}
+            while text[i] != "}":
+                j = i
+                while text[i] not in ":":
+                    i += 1
+                key = text[j:i].strip().strip('"')
+                i += 1
+                out[key] = value()
+                if text[i] == ",":
+                    i += 1
+            i += 1
+            return out
+        if text[i] == '"':
+            j = text.index('"', i + 1)
+            s = text[i + 1:j]
+            i = j + 1
+            return ("s", s)
+        j = i
+        while i < len(text) and text[i] not in ",}":
+            i += 1
+        word = text[j:i]
+        suffix = word[-1].lower()
+        if suffix in "bslfd":
+            return ({"b": "b", "s": "s16", "l": "l", "f": "f", "d": "d"}[suffix], float(word[:-1]) if suffix in "fd" else int(word[:-1]))
+        if word in ("true", "false"):
+            return ("b", int(word == "true"))
+        return ("i", int(word))
+
+    v = value()
+    if i != len(text):
+        raise Unsupported(f"NBT not modelled: {text}")
+    return v
+
+
+def _nbt_subset(want, have) -> bool:
+    """NbtUtils.compareNbt with partial lists off: every key in `want` matches in `have`."""
+    if isinstance(want, dict):
+        return isinstance(have, dict) and all(k in have and _nbt_subset(v, have[k]) for k, v in want.items())
+    if want[0] == "s" and want[0] == have[0]:
+        return want[1] == have[1]
+    if want[0] == "s" or have[0] == "s":
+        return False
+    return want[0] == have[0] and want[1] == have[1]
+
+
 FLOOR = "sandstone"  # the world's top layer (server.properties generator-settings), y <= 55
 FLOOR_Y = 55
 
@@ -113,7 +166,7 @@ class SimRig:
             while i < len(t) and t[i] in ("if", "unless"):
                 if t[i + 1] != "block":
                     raise Unsupported(f"command not modelled: {command}")
-                if self.sim.matches(rel(i + 2), t[i + 5]) != (t[i] == "if"):
+                if self._matches(rel(i + 2), t[i + 5]) != (t[i] == "if"):
                     return False, "Test failed"
                 i += 6
             if i == len(t):
@@ -121,6 +174,27 @@ class SimRig:
             if t[i] == "run":
                 return self._local(" ".join(t[i + 1:]))
         raise Unsupported(f"command not modelled: {command}")
+
+    def _matches(self, pos, predicate: str) -> bool:
+        """A block predicate, with an NBT part read from a moving piston's block entity."""
+        if "{" not in predicate:
+            return self.sim.matches(pos, predicate)
+        block, nbt = predicate[:predicate.index("{")], predicate[predicate.index("{"):]
+        if not self.sim.matches(pos, block):
+            return False
+        data = self.sim.piston_data(pos)
+        if data is None:
+            if parse_state(block)[0].removeprefix("minecraft:") == "moving_piston":
+                return False
+            raise Unsupported(f"block entity data of {block} is not modelled")
+        moved, default, facing, extending, source, progress = data
+        name, props = parse_state(moved)
+        name = "minecraft:" + name.removeprefix("minecraft:")
+        # BlockState.CODEC: a bare id for the default state, else FULL_CODEC's id and properties.
+        state = ("s", name) if default else {"id": ("s", name), "properties": {k: ("s", v) for k, v in props.items()}}
+        actual = {"blockState": state, "facing": ("i", facing), "extending": ("b", int(extending)),
+                  "source": ("b", int(source)), "progress": ("f", progress)}
+        return _nbt_subset(_snbt(nbt), actual)
 
     def step(self, n: int = 1) -> None:
         if self.pending:
