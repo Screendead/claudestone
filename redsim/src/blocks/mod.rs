@@ -1,0 +1,215 @@
+//! Per-block behaviour (BlockBehaviour and its overrides), dispatched on the block type.
+//! Blocks without an entry behave as BlockBehaviour's defaults; `supported` lists the blocks
+//! whose behaviour is fully ported, so a build using anything else can be refused.
+
+pub mod piston;
+pub mod wire;
+
+use crate::core::{BlockPos, Direction};
+use crate::level::{BlockEntity, Level};
+use crate::state::{Block, BlockState};
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// BlockBehaviour defaults: solid blocks, air and anything with no redstone role.
+    Plain,
+    RedstoneWire,
+    RedstoneBlock,
+    Piston,
+    StickyPiston,
+    /// Present in the game with behaviour not ported yet: refused by `supported`.
+    Unported,
+}
+
+pub struct Kinds {
+    kind: Vec<Kind>,
+    pub redstone_wire: Block,
+    pub redstone_block: Block,
+    pub piston: Block,
+    pub sticky_piston: Block,
+    pub moving_piston: Block,
+    pub piston_head: Block,
+    pub slime_block: Block,
+    pub honey_block: Block,
+    pub obsidian: Block,
+    pub hopper: Block,
+    pub trapdoors: Vec<Block>,
+}
+
+/// Blocks whose default BlockBehaviour is their whole redstone-relevant behaviour.
+const PLAIN: &[&str] = &[
+    "air", "stone", "smooth_stone", "cobblestone", "obsidian", "glass", "white_concrete", "gray_concrete",
+    "black_concrete", "quartz_block", "smooth_quartz", "stone_bricks", "dirt", "grass_block", "bedrock",
+    "white_wool", "sandstone", "oak_planks", "iron_block", "gold_block", "diamond_block", "emerald_block",
+    "polished_andesite", "andesite", "granite", "diorite", "deepslate", "tuff", "calcite", "netherrack",
+    "end_stone", "purpur_block", "prismarine", "terracotta", "white_terracotta", "glowstone", "sea_lantern",
+    "barrier",
+];
+
+pub fn kinds() -> &'static Kinds {
+    static K: OnceLock<Kinds> = OnceLock::new();
+    K.get_or_init(|| {
+        let b = |n: &str| Block::by_name(n).unwrap_or_else(|| panic!("no block {n}"));
+        let mut kind = vec![Kind::Unported; crate::state::BLOCK_COUNT];
+        for n in PLAIN {
+            if let Some(x) = Block::by_name(n) {
+                kind[x.0 as usize] = Kind::Plain;
+            }
+        }
+        kind[b("redstone_wire").0 as usize] = Kind::RedstoneWire;
+        kind[b("redstone_block").0 as usize] = Kind::RedstoneBlock;
+        kind[b("piston").0 as usize] = Kind::Piston;
+        kind[b("sticky_piston").0 as usize] = Kind::StickyPiston;
+        let trapdoors = (0..crate::state::BLOCK_COUNT as u16)
+            .map(Block)
+            .filter(|x| x.name().ends_with("_trapdoor"))
+            .collect();
+        Kinds {
+            kind,
+            redstone_wire: b("redstone_wire"),
+            redstone_block: b("redstone_block"),
+            piston: b("piston"),
+            sticky_piston: b("sticky_piston"),
+            moving_piston: b("moving_piston"),
+            piston_head: b("piston_head"),
+            slime_block: b("slime_block"),
+            honey_block: b("honey_block"),
+            obsidian: b("obsidian"),
+            hopper: b("hopper"),
+            trapdoors,
+        }
+    })
+}
+
+pub fn kind(state: BlockState) -> Kind {
+    kinds().kind[state.block().0 as usize]
+}
+
+/// Whether the simulator ports this block's behaviour completely.
+pub fn supported(state: BlockState) -> bool {
+    kind(state) != Kind::Unported
+}
+
+pub fn is_redstone_conductor(_level: &Level, state: BlockState, _pos: BlockPos) -> bool {
+    // The table holds each state's predicate read with an empty level. Every block that
+    // `supported` admits has a predicate of the state alone (pistons: NOT_EXTENDED_PISTON).
+    state.is_redstone_conductor()
+}
+
+pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
+    match kind(state) {
+        Kind::RedstoneWire => wire::get_signal(level, state, pos, d),
+        Kind::RedstoneBlock => 15,
+        _ => 0,
+    }
+}
+
+pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
+    match kind(state) {
+        Kind::RedstoneWire => wire::get_direct_signal(level, state, pos, d),
+        _ => 0,
+    }
+}
+
+/// BlockBehaviour.shouldRedstoneWireConnectTo.
+pub fn should_redstone_wire_connect_to(state: BlockState, d: Option<Direction>) -> bool {
+    match kind(state) {
+        Kind::RedstoneWire => true,
+        // RepeaterBlock / ObserverBlock overrides; the rest of both arrives with the logic tier.
+        Kind::Unported if state.block().name() == "repeater" => {
+            let f = state.get_dir("facing");
+            Some(f) == d || Some(f.opposite()) == d
+        }
+        Kind::Unported if state.block().name() == "observer" => Some(state.get_dir("facing")) == d,
+        _ => state.is_signal_source() && d.is_some(),
+    }
+}
+
+pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, block: Block, moved_by_piston: bool) {
+    match kind(state) {
+        Kind::RedstoneWire => wire::neighbor_changed(level, state, pos, block, moved_by_piston),
+        Kind::Piston | Kind::StickyPiston => piston::neighbor_changed(level, state, pos),
+        _ => {}
+    }
+}
+
+pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_pos: BlockPos, neighbor_state: BlockState) -> BlockState {
+    match kind(state) {
+        Kind::RedstoneWire => wire::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
+        _ => state,
+    }
+}
+
+pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockState, moved_by_piston: bool) {
+    match kind(state) {
+        Kind::RedstoneWire => wire::on_place(level, state, pos, old, moved_by_piston),
+        Kind::Piston | Kind::StickyPiston => piston::on_place(level, state, pos, old),
+        _ => {}
+    }
+}
+
+pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos: BlockPos, moved_by_piston: bool) {
+    if let Kind::RedstoneWire = kind(state) {
+        wire::affect_neighbors_after_removal(level, state, pos, moved_by_piston)
+    }
+}
+
+pub fn update_indirect_neighbour_shapes(level: &mut Level, state: BlockState, pos: BlockPos, flags: i32, limit: i32) {
+    if let Kind::RedstoneWire = kind(state) {
+        wire::update_indirect_neighbour_shapes(level, state, pos, flags, limit)
+    }
+}
+
+/// BlockState.tick for a scheduled tick.
+pub fn tick(_level: &mut Level, state: BlockState, _pos: BlockPos) {
+    match kind(state) {
+        Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston => {}
+        Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
+    }
+}
+
+pub fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, a: i32, b: i32) {
+    match kind(state) {
+        Kind::Piston | Kind::StickyPiston => piston::trigger_event(level, state, pos, a, b),
+        _ => {}
+    }
+}
+
+/// Block.updateOrDestroy.
+pub fn update_or_destroy(level: &mut Level, old: BlockState, new: BlockState, pos: BlockPos, flags: i32, limit: i32) {
+    if new != old {
+        if new.is_air() {
+            level.destroy_block(pos, flags & 32 == 0, limit);
+        } else {
+            level.set_block(pos, new, flags & !32, limit);
+        }
+    }
+}
+
+/// Block.updateFromNeighbourShapes.
+pub fn update_from_neighbour_shapes(level: &mut Level, state: BlockState, pos: BlockPos) -> BlockState {
+    let mut s = state;
+    for d in Direction::UPDATE_SHAPE_ORDER {
+        let n = pos.relative(d);
+        let ns = level.get_block_state(n);
+        s = update_shape(level, s, pos, d, n, ns);
+    }
+    s
+}
+
+// Block-entity hooks: the moving piston and containers arrive with their tiers.
+pub fn should_changed_state_keep_block_entity(_new: BlockState, _old: BlockState) -> bool {
+    false
+}
+pub fn pre_remove_side_effects(_level: &mut Level, _pos: BlockPos, _old: BlockState) {}
+pub fn is_rail(_b: Block) -> bool {
+    false
+}
+pub fn block_entity_valid_for(be: &BlockEntity, state: BlockState) -> bool {
+    be.state.block() == state.block()
+}
+pub fn new_block_entity(pos: BlockPos, state: BlockState) -> Option<BlockEntity> {
+    Some(BlockEntity { pos, state, removed: false, ticks: false })
+}
+pub fn tick_block_entity(_level: &mut Level, _pos: BlockPos) {}
