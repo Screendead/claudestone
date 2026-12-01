@@ -108,6 +108,14 @@
       initial: closed            # the state as placed, with the input off (default closed)
       tier: FULL                 # optional: the seamless tier door_cycle checks
 
+    holes:                       # optional: a sketch's unknown cells, for scripts.fill;
+      t:                         # palette glyphs {hole: t} mark its cells (air in a run)
+        states: [air, '@torch', 'repeater[facing=*,delay=1]']   # the alphabet: states,
+                                 # [prop=*] wildcards, @groups (redstone/holes.py GROUPS)
+        same: true               # optional: every cell of the hole takes one state
+        cost: {air: 0, '@torch': 2, default: 1}   # optional: weights for --minimise blocks
+                                 # (default: air 0, anything else 1)
+
     entities:                    # optional, summoned after the blocks are placed
       - {type: minecart, pos: [2.0, 1.0, 0.0], nbt: '{Invulnerable:1b}'}
                                  # pos is relative to the centre of the origin cell
@@ -173,6 +181,9 @@ class Spec:
     # The `door:` section as written; redstone.door.plan reads it.
     door: dict | None = None
     update_pass: str = "all"  # Build.to_commands
+    # The `holes:` section as written, and the hole each hole cell belongs to (redstone.holes).
+    holes: dict[str, dict] = field(default_factory=dict)
+    hole_cells: dict[Pos, str] = field(default_factory=dict)
 
     def cell(self, name: str) -> Pos:
         if name in self.inputs:
@@ -188,7 +199,8 @@ def load(path: Path | str) -> Spec:
     doc = yaml.safe_load(path.read_text())
     palette = {str(k): v for k, v in doc["palette"].items()}
     spec = Spec(doc["name"], Build(), description=doc.get("description", ""), tests=doc.get("tests", []), path=path,
-                traits=doc.get("traits", []), door=doc.get("door"), update_pass=doc.get("update_pass", "all"))
+                traits=doc.get("traits", []), door=doc.get("door"), update_pass=doc.get("update_pass", "all"),
+                holes=doc.get("holes") or {})
     for e in doc.get("entities", []):
         spec.build.summon(tuple(e["pos"]), e["type"], e.get("nbt", ""))
     shape, cells = None, {}
@@ -210,6 +222,11 @@ def load(path: Path | str) -> Spec:
                     continue
                 if "input" in entry:
                     cells.setdefault(entry["input"], []).append(pos)
+                    continue
+                if "hole" in entry:
+                    if entry["hole"] not in spec.holes:
+                        raise ValueError(f"{path}: hole {entry['hole']!r} is not in the holes: section")
+                    spec.hole_cells[pos] = entry["hole"]
                     continue
                 if entry.get("reserve"):
                     spec.reserved.add(pos)
@@ -242,6 +259,8 @@ def dump(spec: Spec) -> str:
         labels[pos] = {key: name, "block": _short(cells[pos])} | ({"fixture": True} if pos in spec.fixtures else {})
     for pos in spec.reserved:
         labels[pos] = {"reserve": True}
+    for pos, name in spec.hole_cells.items():
+        labels[pos] = {"hole": name}
     everything = list(cells) + list(labels)
     xs, ys, zs = zip(*everything)
     lo_x, lo_z = min(0, min(xs)), min(0, min(zs))
@@ -273,7 +292,8 @@ def dump(spec: Spec) -> str:
     def glyph_for_label(label: dict) -> str:
         key = repr(sorted(label.items()))
         if key not in by_label:
-            name = label.get("input") or label.get("output") or label.get("name") or ("_" if "reserve" in label else "")
+            name = (label.get("input") or label.get("output") or label.get("name") or ("_" if "reserve" in label else "")
+                    or label.get("hole", ""))
             g = name[0] if name and name[0] not in palette and name[0] not in GLYPHS.values() else next_free()
             by_label[key] = g
             palette[g] = label
@@ -307,6 +327,8 @@ def dump(spec: Spec) -> str:
                            for p, e, n in spec.build.entities]
     if spec.door is not None:
         doc["door"] = _flow_lists(spec.door)
+    if spec.holes:
+        doc["holes"] = _flow_lists(spec.holes)
     if spec.tests:
         doc["tests"] = spec.tests
     return yaml.dump(doc, Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=1000)

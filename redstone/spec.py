@@ -154,7 +154,8 @@ def _event(rig, kind: str, spec: Spec, test: dict, **fields) -> None:
     watch.emit(kind, plot=rig.plot, server=rig.server.name, spec=spec.name, test=test["name"], box=box, **fields)
 
 
-def _run(rig: Rig, spec: Spec, test: dict, trace: bool) -> dict:
+def _run(rig: Rig, spec: Spec, test: dict, trace: bool, write_trace: bool = True) -> dict:
+    """write_trace=False writes no trace file (scripts.fill runs thousands of candidates)."""
     if "tile" in test:
         spec = tiled(spec, tuple(test["tile"]))
     build, drivers = spec.build, set()
@@ -188,7 +189,8 @@ def _run(rig: Rig, spec: Spec, test: dict, trace: bool) -> dict:
         raise
     finally:
         _cleanup(rig, test, rec)
-        _write_trace(spec, test, rec)
+        if write_trace:
+            _write_trace(spec, test, rec)
     if rec.throughput:
         result["throughput"] = rec.throughput
     if rec.failures:

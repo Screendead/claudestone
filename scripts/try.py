@@ -41,6 +41,9 @@ def main(argv) -> int:
     bad, default_plot = False, os.environ.get("REDSTONE_PLOT", "main")
     for name in a.specs:
         s = fileformat.load(library.path_of(name))
+        if s.holes:
+            print(f"{name}: a sketch with holes; fill them first: python -m scripts.fill {name} --write")
+            return 2
         tests = [t for t in s.tests if not a.test or t["name"] in a.test]
         unknown = [n for n in a.test if n not in {t["name"] for t in s.tests}]
         if unknown:

@@ -1,0 +1,43 @@
+name: and_torch_flat_sketch
+description: >-
+  and_torch_flat (library/and) with its two inverting torches, the blocks they hang on and the
+  block under the middle dust blanked out as holes, for scripts.fill to find again.
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  '-': redstone_wire
+  m: {name: nand, block: redstone_wire}
+  o: {output: out, block: 'redstone_wall_torch[facing=east]'}
+  t: {hole: torch}
+  s: {hole: block}
+  u: {hole: base}
+layers:
+  0: |
+    .=...
+    ...uo
+    .=...
+  1: |
+    a-st.
+    ...m.
+    b-st.
+holes:
+  torch: {states: [air, '@torch', '@dust']}
+  block: {states: [air, '@solid', glass, '@dust']}
+  base: {states: [air, '@solid', glass]}
+tests:
+- name: logic
+  truth_table: |
+    a b | out
+    0 0 | 0
+    0 1 | 0
+    1 1 | 1
+    1 0 | 0
+    0 0 | 0
+    1 0 | 0
+    1 1 | 1
+    0 1 | 0
+    0 0 | 0
+    1 1 | 1
+  delay: 4
