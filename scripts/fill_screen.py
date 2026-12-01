@@ -12,6 +12,7 @@ only ever rejects a fill that spec.run would reject too.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -58,6 +59,9 @@ class Screened:
     where: str = "local"
     near: list = field(default_factory=list)  # (what it failed, fill) for the latest checks any fill failed, latest first
     door: bool = False  # a door_cycle was screened: its rejections are not a proof
+
+
+CHECK_BLOCK = re.compile(r"if block ~(-?\d+) ~(-?\d+) ~(-?\d+) ([a-z0-9_:]+(?:\[[a-z0-9_=,]*\])?)")
 
 
 class Case:
@@ -127,6 +131,9 @@ def _steps(case: Case, spec, steps: list, label: str) -> bool:
         elif kind == "light_checks":
             if not _steps(case, spec, arg["steps"], label):
                 return False
+        elif kind == "check" and (m := CHECK_BLOCK.fullmatch(arg.strip())):
+            # the one check the screen can read: a block (or block state) at a cell of the spec
+            case.op("want", *map(int, m.group(1, 2, 3)), 1, 1, namespaced(m.group(4)) + ":1", what=f"{label}: check {arg}")
         else:
             return False
     return True

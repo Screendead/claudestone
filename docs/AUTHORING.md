@@ -26,7 +26,7 @@ python -m scripts.render <spec> [--layers] [--iso] [--y A-B]   # PNGs to Read: a
 python -m scripts.render <spec> --frames "<test>" [--sim] [--iso] [--ticks A:B]   # GIF + contact sheet of key
                                        # ticks: dust strength, lit parts, changed cells in orange; --sim runs
                                        # redsim (moving pistons; the only source for door_cycle), else a trace
-python -m scripts.render <spec> --front [--z A-B]   # a vertical build (a door): one picture per z slice, up at the top
+python -m scripts.render <spec> --front [--z A-B] [--frames ...]   # a vertical build (a door): one picture per z slice, up at the top
 python -m scripts.render <spec> --colour duty --duty jobs.json   # blocks coloured by jobs ({"x,y,z": n})
 python -m scripts.render --side-by-side <specA> <specB>   # two builds at one scale
 ```
@@ -61,7 +61,7 @@ python -m scripts.why <spec> [<test>] "why is out on at t32"     # a cell name o
 python -m scripts.why <spec> <test> --cell out --tick 32        # the same, structured
 python -m scripts.why <spec> <test> --cell piston --why-not     # why it did not change
 python -m scripts.why <spec> <test> --first-diff <other spec>   # where two builds first act differently
-python -m scripts.duty <spec> [--test T] [--json FILE|-] [--all]   # each block's jobs over the tests
+python -m scripts.duty <spec> [--test T] [--json FILE|-] [--all]   # each block's jobs over the tests the simulator runs (fixtures and a door's hallway walls left out)
 ```
 
 `why` prints a cause chain like a call stack, the asked change first, with what powers the cell
@@ -368,7 +368,8 @@ observers, pistons, slime, honey, solids) at your plot's origin. Small spaces ru
 through `spec.run` on SimRig, as a server test would. From 20,000 fills on (or `--engine
 screen`), the Rust screen (`redsim/src/bin/fill.rs`, about 100,000 fills a second on six
 threads) first runs every fill on each test's fixed schedule and drops it at the first check
-it fails: a truth-table row's outputs once settled, an expect, level or wave step. Only the
+it fails: a truth-table row's outputs once settled, an expect, level or wave step, or a
+`check: if block ~x ~y ~z <block>` step. Only the
 fills it passes go through `spec.run`. Tests SimRig can't run (`door_cycle`, levers, entities)
 are named in the output. A door's `door_cycle` is screened only. The doorway must be all air
 once the input rises and shut again once it falls, both within a loose bound on `max_open` and

@@ -150,12 +150,13 @@ def world_of_spec(spec) -> World:
 
 
 FRONT_FACING = {"up": "north", "down": "south", "north": "down", "south": "up"}
+SIX_WAY = {"observer", "piston", "sticky_piston", "piston_head", "dropper", "dispenser"}
 
 
 def front_view(world: World, top: int, duty=None):
     """The world turned so that each z slice is a layer and up is the top of the picture, as seen from
-    the south (east on the right). Returns (world, duty). Only `facing` is turned, so glyphs drawn from
-    other directional properties (dust links) are not."""
+    the south (east on the right). Returns (world, duty). Only the `facing` of blocks that can face up
+    and down is turned: a repeater, torch or dust keeps its compass glyph, which then reads wrongly."""
     at = lambda p: (p[0], p[2], top - p[1])
 
     def turned(state: str) -> str:
@@ -163,7 +164,7 @@ def front_view(world: World, top: int, duty=None):
             inner, facing, *rest = state[7:].split("|")
             return "moving:" + "|".join([turned(inner), FRONT_FACING.get(facing, facing), *rest])
         name, props = parse(state)
-        if props.get("facing") in FRONT_FACING:
+        if name in SIX_WAY and props.get("facing") in FRONT_FACING:
             props = {**props, "facing": FRONT_FACING[props["facing"]]}
         return name + ("[" + ",".join(f"{k}={v}" for k, v in props.items()) + "]" if props else "")
     w = World({at(p): turned(s) for p, s in world.states.items()}, {at(p): n for p, n in world.inputs.items()},
@@ -599,7 +600,7 @@ def auto_cell(nx, nz, cap_w=1700, hi=36, lo=7):
 
 
 def duty_legend(im: Image.Image) -> Image.Image:
-    out = Image.new("RGB", (im.width, im.height + 34), (255, 255, 255))
+    out = Image.new("RGB", (max(im.width, 480), im.height + 34), (255, 255, 255))
     out.paste(im, (0, 0))
     d = ImageDraw.Draw(out)
     x = 8
