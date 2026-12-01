@@ -1,7 +1,10 @@
 """Shrinks a case that diverges from a subject to a smaller one that diverges the same way.
 
 `judge(cases)` gives a verdict per case (diff.judge, on a server); a candidate is kept only
-if its verdict has the starting signature. Candidates keep the case's origin: they are the
+if its first difference has the starting signature. An anchored shrink keeps a candidate
+whose starting cell differs with that signature at any tick instead: it gets through a cut
+that differs somewhere else first, at the price that another fault of the same cell and
+signature can take the place of the first. Candidates keep the case's origin: they are the
 same blocks at the same coordinates, fewer of them. Each round's candidates go to `judge`
 together, and the first that is kept, in a fixed order, is taken, so a shrink is repeatable.
 """
@@ -27,9 +30,10 @@ def grown(case: dict, cut: dict, r: int) -> dict:
 
 
 class Shrinker:
-    def __init__(self, case: dict, verdict: dict, judge, budget: float = 600, log=lambda text: None):
+    def __init__(self, case: dict, verdict: dict, judge, budget: float = 600, log=lambda text: None,
+                 signature: str | None = None, anchored: bool = False):
         self.case, self.verdict, self.judge, self.log = case, verdict, judge, log
-        self.signature = verdict["signature"]
+        self.signature, self.anchored = signature or verdict["signature"], anchored
         self.deadline = time.time() + budget
         self.tested = 0
         self.ground = not case.get("tripwire", True)
@@ -41,16 +45,23 @@ class Shrinker:
         verdicts = self.judge(candidates)
         self.tested += len(candidates)
         for candidate, verdict in zip(candidates, verdicts):
-            if verdict.get("signature") == self.signature:
+            if self.keeps(verdict):
                 self.case, self.verdict = candidate, verdict
                 return True
         return False
+
+    def keeps(self, verdict: dict) -> bool:
+        """Whether a verdict is the difference being shrunk: the first one has the signature, or,
+        for an anchored shrink, the starting cell differs with it at some tick."""
+        if self.anchored:
+            return verdict.get("anchored") is not None
+        return verdict.get("signature") == self.signature
 
     def with_blocks(self, blocks: list) -> dict:
         return {**self.case, "blocks": blocks}
 
     def truncate(self) -> None:
-        ticks = min(self.case["ticks"], self.verdict["tick"] + 2)
+        ticks = min(self.case["ticks"], (self.verdict.get("anchored") or self.verdict["tick"]) + 2)
         candidate = {**self.case, "ticks": ticks, "inputs": [e for e in self.case["inputs"] if e[0] < ticks]}
         if self.take([candidate]):
             self.log(f"truncated to {ticks} ticks")

@@ -41,9 +41,11 @@ def signature(server, subject) -> str:
     return f"{server[0]}." + "+".join(sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k)))
 
 
-def judge(case: dict, trace: dict, subject) -> dict:
+def judge(case: dict, trace: dict, subject, anchor: dict | None = None) -> dict:
     """{"same": True}, {"skip": why}, or the first cell in the first frame that differs:
-    {"tick", "cell" (local), "server", "subject", "signature"}."""
+    {"tick", "cell" (local), "server", "subject", "signature"}. With an `anchor`
+    {"cell", "signature"}, "anchored" is the first tick at which that cell differs with that
+    signature, whatever differs elsewhere before it, or None."""
     if trace["escaped"] is not None:
         return {"skip": f"escaped at tick {trace['escaped']}"}
     try:
@@ -53,17 +55,27 @@ def judge(case: dict, trace: dict, subject) -> dict:
     origin = case["origin"]
     where = [tuple(a - o for a, o in zip(p, origin)) for p in pack.cells(case)]
     views: dict = {}
+
+    def differs(k: int, i: int, value):
+        key = value if isinstance(value, int) else tuple(value)
+        if key not in views:
+            views[key] = subject.view(*cell(value))
+        mine, other = views[key], theirs[k].get(where[i], subject.AIR)
+        return None if mine == other else {"tick": k, "cell": list(where[i]), "server": repr(mine), "subject": repr(other),
+                                           "signature": signature(mine, other)}
+
+    at = where.index(tuple(anchor["cell"])) if anchor and tuple(anchor["cell"]) in where else None
+    first, anchored = None, None
     for k, values in frames(trace):
-        frame = theirs[k]
-        for i, value in enumerate(values):
-            key = value if isinstance(value, int) else tuple(value)
-            if key not in views:
-                views[key] = subject.view(*cell(value))
-            mine, other = views[key], frame.get(where[i], subject.AIR)
-            if mine != other:
-                return {"tick": k, "cell": list(where[i]), "server": repr(mine), "subject": repr(other),
-                        "signature": signature(mine, other)}
-    return {"same": True}
+        if first is None:
+            first = next((d for i, value in enumerate(values) if (d := differs(k, i, value))), None)
+        if at is not None and anchored is None and (d := differs(k, at, values[at])) and d["signature"] == anchor["signature"]:
+            anchored = k
+        if first is not None and (at is None or anchored is not None):
+            break
+    if first is None:
+        return {"same": True}
+    return {**first, "anchored": anchored} if anchor else first
 
 
 def digest(case: dict) -> str:
