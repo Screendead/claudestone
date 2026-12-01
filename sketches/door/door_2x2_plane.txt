@@ -1,0 +1,15 @@
+name: door_2x2_plane
+description: A 2x2 piston door in the door's own plane, layout only, four sticky pistons side-on, each resting retracted with its door block two cells out, so one 2 gt pulse pulls the block out and the next pushes it back. For scripts.route to wire (sketches/door/door_2x2_plane.pulses.json is the schedule).
+doorway: 3,2,2,2
+input: 2,0
+waits: 60,60
+max_open: 20
+max_close: 20
+max_volume: 64
+
+........
+........
+.E.QQ.X.
+.E.QQ.X.
+........
+........
