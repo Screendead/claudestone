@@ -113,16 +113,16 @@ def shrunk(case: dict, verdict: dict, sats: list[str], budget: float, subject: s
     """A finished Shrinker for the case. The subject alone makes the first cut, off the laptop.
     What it needs may not stand on a server (a diode's floor) or may leave out the other side of
     a race, so the cut is tried with the case's blocks around it too, the fewest first. The
-    servers judge the rest: from the first cut whose first difference has the signature, else,
-    anchored, from the first cut whose starting cell still differs with it, else from the whole case."""
+    servers judge the rest, from the first cut that still differs in the starting cell with the
+    signature (anchored, if something else differs before it), else from the whole case."""
     began = time.time()
     anchor = {"cell": verdict["cell"], "signature": verdict["signature"]}
     first = client.run(sats[0], {"subject": subject, "offline": {"case": case, "verdict": verdict, "budget": budget / 3}})["case"]
     cuts = [first] + [shrink.grown(case, first, r) for r in shrink.RADII]
     again = judge(sats, subject, anchor)(cuts)
-    strict = next(((c, v) for c, v in zip(cuts, again) if v.get("signature") == verdict["signature"]), None)
-    loose = next(((c, v) for c, v in zip(cuts, again) if v.get("anchored") is not None), None)
-    start, anchored = (strict, False) if strict else (loose, True) if loose else ((case, verdict), False)
+    start = next(((c, v) for c, v in zip(cuts, again)
+                  if v.get("signature") == verdict["signature"] or v.get("anchored") is not None), (case, verdict))
+    anchored = start[1].get("signature") != verdict["signature"]
     log(f"the subject alone leaves {len(first['blocks'])} blocks; the server confirms a cut of {len(start[0]['blocks'])}"
         + (", anchored" if anchored else ""))
     s = shrink.Shrinker(*start, judge(sats, subject, anchor), budget - (time.time() - began), log, verdict["signature"], anchored)
