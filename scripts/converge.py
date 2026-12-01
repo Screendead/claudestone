@@ -76,7 +76,8 @@ def versions() -> dict:
 
 
 def fresh() -> dict:
-    return {"consecutive": 0, "best": 0, "same": 0, "differ": 0, "skipped": 0, "escaped": 0, "buckets": {}, "seconds": 0.0}
+    return {"consecutive": 0, "best": 0, "same": 0, "differ": 0, "skipped": 0, "escaped": 0, "buckets": {}, "skips": {},
+            "seconds": 0.0}
 
 
 def read_state() -> dict:
@@ -133,14 +134,19 @@ def one_round(state: dict, tier: str, sats: list[str], budget: float) -> None:
     t = state["tiers"].setdefault(tier, fresh())
     state["cursor"][tier] = seed + 1
     counts = {"same": 0, "differ": 0, "skipped": 0, "escaped": 0}
-    found = []
+    found, skipped = [], []
     for case, result in zip(cases, results):
         verdict = result["verdict"]
         if verdict.get("same"):
             counts["same"] += 1
             t["consecutive"] += 1
+        elif verdict.get("skip", "").startswith("escaped"):
+            counts["escaped"] += 1
         elif "skip" in verdict:
-            counts["escaped" if verdict["skip"].startswith("escaped") else "skipped"] += 1
+            counts["skipped"] += 1
+            reasons = t.setdefault("skips", {})
+            reasons[verdict["skip"]] = reasons.get(verdict["skip"], 0) + 1
+            skipped.append(verdict["skip"])
         else:
             counts["differ"] += 1
             t["consecutive"] = 0
@@ -158,7 +164,8 @@ def one_round(state: dict, tier: str, sats: list[str], budget: float) -> None:
     write_state(state)
     say(f"{tier} seed {seed}: {counts['same']} same, {counts['differ']} differ, {counts['skipped']} skipped, "
         f"{counts['escaped']} escaped in {took:.0f} s (a world: sprint {results[0]['timing']['sprint_s']:.0f} s, "
-        f"read {results[0]['timing']['read_s']:.0f} s); {t['consecutive']} consecutive")
+        f"read {results[0]['timing']['read_s']:.0f} s); {t['consecutive']} consecutive"
+        + "".join(f"\n  skipped: {reason}" for reason in sorted(set(skipped))))
     for case, verdict in found:
         signature = verdict["signature"]
         if state["shrunk"].get(signature, 0) >= SHRINKS:
@@ -366,7 +373,9 @@ def cells(case: dict) -> int:
 
 
 def doors(names: list[str], sats: list[str], write: bool) -> int:
-    paths = [library.path_of(n) for n in names] or [p for p in library.paths(extra=False) if p.parent.name == "door"]
+    # Our own doors: a rebuilt community design (ref_*) stands in the references plot.
+    paths = [library.path_of(n) for n in names] or [p for p in library.paths(extra=False)
+                                                    if p.parent.name == "door" and not p.name.startswith("ref_")]
     rows, todo, simulator = {}, [], redsim.version()  # the binary the first job's bundle will carry
     for path in sorted(paths):
         spec = fileformat.load(path)
@@ -404,7 +413,7 @@ def doors(names: list[str], sats: list[str], write: bool) -> int:
             f.result()
     path = oracle.DATA / "results" / "doors.json"
     if names and path.exists():
-        rows = oracle.load(path)["tests"] | rows
+        rows = {k: v for k, v in oracle.load(path)["tests"].items() if not k.startswith("ref_")} | rows
     counts = {"same": sum(1 for r in rows.values() if r.get("verdict", {}).get("same")),
               "differ": sum(1 for r in rows.values() if "signature" in r.get("verdict", {})),
               "escaped or refused on the run": sum(1 for r in rows.values() if "skip" in r.get("verdict", {})),

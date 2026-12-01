@@ -111,8 +111,9 @@ The two lists check each other (`microscope.run_order`): the scheduled ticks a l
 ran them, must be those listed as one tick from due when the tick before ended, with any scheduled since
 before the level tick began, by priority and then by order of scheduling.
 
-It is never the judge. A difference found with it is run again on a server without it, and no test or proof
-loads it. `start` replaces a satellite's container with one whose server loads the jar (built on the laptop,
+It is never the judge of a frame. A difference found with it is run again on a server without it, and no
+test loads it. Where the order of updates differs and no frame does, the lines it logged are kept as what the
+simulator's journal must show (`oracle/orders/`, below): there its word is all there is. `start` replaces a satellite's container with one whose server loads the jar (built on the laptop,
 since the image has no compiler); the AOT cache is off under an agent, so that server takes about 10 s to
 boot. Stop the satellite when done: pytest takes any running one. The transformer's class names no game
 class, or the verifier loads `ServerLevel` with it before the transformer is added and the hooks never land;

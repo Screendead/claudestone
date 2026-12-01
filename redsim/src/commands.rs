@@ -82,9 +82,10 @@ pub enum CloneMode {
 }
 
 /// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
-/// in one dimension: the number of blocks set, or None where the command fails. A comparator's
-/// block entity is loaded again and marked changed, which tells the comparators beside it; one
-/// that holds an output, or a moving piston, is refused (no server run has shown its copy).
+/// in one dimension: the number of blocks set, or None where the command fails. A block entity
+/// is loaded again from the source's (a dispenser keeps its item) and marked changed, which
+/// tells the comparators beside it; a comparator that holds an output, or a moving piston, is
+/// refused (no server run has shown its copy).
 pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
     let (min, max) = (
         BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
@@ -110,6 +111,7 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         pos: BlockPos,
         state: BlockState,
         previous: BlockState,
+        item: u8,
     }
     let (mut solid, mut with_be, mut other) = (Vec::new(), Vec::new(), Vec::new());
     let mut clear: std::collections::VecDeque<BlockPos> = std::collections::VecDeque::new();
@@ -122,7 +124,8 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
                 if masked && state.is_air() {
                     continue;
                 }
-                let info = Info { pos: dpos, state, previous: level.get_block_state(dpos) };
+                let item = level.block_entities.get(&source).map_or(0, |&id| level.be_arena[id].item);
+                let info = Info { pos: dpos, state, previous: level.get_block_state(dpos), item };
                 if level.block_entities.contains_key(&source) {
                     with_be.push(info);
                     clear.push_back(source);
@@ -162,8 +165,9 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     for info in &list[be_start..be_start + n_be] {
-        // loadCustomOnly restores the output, 0 here; then BlockEntity.setChanged.
+        // loadCustomOnly restores a dispenser's item (and an output, 0 here); then BlockEntity.setChanged.
         if let Some(id) = level.get_block_entity(info.pos) {
+            level.be_arena[id].item = info.item;
             let state = level.be_arena[id].state;
             if !state.is_air() {
                 level.update_neighbour_for_output_signal(info.pos, state.block());
