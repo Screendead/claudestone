@@ -101,11 +101,19 @@ class TimingRig(SimRig):
     def tick1(self):
         r = self.run_
         t = r.ticks + 1
+        waiting = {}
         if self.schedule is not None:
             for e in self.schedule:
                 if e.tick == t and not self.sim.fire(self._at(e.pos), e.kind == 0):
-                    r.unfired.append(e)
+                    if self.sim.get(self._at(e.pos)).startswith("moving_piston"):
+                        # A piston still moving may land during this tick, and power would fire it then.
+                        self.sim.fire_on_landing(self._at(e.pos), e.kind == 0)
+                        waiting[self._at(e.pos)] = e
+                    else:
+                        r.unfired.append(e)
         super().step(1)
+        for p, _ in (self.sim.take_unlanded() if waiting else ()):
+            r.unfired.append(waiting[p])
         r.ticks = t
         org = self.origin
         for p, a in self.sim.take_fired():

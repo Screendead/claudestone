@@ -117,6 +117,9 @@ pub struct Level {
     /// A firing schedule drives the pistons instead of power: they ignore neighbour updates and
     /// placement, and run every event queued at them (scripts.timing's replay).
     pub scripted: bool,
+    /// Scripted events waiting for a piston to land at their cell this tick: (pos, extend). Real
+    /// power fires a landing piston from its placement check, in the tick it lands.
+    pub on_landing: Vec<(BlockPos, bool)>,
     /// RedstoneTorchBlock.RECENT_TOGGLES for this level: (pos, game time), oldest first.
     pub torch_toggles: Vec<(BlockPos, i64)>,
     /// The causal log (cause.rs); None unless asked for.
@@ -162,6 +165,7 @@ impl Level {
             fired: Vec::new(),
             record_fired: false,
             scripted: false,
+            on_landing: Vec::new(),
             torch_toggles: Vec::new(),
             cause: None,
         }
