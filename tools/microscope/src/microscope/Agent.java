@@ -29,8 +29,9 @@ import java.util.Map;
  * DIR/ticks.jsonl: the game time and the block ticks still pending when the tick ended, in the
  * order they would run. While DIR/log exists, DIR/events.log gets a line for every scheduled
  * tick run (S) or scheduled (P), block event queued (Q) or run (E), neighbour update (N) and
- * shape update (U) in the overworld, in the order they happen, and `T <game time>` at the end
- * of every server tick in which there were any or time passed.
+ * shape update (U) in the overworld, in the order they happen, `L` as a level tick that will
+ * run begins, and `T <game time>` at the end of every server tick in which there were any or
+ * time passed.
  */
 public final class Agent {
     /** Probe.`probe` is called as `method` is entered, with the receiver (if any) and the
@@ -42,6 +43,7 @@ public final class Agent {
     private static final String STATE = "Lnet/minecraft/world/level/block/state/BlockState;";
     private static final Map<String, List<Hook>> HOOKS = Map.of(
         "net/minecraft/server/level/ServerLevel", List.of(
+            new Hook("tick", "(Ljava/util/function/BooleanSupplier;)V", "beforeTick", false),
             new Hook("tick", "(Ljava/util/function/BooleanSupplier;)V", "afterTick", true),
             new Hook("tickBlock", "(" + POS + BLOCK + ")V", "tickRun", false),
             new Hook("blockEvent", "(" + POS + BLOCK + "II)V", "eventQueued", false),
@@ -81,15 +83,18 @@ public final class Agent {
             ClassFile file = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(ClassHierarchyResolver.ofResourceParsing(loader)));
             List<String> done = new ArrayList<>();
             byte[] changed = file.transformClass(file.parse(bytes), (builder, element) -> {
-                Hook hook = element instanceof MethodModel method ? HOOKS.get(name).stream().filter(h ->
-                    method.methodName().equalsString(h.method()) && method.methodType().equalsString(h.descriptor())).findFirst().orElse(null) : null;
-                if (hook == null) {
+                if (!(element instanceof MethodModel method)) {
                     builder.with(element);
                     return;
                 }
-                MethodModel method = (MethodModel) element;
-                builder.transformMethod(method, MethodTransform.transformingCode(call(hook, method.flags().has(AccessFlag.STATIC))));
-                done.add(hook.method());
+                CodeTransform calls = CodeTransform.ACCEPT_ALL;
+                for (Hook hook : HOOKS.get(name)) {
+                    if (method.methodName().equalsString(hook.method()) && method.methodType().equalsString(hook.descriptor())) {
+                        calls = calls.andThen(call(hook, method.flags().has(AccessFlag.STATIC)));
+                        done.add(hook.probe());
+                    }
+                }
+                builder.transformMethod(method, MethodTransform.transformingCode(calls));
             });
             if (done.size() != HOOKS.get(name).size()) {
                 throw new IllegalStateException("found only " + done);

@@ -19,6 +19,8 @@ does, in the order it does it, a line each:
     E x y z block a b                   a block event runs
     N x y z block changed               the block at x y z is told a neighbour, of block `changed`, changed
     U x y z direction nx ny nz block    the block at x y z is told its neighbour at nx ny nz is now `block`
+    L                                   a level tick that will run begins: what precedes it in its
+                                        server tick, a function or a command did
     T time                              a server tick ended at this game time
 """
 
@@ -139,31 +141,29 @@ def events(start: int) -> dict[int, list[str]]:
     return out
 
 
-def _ahead(lines: list[str]) -> bool:
-    """Whether a tick was scheduled one tick ahead or less."""
-    return any(line[0] == "P" and int(line.split()[5]) <= 1 for line in lines)
-
-
 def run_order(start: int, ticks: int, due: dict[int, list[dict]], seen: dict[int, list[str]]) -> dict:
     """The agent's two lists against each other: the scheduled ticks level tick k ran, in the
     order it ran them, must be the ticks listed as one tick from due when the tick before
-    ended, in the order listed. The list is written as a level tick ends, so a tick is left
-    out of the count when a block tick was scheduled for it after that (by the placement, a
-    command or an input), or when one was overdue."""
+    ended, with those scheduled a tick ahead or less since (by the placement, a command or an
+    input, before the level tick began), in order of priority and then of scheduling. A tick
+    before which one was overdue is left out of the count."""
     checked = skipped = wrong = ran = 0
     for k in range(ticks + 1):
         lines, before, listing = seen.get(k, []), seen.get(k - 1, []), due.get(start + k)
-        first = next((n for n, line in enumerate(lines) if line[0] == "S"), len(lines))
-        since = before[next((n for n, line in enumerate(before) if line[0] == "T"), len(before)):]
-        if listing is None or any(t["t"] < 1 for t in listing) or _ahead(since) or _ahead(lines[:first]):
+        if listing is None or any(t["t"] < 1 for t in listing):
             skipped += 1
             continue
+        since = before[next((n for n, line in enumerate(before) if line[0] == "T"), len(before)):]
+        since += lines[:next((n for n, line in enumerate(lines) if line[0] == "L"), 0)]
+        late = [line.split() for line in since if line[0] == "P"]
+        expected = sorted([(t["p"], t["o"], [str(t["x"]), str(t["y"]), str(t["z"]), t["i"]]) for t in listing if t["t"] == 1]
+                          + [(int(f[6]), int(f[7]), f[1:5]) for f in late if int(f[5]) <= 1])
         runs = [line.split()[1:5] for line in lines if line[0] == "S"]
         checked += 1
         ran += len(runs)
-        wrong += runs != [[str(t["x"]), str(t["y"]), str(t["z"]), t["i"]] for t in listing if t["t"] == 1]
+        wrong += runs != [tick for _, _, tick in expected]
     return {"ticks_checked": checked, "ticks_skipped": skipped, "ticks_out_of_order": wrong, "scheduled_ticks_run": ran,
-            "events": sum(line[0] != "T" for lines in seen.values() for line in lines)}
+            "events": sum(line[0] not in "LT" for lines in seen.values() for line in lines)}
 
 
 if __name__ == "__main__":

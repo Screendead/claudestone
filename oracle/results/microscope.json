@@ -1,1 +1,1 @@
-{"agent_ticks_differ":0,"cases":10000,"checkpoints":200,"checkpoints_with_ticks":194,"escaped":1,"first":[],"frames_differ":0,"pass":true,"pending_ticks":3052,"saved_worlds_differ":0,"seconds":452.9}
+{"agent_ticks_differ":0,"cases":1000,"checkpoints":20,"checkpoints_with_ticks":20,"escaped":0,"events":633486,"first":[],"frames_differ":0,"pass":true,"pending_ticks":341,"saved_worlds_differ":0,"scheduled_ticks_run":174,"seconds":47.9,"ticks_checked":110,"ticks_out_of_order":0,"ticks_skipped":134}

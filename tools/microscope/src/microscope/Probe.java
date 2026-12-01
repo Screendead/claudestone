@@ -70,6 +70,18 @@ public final class Probe {
         }
     }
 
+    /** As ServerLevel.tick is entered: what the log holds before this in a server tick, a function or a command did. */
+    public static void beforeTick(Object level, Object haveTime) {
+        try {
+            if (events != null && level == world && world.tickRateManager().runsNormally()) {
+                events.write("L\n");
+                unmarked = true;
+            }
+        } catch (Throwable t) {
+            stop(t);
+        }
+    }
+
     public static void tickRun(Object level, Object pos, Object block) {
         if (events != null && level == world) {
             write("S", pos, id((Block) block));
@@ -77,7 +89,8 @@ public final class Probe {
     }
 
     public static void tickScheduled(Object ticks, Object tick) {
-        if (events != null && ticks == blockTicks) {
+        // The queue drops a tick for a block that already has one.
+        if (events != null && ticks == blockTicks && !world.getBlockTicks().hasScheduledTick(((ScheduledTick<?>) tick).pos(), (Block) ((ScheduledTick<?>) tick).type())) {
             ScheduledTick<?> scheduled = (ScheduledTick<?>) tick;
             write("P", scheduled.pos(), id((Block) scheduled.type()) + " " + (scheduled.triggerTick() - world.getGameTime()) + " "
                 + scheduled.priority().getValue() + " " + scheduled.subTickOrder());
