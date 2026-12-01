@@ -1,0 +1,42 @@
+{
+ "compared_frames": 129747,
+ "count": 2127,
+ "differ": 0,
+ "differ_unflagged": 0,
+ "first": 0,
+ "flag_counts": {
+  "burnout": 0,
+  "lamp_race": 0,
+  "member": 0,
+  "mixed": 0,
+  "no_rest": 0,
+  "overflow": 0,
+  "stale": 0,
+  "two_inputs": 0,
+  "unnotified": 0
+ },
+ "flagged": 0,
+ "judge": "redsim",
+ "judged": 2127,
+ "mirror": true,
+ "mismatches": {},
+ "not_at_rest": 0,
+ "origins": 5,
+ "profile": "base",
+ "sat": null,
+ "seconds": 118.0,
+ "seed": 7,
+ "skipped": 0,
+ "skips": {},
+ "unflagged": 2127,
+ "unflagged_active": {
+  "cmp": 572,
+  "dust": 1296,
+  "lamp": 2126,
+  "locks": 145,
+  "mid": 482,
+  "multi": 711,
+  "rep": 2127,
+  "torch": 815
+ }
+}
