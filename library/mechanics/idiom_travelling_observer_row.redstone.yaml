@@ -1,0 +1,42 @@
+name: idiom_travelling_observer_row
+description: 'A row of observers shoved one cell by an end piston fires every piston behind it in the same tick, and each observer serves a different piston at each end of the stroke: one stroke is a pulse to the whole row with no dust.'
+traits: [observer_based, piston_based, entityless, flat, tick_accurate]
+palette:
+  .: air
+  a: {input: a}
+  b: {input: b}
+  W: piston[facing=east]
+  E: piston[facing=west]
+  O: observer[facing=north]
+  S: piston[facing=south]
+  K: stone
+layers:
+  0: |
+    ........
+    aWOOO.Eb
+    ..SSSS..
+    ..KKKK..
+    ........
+update_pass: strict
+tests:
+- name: one shove fires three pistons in one tick, the shove back fires the fourth
+  steps:
+  - drive: {a: 1}
+  - wait: 4
+  - check: if block ~3 ~0 ~2 piston[extended=false]
+  - wait: 1
+  - check: if block ~2 ~0 ~2 piston[extended=false]
+  - check: if block ~3 ~0 ~2 piston[extended=true]
+  - check: if block ~4 ~0 ~2 piston[extended=true]
+  - check: if block ~5 ~0 ~2 piston[extended=true]
+  - wait: 5
+  - check: if block ~2 ~0 ~3 stone
+  - check: if block ~3 ~0 ~4 stone
+  - check: if block ~4 ~0 ~4 stone
+  - check: if block ~5 ~0 ~4 stone
+  - drive: {a: 0}
+  - wait: 4
+  - drive: {b: 1}
+  - wait: 10
+  - check: if block ~2 ~0 ~4 stone
+  - check: if block ~2 ~0 ~1 observer

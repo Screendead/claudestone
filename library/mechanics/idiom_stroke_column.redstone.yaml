@@ -1,0 +1,45 @@
+name: idiom_stroke_column
+description: 'A column of unlike blocks shoved one cell re-programs every reader beside it in one stroke: its redstone block arrives beside one piston and fires a second by quasi-connectivity, and its composter arrives behind a comparator that then reports the column is away.'
+traits: [piston_based, comparator_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  W: piston[facing=east]
+  E: piston[facing=west]
+  C: composter[level=4]
+  R: redstone_block
+  T: sticky_piston[facing=south]
+  K: stone
+  M: comparator[facing=north]
+  d: {name: away, block: redstone_wire}
+layers:
+  0: |
+    ........
+    ....T=..
+    ....K=..
+    ........
+  1: |
+    aWCRC.Eb
+    ....TM..
+    ....Kd..
+    ........
+tests:
+- name: one stroke fires both pistons and sets the comparator, the stroke back undoes all three
+  steps:
+  - check: if block ~5 ~1 ~2 redstone_wire[power=0]
+  - drive: {a: 1}
+  - wait: 8
+  - check: if block ~4 ~1 ~0 redstone_block
+  - check: if block ~4 ~1 ~3 stone
+  - check: if block ~4 ~0 ~3 stone
+  - check: if block ~5 ~1 ~2 redstone_wire[power=4]
+  - drive: {a: 0}
+  - wait: 4
+  - drive: {b: 1}
+  - wait: 8
+  - check: if block ~3 ~1 ~0 redstone_block
+  - check: if block ~4 ~1 ~2 stone
+  - check: if block ~4 ~0 ~2 stone
+  - check: if block ~5 ~1 ~2 redstone_wire[power=0]
