@@ -270,6 +270,53 @@ tests:
   takes about 0.2 s. Data packs share a satellite's 1 GB heap: a 44 MB pack (an older
   whole-region pass) ran it out of memory at `reload`.
 
+## Timing charts and firing schedules
+
+`python -m scripts.timing <spec> [--test T]` runs the spec in redsim (the exact 26.3 port, no
+server) and prints, one column per tick, every piston that fires, each named cell's signal
+and, for a spec with a `door:` section, the doorway. A door spec's `door_cycle` is driven by the
+tool itself (input on, wait until still, input off); any other test runs through `spec.run`.
+Ticks count from the end of the load, and the schedule uses the same ticks. A row is a cell
+where a piston fired, so a piston that another piston moves shows up on each cell it fires
+from (`~` while it is pushed). Long runs print their first four bursts of motion and list the
+rest; `--from/--to` picks a window, `--all` adds pistons that never fire, `--png FILE` draws it.
+
+- `--extract FILE.json`: the run's firing schedule, `{"events": [{"tick", "piston": [x, y, z],
+  "fire": "extend"|"retract"}]}` in the order the server ran them. Only events that moved
+  their piston are listed (an event the server cancels is not).
+- `--edit "x,y,z: 26->28; x,y,z: 40->none; x,y,z: +extend 50"` or `--schedule FILE.json`:
+  replays the build with every piston scripted. Pistons ignore power and fire only at the
+  schedule's ticks, in its order; everything else (wiring, moving blocks) runs as before. A
+  moved event goes last in its new tick, or k-th with `28#k`. Whether a retraction is short (spits
+  its block) is decided as checkIfExtend decides it, when the event is queued. The
+  replay prints the new chart, when the doorway is clear and closed (and any cell never
+  cleared), events that could not fire, and the first tick and cells where the world
+  differs from the original run. An unedited schedule replays to the same world on every
+  tick. Use it to settle a firing order before designing the wiring that produces it.
+- `--trace`: the last server trace's door moves (`door_cycle` tests only), each moved
+  hallway block's start and landing, ticks from the repeater's flip.
+
+Limits: the specs redsim can load (no droppers, hoppers, levers, buttons or entities; the tool
+then says why and falls back to the trace); a door with a lever input. "Clear" means every
+doorway cell is air, so it reads like H1, not R.
+
+```
+$ python -m scripts.timing door_2x2_flush_harness_check --edit "3,1,1: 26->28" --from 20 --to 30
+door_2x2_flush_harness_check / cycle: replay of 8 scripted events
+== ticks 20..30
+         2    |    3
+         01234567890
+  3,1,1  ########R<.
+  3,2,1  ######R<...
+  8,1,1  ######R<...
+  8,2,1  ######R<...
+    rep  __111111111
+doorway  ######11...
+doorway: clear from tick 28, not closed at the end
+events: 26:R@8,2,1  26:R@8,1,1  26:R@3,2,1  28:R@3,1,1
+first difference from the original run: tick 26, 3 cells; 3,1,1 moving_piston[facing=east,type=sticky] -> sticky_piston[extended=true,facing=east]; 4,1,1 moving_piston[facing=east,type=normal] -> piston_head[facing=east,short=false,type=sticky]; 5,1,1 air -> smooth_quartz
+```
+
 ## How a truth table is measured
 
 Rows run in order and end by repeating the first (so the design must reset); `reset: false`
