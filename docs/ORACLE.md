@@ -96,7 +96,7 @@ kept was the missing support rule, not the dot.
 | C5 | capture under 5 ms per case-tick | pass: 0.3523 ms (2.446 µs a cell, 144 cells a case) |
 | C6 | the faster read-out is chosen | a save and the file, 0.413 s against 2.022 s for 6250 frames |
 | C7 | one dust fork at several origins fires different pistons first | pass: east first at 2 origins, west first at 6 |
-| C8 | 1,000 cases alone against packed, same coordinates, no mismatch | pass: 1000 compared, 0 mismatches, 0 escaped; the tripwire fires on a case built to escape |
+| C8 | 1,000 cases alone against packed, same coordinates, no mismatch | pass: 1000 compared, 0 mismatches, 0 escaped; the tripwire fires on a case built to escape, and on the ground on a block pushed out (tick 3) and a ground block pulled up (tick 9), with the ground whole after the sweep |
 | C9 | a repeater's pending tick is read mid-delay with its delay and priority | pass: priority -1, 5 ticks left at game time 5, 2 at 8, lit in frame 10 |
 
 Costs, from C5 (300 cases, 1001 ticks) and C8, while other work ran on the same desktop:
@@ -109,7 +109,7 @@ Costs, from C5 (300 cases, 1001 ticks) and C8, while other work ran on the same 
 | pack, reload and sweep | 0.57 s a job; placing 300 cases 0.047 s |
 | region checkpoint | 0.096 s to save, 0.0035 s to read, for one case's chunks |
 | throughput, sprint and read-out | 8.7 million case-ticks per satellite-hour |
-| 1,000 cases of 61 ticks on two satellites | 18.3 s packed, 89.4 s alone |
+| 1,000 cases of 61 ticks on two satellites | 18.3 s packed, 88.7 s alone |
 
 C7 also asks a model of the hash order (`redsim/py/m0_locational.py`) which piston fires first at each origin:
 it is right at all 8. The origins and outcomes are in `oracle/results/calibration.json`.
