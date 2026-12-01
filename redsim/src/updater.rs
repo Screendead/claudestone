@@ -109,11 +109,11 @@ impl Level {
             }
             Update::Simple { pos, block } => {
                 let state = self.get_block_state(pos);
-                blocks::neighbor_changed(self, state, pos, block, false);
+                self.execute_update(state, pos, block, false);
                 false
             }
             Update::Full { state, pos, block, moved_by_piston } => {
-                blocks::neighbor_changed(self, state, pos, block, moved_by_piston);
+                self.execute_update(state, pos, block, moved_by_piston);
                 false
             }
             Update::Multi { source, block, skip, idx } => {
@@ -121,7 +121,7 @@ impl Level {
                 let mut idx = idx + 1;
                 let neighbor_pos = source.relative(direction);
                 let state = self.get_block_state(neighbor_pos);
-                blocks::neighbor_changed(self, state, neighbor_pos, block, false);
+                self.execute_update(state, neighbor_pos, block, false);
                 if idx < Direction::UPDATE_ORDER.len() && Some(Direction::UPDATE_ORDER[idx]) == skip {
                     idx += 1;
                 }
@@ -133,8 +133,18 @@ impl Level {
         }
     }
 
+    /// NeighborUpdater.executeUpdate.
+    fn execute_update(&mut self, state: BlockState, pos: BlockPos, block: Block, moved_by_piston: bool) {
+        self.note(|| format!("N {} {} {} minecraft:{} minecraft:{}", pos.x, pos.y, pos.z, state.block().name(), block.name()));
+        blocks::neighbor_changed(self, state, pos, block, moved_by_piston);
+    }
+
     /// NeighborUpdater.executeShapeUpdate.
     fn execute_shape_update(&mut self, direction: Direction, pos: BlockPos, neighbor_pos: BlockPos, neighbor_state: BlockState, flags: i32, limit: i32) {
+        self.note(|| {
+            let (n, name) = (neighbor_pos, neighbor_state.block().name());
+            format!("U {} {} {} {} {} {} {} minecraft:{name}", pos.x, pos.y, pos.z, direction.name(), n.x, n.y, n.z)
+        });
         let current = self.get_block_state(pos);
         let wire = Block::by_name("redstone_wire").unwrap();
         if flags & 128 == 0 || !current.is(wire) {

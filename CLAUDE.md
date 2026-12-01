@@ -38,7 +38,7 @@ python -m redstone.docker_sats {start,stop,status} [dsatN]...   # Docker satelli
 python -m scripts.satellite_image        # rebuild the Docker satellite image on the desktop
 python -m scripts.remote_run <dir> [--jobs N] [--gpus] -- <cmd> [args]...   # a CPU-heavy search, on the desktop
 python -m scripts.remote_keep -- <cmd> [args]...   # rerun a resumable desktop job after each desktop drop
-python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--resume CMD] -- <cmd>...   # a detached desktop job
+python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--resume CMD] [--local] -- <cmd>...   # a detached desktop job
 python -m scripts.jobs {status [<name>],stop <name>,log <name> [-n N]}
 python -m scripts.status                 # jobs, search CPUs, servers, plots, RAM and plan usage on one screen
 python -m scripts.blockdata              # regenerate redstone/blocks.json after a server upgrade
@@ -52,6 +52,10 @@ python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as 
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
 python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: candidates to the first hit, distinct hits, extrapolation
+python -m scripts.converge {run,status [--write]} [--sats a,b]   # the Rust simulator against the server on random cases, tier by tier; never ends
+python -m scripts.jobs start converge . --local -- .venv/bin/python -m scripts.converge run   # the same, day and night
+python -m scripts.converge {bank [FILE...],shrink FILE...,directed,doors [SPEC...] [--write]} [--sats a,b]   # found cases, hand-made sets, library/door
+python redsim/tools/seeded_faults.py [--count N] [--write]   # offline: which faults written into the simulator the generator's cases show
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)
 python -m scripts.watch {off,on} [player]...  # opt players out of / back into being watched (in game: /trigger watch_off, /trigger watch_on)
 python -m scripts.watch poses [--seconds N]   # read-only: each watch camera's steps, reversals, jerk
@@ -240,7 +244,9 @@ loop. Output goes to `server/jobs/<name>/log`; pid, cmd, dir, started, restarts 
 checkpoint: `--resume CMD` runs through the shell in `<dir>` before every start with `$JOB_NAME`,
 `$JOB_DIR`, `$JOB_LOG` and `$JOB_RESTARTS` set; the words it prints are appended to `<cmd>`, the
 files it writes into `<dir>` are uploaded, a nonzero exit ends the job, and it must not call
-remote_run itself. `jobs status` reports running, stopped, finished, failed, or dead (a stale pid).
+remote_run itself. `--local` keeps `<cmd>` itself running on the laptop, in `<dir>`, with no remote_run:
+for a job that drives the Docker satellites from here and keeps its own state (`scripts.converge`); it
+exits 255 for a lost desktop. `jobs status` reports running, stopped, finished, failed, or dead (a stale pid).
 `scripts.status` is read-only and takes a few seconds: it probes locks without waiting, asks the
 desktop one `docker ps` (none while `dsat_unreachable` is set), and reads plan usage only from
 `~/.claude/usage-cache.json`.
@@ -352,6 +358,14 @@ trace → `package` data pack.
   replaces a dsat's container with one that loads it (no AOT cache then, so about 10 s to boot). It is never
   the judge and no test loads it: stop that dsat when done, since pytest takes any running one. `scripts/door2/subject.py` is the old Python simulator as a
   subject; `oracle/` holds the directed and control cases, shrunk cases and results.
+  `redstone/oracle/redsim.py` is the Rust simulator as a subject: the satellites get `redsim-case` as a
+  static Linux binary in each job's bundle (build it before a run; `redsim/README.md`). `scripts/converge.py`
+  runs the tiers `logic`, `piston` and `door` of `generate.py` against it without end (state in
+  `server/oracle/convergence.json`, a seed never used twice, a tier's clean run counted from 0 when the
+  binary or the generator changes), writes each difference to `oracle/found/<signature>/` whole and
+  shrunk, and `bank` moves a found case the simulator now agrees on, with a server's trace, to
+  `oracle/regressions/`, which `redsim/tests/regressions.rs` replays offline. `full` and `basic` are the
+  calibration's profiles: their draws must not change (`docs/ORACLE.md`).
 - `redstone/rcon.py`: the server writes every RCON client's output into one shared buffer
   (`DedicatedServer.runCommand`), so two clients' commands at once get each other's replies.
   `Rcon.cmd` takes `server/rcon.<port>.lock` for each command, across processes. Anything
@@ -392,7 +406,9 @@ trace → `package` data pack.
   far), exact by test against the server, never by assumption. `redsim/py/simrig.py` is a `Rig`
   that `spec.run` drives unchanged; it refuses blocks and steps not ported yet. Its README says
   what is ported and how to rebuild; `redsim/check.sh` runs its tests (the pre-commit hook does,
-  when redsim code is staged). The decompile it was read from is never committed.
+  when redsim code is staged). The decompile it was read from is never committed. `src/case.rs` runs a
+  differential-harness case and `redsim-case` (`src/bin/`) is that as a program, a line of JSON in and
+  a trace out.
 - `gpu/`: GPU kernels for the 3090, each with a CPU twin compiled from the same C header (NVRTC
   through CuPy on the GPU, zig cc on the desktop's CPUs, cc on the laptop); the twin is the
   acceptance test and every result is compared by `cmp`. `g1.h` is G1, the schedule evaluator:

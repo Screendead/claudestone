@@ -107,7 +107,9 @@ pub struct Level {
     pub ticking_block_entities: bool,
     /// TickRateManager.runsNormally(): false while frozen and not stepping.
     pub runs_normally: bool,
-    /// Every block event run and scheduled tick fired, in order, for tests and traces.
+    /// What the level does, in order, in the lines of the microscope's event log
+    /// (redstone/oracle/microscope.py: S, P, Q, E, N, U), so the two can be compared; a line
+    /// that starts with `#` is the simulator's own note.
     pub journal: Vec<String>,
     pub journal_on: bool,
     /// RedstoneTorchBlock.RECENT_TOGGLES for this level: (pos, game time), oldest first.
@@ -441,6 +443,9 @@ impl Level {
     pub fn schedule_tick(&mut self, pos: BlockPos, block: Block, delay: i32, priority: TickPriority) {
         let sub = self.next_sub_tick_count();
         let t = self.game_time + delay as i64;
+        if self.journal_on && !self.block_ticks.has_scheduled_tick(pos, block) {
+            self.journal.push(format!("P {} {} {} minecraft:{} {delay} {} {sub}", pos.x, pos.y, pos.z, block.name(), priority as i32));
+        }
         self.block_ticks.schedule(block, pos, t, priority, sub);
     }
 
@@ -455,6 +460,7 @@ impl Level {
     /// ServerLevel.blockEvent: an ObjectLinkedOpenHashSet, so an equal pending event is not re-added.
     pub fn block_event(&mut self, pos: BlockPos, block: Block, a: i32, b: i32) {
         let e = BlockEventData { pos, block, a, b };
+        self.note(|| format!("Q {} {} {} minecraft:{} {a} {b}", pos.x, pos.y, pos.z, block.name()));
         if self.block_event_set.insert(e) {
             self.block_events.push_back(e);
         }
@@ -465,8 +471,8 @@ impl Level {
         while let Some(e) = self.block_events.pop_front() {
             self.block_event_set.remove(&e);
             let state = self.get_block_state(e.pos);
+            self.note(|| format!("E {} {} {} minecraft:{} {} {}", e.pos.x, e.pos.y, e.pos.z, e.block.name(), e.a, e.b));
             if state.is(e.block) {
-                self.note(|| format!("event {} {:?} {} {}", e.block.name(), e.pos, e.a, e.b));
                 blocks::trigger_event(self, state, e.pos, e.a, e.b);
             }
         }
@@ -516,8 +522,8 @@ impl Level {
                 self.block_ticks.mark_run(pos, block);
                 // ServerLevel.tickBlock
                 let state = self.get_block_state(pos);
+                self.note(|| format!("S {} {} {} minecraft:{}", pos.x, pos.y, pos.z, block.name()));
                 if state.is(block) {
-                    self.note(|| format!("tick {} {:?}", block.name(), pos));
                     blocks::tick(self, state, pos);
                 }
             }

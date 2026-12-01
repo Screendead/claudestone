@@ -177,7 +177,7 @@ fn update_power_strength(level: &mut Level, pos: BlockPos, state: BlockState) {
             to_update.insert(pos.relative(d));
         }
         let order: Vec<BlockPos> = to_update.iter().copied().collect();
-        level.note(|| format!("wire {:?} {} -> {}", pos, state.get_int("power"), target));
+        level.note(|| format!("# wire {} {} {} power {} to {}", pos.x, pos.y, pos.z, state.get_int("power"), target));
         for p in order {
             level.update_neighbors_at(p, wire());
         }

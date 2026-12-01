@@ -1,5 +1,5 @@
-//! A literal port of the Minecraft 26.3 server's redstone tick logic. Local only: derived from
-//! the decompiled game, never published.
+//! A literal port of the Minecraft 26.3 server's redstone tick logic, checked only against the
+//! real server.
 
 pub mod blocks;
 pub mod case;

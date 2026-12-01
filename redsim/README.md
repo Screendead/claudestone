@@ -28,6 +28,12 @@ run against the real classes).
 - `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them;
   `setblock_with` loads block-entity NBT (a comparator's OutputSignal, a dispenser's item).
 - `src/bin/probe.rs`: the search-size probe's searcher (`scripts/probe`, CLAUDE.md).
+- `src/case.rs` + `src/bin/redsim-case.rs`: a case of the differential harness (`redstone/oracle`), run
+  as the server runs it, and its trace in the shape of the server's; a line of JSON in, a line out.
+  `redstone/oracle/redsim.py` is the subject that drives it, on a Docker satellite as a static binary.
+  `tests/regressions.rs` replays every case in `oracle/regressions/` against the server's trace kept
+  with it. `tools/seeded_faults.py` writes one fault at a time into a copy of the source and counts
+  the generated cases that show it.
 - `src/python.rs` + `py/simrig.py`: `import redsim`, and SimRig, the Rig surface that
   `redstone.spec.run` drives.
 - `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties).
@@ -43,6 +49,9 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
+    rustup target add x86_64-unknown-linux-musl     # once
+    cargo build --release --bin redsim-case && cargo build --release --bin redsim-case --target x86_64-unknown-linux-musl
+    ../.venv/bin/python tools/seeded_faults.py     # 3 minutes; no server
 
 ## Status (2026-12-01)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
