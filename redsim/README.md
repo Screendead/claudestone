@@ -45,10 +45,9 @@ run against the real classes).
   events.jsonl), the old mux plot (240,56,-96; 2026-09-30, inferred from showroom.log and
   plots.py), and mechanics_4 (370,56,-270), predicted blind and then run on dsat2 (5 of 5).
 - Piston tier (`run_specs.py --piston-tier`, every mechanics spec with a piston, slime, honey or
-  observer): 154 tests agree with the server's verdict and match every frame of its trace
+  observer): 197 tests agree with the server's verdict and match every frame of its trace
   (traces taken on a Docker satellite on 2026-12-01 where the old ones predated their spec);
   44 need blocks or steps not ported (containers, shelves, copper, pressure plates, rails, and
-  one check for a dropped item entity). The ten wave-2 mechanics specs (40 tests, on the
-  mechanics-wave2 branch) agree frame for frame too; the nine resolver checks pass as cargo tests.
-- Whole library (`--all-supported`): 844 tests agree, none disagree; 545 of them match every
-  frame and 299 have a server trace older than their spec, so only their verdict is compared.
+  one check for a dropped item entity). The nine resolver checks pass as cargo tests.
+- Whole library (`--all-supported`): 889 tests agree, none disagree; 592 of them match every
+  frame and 297 have a server trace older than their spec, so only their verdict is compared.
