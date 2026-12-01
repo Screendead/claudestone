@@ -1,0 +1,167 @@
+name: extender_up4_compact_qc_drive
+description: 'Harness-driven drive test of a 4-piston column under a 3-block honey rod: which cells to power, in what order.'
+palette:
+  .: air
+  q:
+    block: quartz_block
+    fixture: true
+  g: white_glazed_terracotta
+  o: obsidian
+  h: honey_block
+  B:
+    name: blk
+    block: quartz_block
+  a:
+    name: p1
+    block: sticky_piston[facing=up,extended=false]
+  b:
+    name: p2
+    block: sticky_piston[facing=up,extended=false]
+  c:
+    name: p3
+    block: sticky_piston[facing=up,extended=false]
+  d:
+    name: p4
+    block: sticky_piston[facing=up,extended=false]
+  L: repeater[facing=west,delay=1]
+  R: repeater[facing=east,delay=1]
+  _:
+    reserve: true
+  '1':
+    input: l1
+  '2':
+    input: l2
+  '3':
+    input: l3
+  '4':
+    input: l4
+  '5':
+    input: l5
+  '6':
+    input: l6
+  '7':
+    input: l7
+layers:
+  0: |
+    .....
+    .o...
+    .....
+  1: |
+    .....
+    1Lao.
+    .....
+  2: |
+    .....
+    .obR2
+    .....
+  3: |
+    .....
+    3Lco.
+    .....
+  4: |
+    .....
+    .odR4
+    .....
+  5: |
+    .....
+    5Lho.
+    .....
+  6: |
+    .....
+    .ohR6
+    .....
+  7: |
+    .....
+    7Lh..
+    .....
+  8: |
+    qqgqq
+    qgBgq
+    qqgqq
+  9: |
+    .....
+    .._..
+    .....
+  10: |
+    .....
+    .._..
+    .....
+  11: |
+    .....
+    .._..
+    .....
+  12: |
+    .....
+    .._..
+    .....
+tests:
+- name: drive 2 cycles
+  settle: 10
+  steps:
+  - repeat:
+      times: 2
+      steps:
+      - drive:
+          l1: 1
+      - wait: 5
+      - drive:
+          l3: 1
+      - wait: 5
+      - drive:
+          l5: 1
+      - wait: 5
+      - drive:
+          l7: 1
+      - wait: 5
+      - wait: 4
+      - check: if block ~2 ~1 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~2 ~1 piston_head[facing=up] if block ~2 ~3 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~4 ~1 piston_head[facing=up] if block ~2 ~5 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~6 ~1 piston_head[facing=up] if block ~2 ~7 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~8 ~1 piston_head[facing=up] if block ~2 ~9 ~1 honey_block if block ~2 ~10 ~1 honey_block if block ~2 ~11 ~1 honey_block if block ~2 ~12 ~1 quartz_block
+      - drive:
+          l7: 0
+      - wait: 4
+      - drive:
+          l5: 0
+      - wait: 4
+      - drive:
+          l6: 1
+      - wait: 2
+      - drive:
+          l6: 0
+      - wait: 4
+      - drive:
+          l3: 0
+      - wait: 4
+      - drive:
+          l4: 1
+      - wait: 2
+      - drive:
+          l4: 0
+      - wait: 4
+      - drive:
+          l5: 1
+      - wait: 2
+      - drive:
+          l5: 0
+      - wait: 4
+      - drive:
+          l1: 0
+      - wait: 4
+      - drive:
+          l2: 1
+      - wait: 2
+      - drive:
+          l2: 0
+      - wait: 4
+      - drive:
+          l3: 1
+      - wait: 2
+      - drive:
+          l3: 0
+      - wait: 4
+      - drive:
+          l4: 1
+      - wait: 2
+      - drive:
+          l4: 0
+      - wait: 4
+      - wait: 6
+      - check: if block ~2 ~1 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~2 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~3 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~4 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~5 ~1 honey_block if block ~2 ~6 ~1 honey_block if block ~2 ~7 ~1 honey_block if block ~2 ~8 ~1 quartz_block if block ~2 ~9 ~1 air if block ~2 ~10 ~1 air if block ~2 ~11 ~1 air if block ~2 ~12 ~1 air
