@@ -21,9 +21,9 @@ run can be repeated.
   was running, so the slot was effectively quiet.
 
 ## Benchmark 1: toolchain (pass)
-`remote_run ~/development/redstone-ai-tools/gpu_smoke --jobs 1 --memory 2g --gpus -- python3 smoke.py`
+`remote_run <gpu_smoke> --jobs 1 --memory 2g --gpus -- python3 smoke.py`
 - NVRTC compiled and launched a kernel: 10^8 mask tests in 1.1 ms.
-- This is the first recorded kernel compile and launch on the desktop.
+- This is the first kernel compile and launch seen on the desktop.
 - The pathfinder warning "Cannot determine the NVRTC version" is harmless.
 
 ## Benchmark 2: existing BFS kernel (pass)
@@ -87,13 +87,13 @@ differ from the start.
 
 ## How to rerun
 ```
-# from ~/development/redstone-ai, with the desktop's Docker reachable
+# from the repo root, with the desktop's Docker reachable
 python -m scripts.remote_run <gpu_bench> --jobs 2 --memory 4g --gpus -- sh -c 'python3 sched_gpu.py verify && python3 sched_ref.py gpu_1e6.bin 5000 && python3 sched_gpu.py bench 1e10'
 <gpu_bench>/make_twin.sh
 python -m scripts.remote_run <gpu_bench>/twin --jobs 12 --memory 4g -- sh run.sh sh -c './sched_twin verify 1e6 12 twin_1e6.bin && python3 sched_ref.py twin_1e6.bin 5000 && ./sched_twin bench 2e9 12'
 cmp <gpu_bench>/gpu_1e6.bin <gpu_bench>/twin/twin_1e6.bin
 ```
-- `twin/` is generated and untracked. Its `requirements.txt` (ziglang, numpy) is the image's
+- `twin/` is generated and untracked. Per-launch times are now taken on the host after a device sync (they were CUDA events when the figures above were measured). Its `requirements.txt` (ziglang, numpy) is the image's
   only C compiler.
 - The .bin files are ignored.
 

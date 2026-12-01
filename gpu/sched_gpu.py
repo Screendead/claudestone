@@ -63,10 +63,10 @@ def run(n, out=None):
     acc = cp.zeros(2, cp.uint64); times = []; step = int(a.launch)
     for id0 in range(0, n, step):
         m = min(step, n - id0)
-        e0, e1 = cp.cuda.Event(), cp.cuda.Event(); e0.record()
+        t0 = time.perf_counter()
         kern((GRID,), (a.block,), (dL, dLL, np.int32(P), np.uint64(START), np.uint64(SEED), np.uint64(id0),
                                    np.int64(m), out[id0:] if out is not None else np.uint64(0), acc))
-        e1.record(); e1.synchronize(); times.append(cp.cuda.get_elapsed_time(e0, e1) / 1e3)
+        cp.cuda.Device().synchronize(); times.append(time.perf_counter() - t0)
     h = acc.get()
     return int(h[0]), int(h[1]), times
 
