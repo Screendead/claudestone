@@ -8,7 +8,7 @@
 #include <time.h>
 #include "door.h"
 #define SEED 0x5EEDULL
-static unsigned long long N; static int T, ITERS; static door_geo G; static door_lim L = {4000, 40000}; static door_out *OUT;
+static unsigned long long N; static int T, ITERS; static door_geo G; static door_lim L = {1000, 8000}; static door_out *OUT;
 typedef struct { int k; unsigned long long hits, found; } job;
 static void *run(void *arg) {
   job *j = arg;

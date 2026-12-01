@@ -17,7 +17,7 @@ N, CELLS = g1.N, g1.CELLS
 SLOTS, PHASE = 16, 16
 TICKS = 2 * PHASE
 RES = ("flags", "flag_tick", "hit", "door_left", "moving", "mismatch", "open_t", "close_t", "box", "r0", "c0", "r1", "c1",
-       "pistons", "energy")
+       "pistons", "blocks", "energy")
 
 
 class Cand(ctypes.Structure):
@@ -83,7 +83,7 @@ def from_json(j: dict) -> tuple:
 
 
 def score(geo, d: Cand, frames=False):
-    o = (ctypes.c_int * 15)()
+    o = (ctypes.c_int * 16)()
     fr, fd = ((ctypes.c_ushort * (CELLS * (TICKS + 1)))(), (ctypes.c_ubyte * (CELLS * (TICKS + 1)))()) if frames else (None, None)
     lib().door_score_c((ctypes.c_int * 3)(*geo), ctypes.byref(d), o, fr, fd)
     r = dict(zip(RES, o))
@@ -190,3 +190,40 @@ def twin_frames(geo, d: Cand, plane: str):
                     f[at(c, rr, 0)] = ("redstone_block", ())
         out.append(f)
     return out, r
+
+
+def _rank(r):
+    return (r["box"], r["pistons"], r["open_t"] + r["close_t"], r["blocks"])
+
+
+def trim(geo, d: Cand) -> Cand:
+    """A hit pared down greedily on the twin: drop any block (its head or base goes with it) or
+    toggle whose loss keeps it a hit and ranks no worse on box, pistons, ticks, blocks."""
+    best = score(geo, d)
+    assert best["hit"]
+    changed = True
+    while changed:
+        changed = False
+        tries = [("cell", i) for i in range(CELLS) if region(geo, i) and not doorway(geo, i) and d.cell[i] != g1.K_AIR]
+        tries += [("open", k) for k in range(d.no)] + ([] if d.mirror else [("close", k) for k in range(d.nc)])
+        for kind, k in tries:
+            e = Cand.from_buffer_copy(bytes(d))
+            if kind == "cell":
+                if e.cell[k] == g1.K_AIR:
+                    continue
+                e.cell[k] = g1.K_AIR
+                lib().door_fix_c((ctypes.c_int * 3)(*geo), ctypes.byref(e))
+            else:
+                t, c, n = (e.ot, e.oc, "no") if kind == "open" else (e.ct, e.cc, "nc")
+                m = getattr(e, n)
+                if m <= 1 or k >= m:
+                    continue
+                for j in range(k, m - 1):
+                    t[j], c[j] = t[j + 1], c[j + 1]
+                t[m - 1] = c[m - 1] = 0
+                setattr(e, n, m - 1)
+            r = score(geo, e)
+            if r["hit"] and _rank(r) <= _rank(best):  # every removal shrinks blocks or toggles, so this ends
+                d, best, changed = e, r, True
+                break
+    return d

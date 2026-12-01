@@ -3,9 +3,9 @@
 
 static door_geo geo(const int *v) { door_geo g = {v[0], v[1], v[2]}; return g; }
 static void res(const door_res *r, int *o) {
-  int v[15] = {r->flags, r->flag_tick, r->hit, r->door_left, r->moving, r->mismatch, r->open_t, r->close_t, r->box,
-               r->r0, r->c0, r->r1, r->c1, r->pistons, r->energy};
-  for (int k = 0; k < 15; k++) o[k] = v[k];
+  int v[16] = {r->flags, r->flag_tick, r->hit, r->door_left, r->moving, r->mismatch, r->open_t, r->close_t, r->box,
+               r->r0, r->c0, r->r1, r->c1, r->pistons, r->blocks, r->energy};
+  for (int k = 0; k < 16; k++) o[k] = v[k];
 }
 void door_sizes(int *o) { o[0] = sizeof(door_cand); o[1] = sizeof(door_chain); o[2] = sizeof(door_out); }
 // One candidate scored as the chains score it; with frames, its frames too.
@@ -27,7 +27,7 @@ void door_chains_c(const int *gv, const int *lv, unsigned long long seed, unsign
     door_out_of(&ch, &out[k]);
   }
 }
-// Fresh candidates id0..: their scores (15 ints each), for profiling the sampler.
+// Fresh candidates id0..: their scores (16 ints each), for profiling the sampler.
 void door_fresh_c(const int *gv, unsigned long long seed, unsigned long long id0, int n, int *o) {
   door_geo g = geo(gv);
   for (int k = 0; k < n; k++) {
@@ -35,7 +35,7 @@ void door_fresh_c(const int *gv, unsigned long long seed, unsigned long long id0
     door_cand d; door_res r;
     door_init(&g, &d, &s);
     door_score(&g, &d, &r);
-    res(&r, o + 15 * k);
+    res(&r, o + 16 * k);
   }
 }
 // Fresh candidate id of seed, as a restarting chain draws it.

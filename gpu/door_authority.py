@@ -73,6 +73,7 @@ def main(argv) -> int:
     ap.add_argument("--sat", default="dsat4")
     ap.add_argument("--top", type=int, default=0, help="the first K entries of each frontier (0: all)")
     ap.add_argument("--replay-only", action="store_true")
+    ap.add_argument("--trim", action="store_true", help="trim each entry on the twin first")
     ap.add_argument("--tag", default="sample")
     a = ap.parse_args(argv)
 
@@ -80,11 +81,19 @@ def main(argv) -> int:
     for f in a.frontiers:
         fr = json.loads(Path(f).read_text())["frontier"]
         entries += fr[:a.top] if a.top else fr
+    if a.trim:  # the twin's greedy trim, then the same checks on what it leaves
+        for e in entries:
+            geo, d = door.from_json(e["cand"])
+            t = door.trim(geo, d)
+            r = door.score(geo, t)
+            e.update(box=r["box"], pistons=r["pistons"], open_t=r["open_t"], close_t=r["close_t"], cand=door.to_json(geo, t),
+                     picture=door.picture(geo, t, (r["r0"], r["c0"], r["r1"], r["c1"])), commands=door.commands(t))
     out = []
     for e in entries:
         rp = replay(e)
         out.append({"geo": e["cand"]["geo"], "box": e["box"], "pistons": e["pistons"], "open_t": e["open_t"],
-                    "close_t": e["close_t"], "replay": rp, "cand": e["cand"]})
+                    "close_t": e["close_t"], "replay": rp, "cand": e["cand"], "picture": e.get("picture"),
+                    "commands": e.get("commands")})
         print(f"{e['cand']['geo']} box {e['box']} pistons {e['pistons']} ticks {e['open_t']}+{e['close_t']}: replay {rp}")
     if not a.replay_only:
         sys.path.insert(1, a.oracle)

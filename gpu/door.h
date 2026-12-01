@@ -30,7 +30,7 @@ typedef struct {
 // open_t: ticks from the first open toggle to the frame from which the doorway stays air; close_t:
 // from the first close toggle to the frame from which every cell and driver stays closed (track only).
 typedef struct {
-  int flags, flag_tick, hit, door_left, moving, mismatch, open_t, close_t, box, r0, c0, r1, c1, pistons, energy;
+  int flags, flag_tick, hit, door_left, moving, mismatch, open_t, close_t, box, r0, c0, r1, c1, pistons, blocks, energy;
 } door_res;
 
 G1_FN int d_region(const door_geo *g, int i) {
@@ -115,7 +115,7 @@ G1_FN void door_init(const door_geo *g, door_cand *d, unsigned long long *s) {
   int seeded = g1_below(s, 2);
   for (int i = 0; i < G1_CELLS; i++) d->cell[i] = d_region(g, i) ? K_AIR : K_OBS;
   for (int i = 0; i < G1_CELLS; i++)
-    if (d_region(g, i) && !d_door(g, i)) d_put(g, d, i, seeded ? 80 : 60, s);
+    if (d_region(g, i) && !d_door(g, i)) d_put(g, d, i, seeded ? 94 : 60, s);
   d->no = 0;
   if (seeded)
     for (int i = 0; i < G1_CELLS; i++) {
@@ -180,7 +180,7 @@ G1_FN void door_mutate(const door_geo *g, door_cand *d, unsigned long long *s) {
         if (d_region(g, h) && !d_door(g, h)) d->cell[h] = (unsigned char)d_head_of(v);
       }
       d->cell[i] = (unsigned char)v;
-    } else d_put(g, d, i, 35, s);
+    } else d_put(g, d, i, op < 25 ? 100 : 35, s);
     door_fix(g, d);
   } else if (op < 70) d_sched(g, d, d->ot, d->oc, &d->no, s);
   else if (op < 94) {
@@ -206,9 +206,10 @@ G1_FN void door_eval(const door_geo *g, const door_cand *d, door_res *r, int tra
   for (int k = 0; k < d->no; k++) { ts[0][k] = d->ot[k]; cs[0][k] = d->oc[k]; }
   if (d->mirror) door_mirror(d, ts[1], cs[1]);
   else for (int k = 0; k < d->nc; k++) { ts[1][k] = d->ct[k]; cs[1][k] = d->cc[k]; }
-  r->pistons = 0;
+  r->pistons = 0; r->blocks = 0;
   for (int i = 0; i < G1_CELLS; i++) {
     b.c[i] = d->cell[i];
+    r->blocks += d_region(g, i) && b.c[i] != K_AIR;
     b.drv[i] = g1_any_piston(b.c[i]) && (b.c[i] & C_EXT);
     r->pistons += g1_any_piston(b.c[i]);
   }
@@ -275,7 +276,8 @@ G1_FN void door_eval(const door_geo *g, const door_cand *d, door_res *r, int tra
   r->box = track ? (r1 - r0 + 1) * (c1 - c0 + 1) : 0;
 }
 
-// Lower is better. A hit: 8 per box cell, 4 per piston, 1 per open and close tick. A miss, above
+// Lower is better. A hit: 8 per box cell, 4 per piston, 2 per block (so idle blocks go, and the box
+// can shrink after them), 1 per open and close tick. A miss, above
 // every hit: 32 per doorway cell left, 8 per cell not restored, 16 if anything still moves when open.
 G1_FN int door_score(const door_geo *g, const door_cand *d, door_res *r) {
   door_eval(g, d, r, 0, 0, 0);
@@ -283,7 +285,7 @@ G1_FN int door_score(const door_geo *g, const door_cand *d, door_res *r) {
   int wh = g->w * g->h;
   if (r->flags) r->energy = 4096 + 32 * wh + 1024;
   else if (!r->hit) r->energy = 4096 + 32 * r->door_left + 8 * (r->mismatch < 64 ? r->mismatch : 64) + (r->moving ? 16 : 0);
-  else r->energy = 8 * r->box + 4 * r->pistons + r->open_t + r->close_t;
+  else r->energy = 8 * r->box + 4 * r->pistons + 2 * r->blocks + r->open_t + r->close_t;
   return r->energy;
 }
 
