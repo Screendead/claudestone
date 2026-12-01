@@ -540,3 +540,36 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
   needs, but block events and moving blocks change the netlist itself.
 - **Speed:** the 12-thread twin, once the search CPUs are free, for a measured ratio. Beyond that,
   divergence: the `--same` probe puts the ceiling at about 5x the present rate.
+
+# Door screen: seeded compaction (2026-12-01)
+
+**What changed.**
+- **Phase length** is a parameter (`--phase P --settle S`): each phase lasts P ticks, and toggles or events fall in its first P - S. The default is 16 and 4, as before.
+- **Firing candidates.** A candidate may hold piston events (global tick, cell, extend or retract) instead of driver toggles, run as `g1_fire_run` runs them (`g1_fire_one`, factored out of it). Its wiring is not modelled, so it has no drivers, and its closed board is compared cell for cell. Up to 160 events over both phases.
+- **Seeds.** `door_gpu.py --from CAND.json --perturb K`: every restart starts from that candidate after K random moves; with K = 0 a chain's first evaluation is the seed itself. Its geo `[w, h, m, phase, cmdt]` replaces `--geo` and `--phase`.
+- **Compaction moves** for a firing candidate, meant to make one block do several jobs: delete a block; delete a piston, its events moved to another piston or dropped; move a piston and its head one cell toward the doorway, its events following; swap stone, slime and honey (door blocks included, so one can carry its neighbours); merge two events of a kind into one tick; drop a firing (an event and its cell's next); shift an event by one or two ticks; swap two neighbouring events; put a block back; move one event to another piston.
+- **Server check of a firing candidate.** `door.case` places its events as driver commands (extend sets the redstone block, retract clears it). `door.as_drivers` runs those commands on the twin and compares every frame with the firing run; `door_authority.py` places a candidate only on the planes (`--planes`, now also `flat`) where they agree with no flag. On a standing wall a driver quasi-powers the piston under the one it drives, so a mechanism with stacked pistons is placeable only flat. G1's flat and wall models are the same apart from that check (both were checked against the server on 10^4 cases each).
+- `door_gpu.py search` reports the lowest energy a chain has reached at a launch's end (`best energy`), which shows progress while nothing hits.
+
+## Proof chain (COMPUTED)
+- **Kernel equals twin**, 16,384 chains × 256 iterations each, `cmp` byte-identical, GPU against the laptop's `door_twin`:
+
+| Batch | sha256 (first 16) |
+|---|---|
+| 2x2, random, phase 16 | `4e87be96dbf96d92` |
+| 2x2 firing seed `seeds/door_2x2.json`, perturb 3 | `17e3e44ca3964562` |
+| 3x3, random, phase 24 (settle 4) | `460c7adce39a4cda` |
+
+  The same check passed on a 4x4 firing seed kept out of the repo (phase 32, 138 events) at perturb 0 and 2; at perturb 0 all 16,384 chains hit on their first evaluation, so the seed reproduces.
+- **The 2x2 seed** (`seeds/door_2x2.json`: the 2x2 door above as four pulls and four pushes) scores box 12, 4 pistons, 1 + 3 ticks, as the toggle version does. As driver commands it is placeable on all three planes, and on dsat6 the server agreed with the twin on every cell of both layers on every frame, flat and on both walls (`results/door_authority_firing_seed_2x2.json`, 3 of 3).
+
+## How to rerun
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --gpus -- sh -c 'python3 door_gpu.py verify 16384 --iters 256 --from door_2x2.json --perturb 3 && python3 door_gpu.py verify 16384 --iters 256 --geo 3 3 4 --phase 24 --settle 4'
+cc -O3 -pthread -o gpu/build/door_twin gpu/door_twin.c
+python3 -c "import sys,json; sys.path.insert(0,'gpu'); import door; open('gpu/build/s22.bin','wb').write(bytes(door.from_json(json.load(open('gpu/seeds/door_2x2.json')))[1]))"
+gpu/build/door_twin 16384 256 6 gpu/build/twin_2x2_seeded.bin 2 2 4 1000 8000 16 12 gpu/build/s22.bin 3
+gpu/build/door_twin 16384 256 6 gpu/build/twin_3x3.bin 3 3 4 1000 8000 24 20
+python gpu/door_authority.py FRONTIER.json --oracle . --sat dsat6 --planes flat wall_x wall_z --tag NAME
+```
