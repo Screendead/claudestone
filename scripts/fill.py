@@ -293,7 +293,8 @@ def main(argv=None) -> int:
     took = time.monotonic() - started
     complete = tried == n
 
-    how = ("redsim screen, then spec.run on SimRig" if screened else "spec.run on SimRig") + f", {jobs} process{'es' if jobs > 1 else ''}"
+    how = ("redsim screen" + (", then spec.run on SimRig" if tests else "") if screened else "spec.run on SimRig")
+    how += f" on the desktop" if screened and screened.where == "desktop" else f", {jobs} process{'es' if jobs > 1 else ''}"
     print(f"\ntried {tried:,} of {n:,} fills in {took:.1f} s ({how}): {len(passed):,} pass"
           + (" every simulated test" if tests else " the screen")
           + (f", {sum(refused.values()):,} refused by the simulator" if refused else ""))
