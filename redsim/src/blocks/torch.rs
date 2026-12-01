@@ -2,6 +2,7 @@
 //! burnout. RECENT_TOGGLES is keyed by level, so it lives in `Level::torch_toggles`.
 
 use super::kinds;
+use super::shape::{face_sturdy, Support};
 use crate::core::{BlockPos, Direction};
 use crate::level::Level;
 use crate::state::BlockState;
@@ -33,9 +34,10 @@ fn has_neighbor_signal(level: &Level, pos: BlockPos, state: BlockState) -> bool 
 fn can_survive(level: &Level, pos: BlockPos, state: BlockState) -> bool {
     if is_wall(state) {
         let f = state.get_dir("facing");
-        level.get_block_state(pos.relative(f.opposite())).is_face_sturdy(f)
+        let p = pos.relative(f.opposite());
+        face_sturdy(level, p, level.get_block_state(p), f, Support::Full)
     } else {
-        level.get_block_state(pos.below()).is_face_sturdy_center(Direction::Up)
+        face_sturdy(level, pos.below(), level.get_block_state(pos.below()), Direction::Up, Support::Center)
     }
 }
 

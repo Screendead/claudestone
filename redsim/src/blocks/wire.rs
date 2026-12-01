@@ -134,7 +134,7 @@ fn get_connecting_side_up(level: &Level, pos: BlockPos, d: Direction, can_connec
     if can_connect_up {
         let placeable_above = kinds().trapdoors.contains(&rs.block()) || can_survive_on(level, rp, rs);
         if placeable_above && should_connect_to(level, rp.above(), None) {
-            if rs.is_face_sturdy(d.opposite()) {
+            if super::shape::face_sturdy(level, rp, rs, d.opposite(), super::shape::Support::Full) {
                 return "up";
             }
             return "side";
@@ -152,8 +152,8 @@ pub fn can_survive(level: &Level, pos: BlockPos) -> bool {
     can_survive_on(level, below, level.get_block_state(below))
 }
 
-fn can_survive_on(_level: &Level, _pos: BlockPos, state: BlockState) -> bool {
-    state.is_face_sturdy(Direction::Up) || state.is(kinds().hopper)
+fn can_survive_on(level: &Level, pos: BlockPos, state: BlockState) -> bool {
+    super::shape::face_sturdy(level, pos, state, Direction::Up, super::shape::Support::Full) || state.is(kinds().hopper)
 }
 
 fn should_connect_to(level: &Level, pos: BlockPos, d: Option<Direction>) -> bool {

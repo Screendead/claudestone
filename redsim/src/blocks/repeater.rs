@@ -34,12 +34,12 @@ fn clockwise(d: Direction) -> Direction {
 }
 
 /// canSurviveOn: isFaceSturdy(UP, RIGID).
-fn can_survive_on(below: BlockState) -> bool {
-    below.is_face_sturdy_rigid(Direction::Up)
+fn can_survive_on(level: &Level, below_pos: BlockPos, below: BlockState) -> bool {
+    super::shape::face_sturdy(level, below_pos, below, Direction::Up, super::shape::Support::Rigid)
 }
 
 fn can_survive(level: &Level, pos: BlockPos) -> bool {
-    can_survive_on(level.get_block_state(pos.below()))
+    can_survive_on(level, pos.below(), level.get_block_state(pos.below()))
 }
 
 fn delay(state: BlockState) -> i32 {
@@ -250,7 +250,7 @@ fn update_neighbors_in_front(level: &mut Level, pos: BlockPos, state: BlockState
 }
 
 pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_state: BlockState) -> BlockState {
-    if d == Direction::Down && !can_survive_on(neighbor_state) {
+    if d == Direction::Down && !can_survive_on(level, pos.below(), neighbor_state) {
         return BlockState::AIR;
     }
     if !is_comparator(state) && axis_of(d) != axis_of(state.get_dir("facing")) {
