@@ -74,6 +74,7 @@ typedef struct {
   unsigned long long nm[G2_MAXN];              // nodes told when this node changes
   unsigned char dl[G2_MAXN], rl[G2_MAXN];      // the dust nodes, and the readers (repeaters, comparators, torches, lamps)
   int nd, nr;
+  unsigned char dd[G2_MAXCOMP][G2_MAXCOMP];    // dust i, j (indices into dl): steps from j's wire to i's, 255 none
   unsigned char on[G2_MAXN], lock[G2_MAXN], out[G2_MAXN], lvl[G2_MAXN], dust[G2_MAXN], A[G2_MAXN], B[G2_MAXN];
   short pend[G2_MAXN];                         // pending scheduled tick (game time), -1 none
   signed char pp[G2_MAXN], dp[G2_MAXN];        // its priority; the priority of the tick due now
@@ -257,6 +258,22 @@ G2_FN void g2_compile(g2_case *k) {
   // Who hears a change: a driver its six neighbours; dust and torches everything within two steps
   // (updateNeighborsAt of each neighbour); a diode its front cell and the front cell's neighbours
   // but itself (updateNeighborsInFront).
+  // Wire distances, by a search back from each wire along the wires it reads (its B terms).
+  unsigned char dix[G2_MAXN];
+  for (int di = 0; di < k->nd; di++) dix[k->dl[di]] = (unsigned char)di;
+  for (int di = 0; di < k->nd; di++) {
+    unsigned char q[G2_MAXCOMP];
+    int qh = 0, qt = 0;
+    for (int dj = 0; dj < k->nd; dj++) k->dd[di][dj] = 255;
+    k->dd[di][di] = 0; q[qt++] = (unsigned char)di;
+    while (qh < qt) {
+      int u = q[qh++], i = k->dl[u];
+      for (int j = k->bo[i]; j < k->bo[i] + k->bl[i]; j++) {
+        int w = dix[k->term[j] & 127];
+        if (k->dd[di][w] == 255) { k->dd[di][w] = (unsigned char)(k->dd[di][u] + 1); q[qt++] = (unsigned char)w; }
+      }
+    }
+  }
   for (int n = 0; n < k->n; n++) {
     int p = k->cell[n], kind = k->kind[n];
     unsigned long long m = 0;
@@ -293,19 +310,22 @@ G2_FN int g2_level(int kind, int on, int out) {
 G2_FN int g2_tval(const unsigned char *lvl, const unsigned char *dust, unsigned char t) {
   return (t & 128) ? dust[t & 127] : lvl[t & 127];
 }
-// Dust to its fixed point (the least, from zero: values are the best source level less the distance,
-// so 16 sweeps reach it), then every reader's inputs. Returns 0 if the dust did not settle.
+// Dust at its fixed point, the least: each wire's power is the best, over wires, of that wire's block
+// signal less the distance between them. Then every reader's inputs. Returns 1 (the dust always settles).
 G2_FN int g2_eval(const g2_case *k, const unsigned char *lvl, unsigned char *dust, unsigned char *A, unsigned char *B) {
-  int n = k->n, ok = 0;
+  int n = k->n, ok = 1;
+  unsigned char V[G2_MAXCOMP];
   for (int i = 0; i < n; i++) { dust[i] = 0; A[i] = 0; B[i] = 0; }
-  for (int sweep = 0; sweep < 17 && !ok; sweep++) {
-    ok = 1;
+  for (int di = 0; di < k->nd; di++) {
+    int i = k->dl[di], v = 0;
+    for (int j = k->ao[i]; j < k->ao[i] + k->al[i]; j++) { int x = lvl[k->term[j] & 127]; v = x > v ? x : v; }
+    V[di] = (unsigned char)v;
+  }
+  for (int dj = 0; dj < k->nd; dj++) {
+    if (!V[dj]) continue;
     for (int di = 0; di < k->nd; di++) {
-      int i = k->dl[di], v = 0, w = 0;
-      for (int j = k->ao[i]; j < k->ao[i] + k->al[i]; j++) { int x = lvl[k->term[j] & 127]; v = x > v ? x : v; }
-      for (int j = k->bo[i]; j < k->bo[i] + k->bl[i]; j++) { int x = dust[k->term[j] & 127]; w = x > w ? x : w; }
-      if (w - 1 > v) v = w - 1;
-      if (v != dust[i]) { dust[i] = (unsigned char)v; ok = 0; }
+      int i = k->dl[di], x = V[dj] - k->dd[di][dj];
+      if (x > dust[i]) dust[i] = (unsigned char)x;
     }
   }
   for (int ri = 0; ri < k->nr; ri++) {
