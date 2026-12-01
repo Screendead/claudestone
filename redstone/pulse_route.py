@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import fileformat
-from .build import Build, STEP, namespaced
+from .build import Build, STEP
 from .circuits import is_conductor
 from .door import geometry
 from .harness import parse_state
@@ -40,10 +40,6 @@ DIRS: list[Pos] = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 
 UP, DOWN = (0, 1, 0), (0, -1, 0)
 NAME = {v: k for k, v in STEP.items()}
 PISTONS = ("piston", "sticky_piston")
-# Kinds the router places, and the block state each is written as. `face` is the direction
-# to the cell the element reads: an observer watches pos+face and powers pos-face; a
-# repeater takes input from pos+face and outputs into pos-face (facing=F: input on side F).
-KINDS = ("obs", "note", "trap", "rep", "stone")
 
 
 def add(a: Pos, b: Pos, k: int = 1) -> Pos:
@@ -64,6 +60,9 @@ def bare(state: str) -> str:
 
 @dataclass(frozen=True)
 class El:
+    """A block the router places: obs, note, trap, rep or stone. `face` is the direction to the
+    cell it reads: an observer watches pos+face and powers pos-face; a repeater takes input from
+    pos+face and outputs into pos-face (facing=F: input on side F)."""
     kind: str
     pos: Pos
     face: Pos | None = None
@@ -490,7 +489,6 @@ class Model:
         src_on = False
         pending = {}  # El -> tick of its next scheduled tick
         rep_target = {}
-        n_ops = len(prob.ops)
         for k, (kind, a, b, zero) in enumerate(prob.ops):
             end = b
             for t in range(zero, end + 1):
