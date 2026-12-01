@@ -1,11 +1,13 @@
 """The differential harness offline: codes, pack text, readers, the diff and the shrinker.
 What a server does with them is measured by `python -m scripts.oracle calibrate`."""
 
+import hashlib
 import json
 import struct
 
 import pytest
 
+from redstone import fileformat, library
 from redstone.oracle import cases, diff, generate, pack, region, shrink, snbt, states
 
 CASE = {"origin": [140, 72, 140], "place": "strict", "ticks": 4,
@@ -245,3 +247,43 @@ def test_agent_lists_read_as_a_region_file_and_checked_against_each_other(tmp_pa
     swapped = {**seen, 2: ["L", "S 3 4 6 minecraft:oak_leaves", "S 1 2 3 minecraft:observer", "T 10"]}
     assert microscope.run_order(7, 2, due, swapped)["ticks_out_of_order"] == 1
     assert microscope.run_order(7, 2, {**due, 9: [{**leaves, "t": 0}]}, seen)["ticks_skipped"] == 1
+
+
+def test_a_subject_that_crashes_is_a_difference_bucketed_by_its_reason():
+    class Crashing:
+        AIR = Subject.AIR
+
+        @staticmethod
+        def run(case):
+            raise diff.Crashed("index out of bounds: the len is 4 but the index is 17")
+
+    verdict = diff.judge(CASE, trace_of(CASE), Crashing)
+    assert verdict["signature"] == "crash: index out of bounds: the len is N but the index is N"
+
+
+def test_calibration_profiles_draw_what_they_drew_and_the_tiers_stand_apart():
+    # oracle/results/calibration.json and microscope.json were measured on these cases.
+    drawn = {p: hashlib.sha256(json.dumps(generate.batch(3, 120, p), sort_keys=True).encode()).hexdigest()[:16]
+             for p in ("full", "basic")}
+    assert drawn == {"full": "affa1d28832b991a", "basic": "97ed264435b8a50a"}
+    for tier in generate.TIERS:
+        cases = generate.batch(5, 1000, tier)
+        boxes = [pack.world_box(c, 1) for c in cases]
+        for wall in "xz":
+            mine = sorted(b for b, c in zip(boxes, cases) if c["wall"] == wall)
+            assert all(any(b[0][k] - a[1][k] > generate.GAP - 2 or a[0][k] - b[1][k] > generate.GAP - 2 for k in range(3))
+                       for a, b in zip(mine, mine[1:]))
+        for i, case in enumerate(cases[:40]):
+            pack.case_functions(i, case)
+        assert tier == "logic" or any(len(c["blocks"]) > 13 and "piston" in c["blocks"][0][3] for c in cases)
+
+
+def test_a_door_cycle_and_a_repeat_become_an_input_schedule():
+    spec = fileformat.load(library.path_of("door_2x2_flush_harness_check"))
+    inputs, ticks = cases.schedule(spec, spec.tests[0])
+    cell = list(spec.input_cells("door_in")[0])
+    assert [e[0] for e in inputs] == [20, 100, 180, 260] and all(e[1:4] == cell for e in inputs)
+    assert [e[4] for e in inputs] == ["minecraft:redstone_block", "minecraft:air"] * 2 and ticks == 350
+    inputs, ticks = cases.schedule(spec, {"settle": 2, "steps": [{"repeat": {"times": 2, "steps": [{"drive": {"door_in": 1}}, {"wait": 3},
+                                                                                              {"drive": {"door_in": 0}}, {"wait": 1}]}}]})
+    assert [e[0] for e in inputs] == [2, 5, 6, 9] and ticks == 20

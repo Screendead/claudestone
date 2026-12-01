@@ -121,7 +121,9 @@ def shrink_one(case: dict, verdict: dict, tier: str, sats: list[str], budget: fl
 
 def one_round(state: dict, tier: str, sats: list[str], budget: float) -> None:
     seed = state["cursor"].get(tier, 0)
-    cases = generate.batch(seed, PER * len(sats), tier)
+    # A batch has a slot a case, half of them along each wall.
+    room = 2 * len(generate.slots("x", generate.CORES.get(tier, generate.CORE)))
+    cases = generate.batch(seed, min(PER * len(sats), room), tier)
     began = time.time()
     results = oracle.packed(cases, sats, SUBJECT, traces=False)
     took = time.time() - began
