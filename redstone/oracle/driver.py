@@ -8,9 +8,11 @@ ticks. A job is {"cases": [case], "runs": [run], "subject": module or None}; a r
                  capture) or "rcon" (commands between single steps, which is also before it)
     checkpoints  tick counts at which the world is saved and its region files read
     traces       False returns only verdicts
+    readouts     time both ways of reading the first FLUSH frames out
     repeat       run it this many times, for timing; the last result is kept
 """
 
+import gzip
 import importlib
 import json
 import shutil
@@ -26,6 +28,8 @@ FLUSH = 25
 GAMERULES = {"random_tick_speed": (0, 3), "block_drops": ("false", "true"),
              "max_command_sequence_length": (100_000_000, 65536)}
 HIDDEN = ("x", "y", "z", "id", "keepPacked")
+TOUCH_Y = 318
+FILE_READ = 200_000
 
 
 def canon(be: dict) -> str:
@@ -81,6 +85,7 @@ class Driver:
                        server=Server("oracle", root, 25565, 25575, "1G"))
         self.level = self.rig.datapacks.parent
         self.chunks = [(x, z) for x in range(lo[0] >> 4, (hi[0] >> 4) + 1) for z in range(lo[2] >> 4, (hi[2] >> 4) + 1)]
+        self.ys = (lo[1], hi[1])
         self.subject = importlib.import_module(job["subject"]) if job.get("subject") else None
 
     def cmd(self, command: str) -> str:
@@ -147,17 +152,46 @@ class Driver:
             self.r.cmd(f"gamerule {rule} {value}")
         self.rig.release()
 
-    def read(self) -> list[dict]:
+    def read(self, values: int) -> list[dict]:
+        """The waiting frames, holding about `values` cell values. A save and the storage's file
+        is the faster way for many (measured: 6250 frames of 144 cells, 0.6 s against 2.7 s),
+        `data get` for few, where the save itself is the cost."""
         with self.r.sequence():
-            frames = snbt.reply(self.cmd(f"data get storage {STORE} fr")) or []
+            if values >= FILE_READ:
+                self.cmd("save-all flush")
+                saved = region.nbt(gzip.decompress((self.level / "data" / NS / "command_storage.dat").read_bytes()))
+                frames = saved["data"]["contents"]["f"]["fr"]
+            else:
+                frames = snbt.reply(self.cmd(f"data get storage {STORE} fr")) or []
             self.cmd(f"data modify storage {STORE} fr set value []")
         return frames
 
+    def readouts(self) -> dict:
+        """Seconds to get the waiting frames each way: `data get storage` and its parsing, or
+        a save and the storage's file."""
+        a = time.time()
+        text = self.cmd(f"data get storage {STORE} fr")
+        b = time.time()
+        frames = snbt.reply(text) or []
+        c = time.time()
+        self.cmd("save-all flush")
+        d = time.time()
+        saved = region.nbt(gzip.decompress((self.level / "data" / NS / "command_storage.dat").read_bytes()))
+        e = time.time()
+        same = saved["data"]["contents"]["f"]["fr"] == frames
+        return {"frames": len(frames), "chars": len(text), "get_s": b - a, "parse_s": c - b, "save_s": d - c,
+                "file_s": e - d, "same": same}
+
     def checkpoint(self) -> dict:
         began = time.time()
+        # A chunk in which only time has passed is not written again, and its file keeps the old
+        # delays: change and restore a block far above everything, without updates.
+        for cx, cz in self.chunks:
+            self.cmd(f"setblock {cx * 16} {TOUCH_Y} {cz * 16} barrier strict")
+            self.cmd(f"setblock {cx * 16} {TOUCH_Y} {cz * 16} air strict")
         self.cmd("save-all flush")
         saved = time.time()
-        found = region.summary(self.level, self.chunks)
+        found = region.summary(self.level, self.chunks, self.ys)
         return {**found, "save_s": saved - began, "read_s": time.time() - saved}
 
     def run(self, i: int, run: dict) -> dict:
@@ -182,7 +216,8 @@ class Driver:
                 for tick, x, y, z, state, strict in self.cases[j]["inputs"]:
                     inputs.setdefault(tick, []).append(f"setblock {ox + x} {oy + y} {oz + z} {state}{' strict' if strict else ''}")
         stops = sorted({*run.get("checkpoints", []), ticks + 1})
-        done, sprint_s, read_s, text, points = 0, 0.0, 0.0, 0, {}
+        done, got, sprint_s, read_s, points = 0, 0, 0.0, 0.0, {}
+        cells = sum(len(traces.index[j]) for j in members) if run.get("capture", True) else 0
         while done <= ticks:
             if done in run.get("checkpoints", []):
                 points[done] = self.checkpoint()
@@ -193,9 +228,12 @@ class Driver:
             self.advance(n)
             b = time.time()
             done += n
+            if run.get("readouts") and done == FLUSH:
+                out_readouts = self.readouts()
             if done % FLUSH == 0 or done > ticks or done in stops:
-                for frame in self.read():
+                for frame in self.read(cells * (done - got)):
                     traces.add(frame)
+                got = done
                 read_s += time.time() - b
             sprint_s += b - a
         if ticks + 1 in run.get("checkpoints", []):
@@ -205,6 +243,8 @@ class Driver:
         out = {"timing": {"place_s": placed - began, "sprint_s": sprint_s, "read_s": read_s, "ticks": ticks + 1,
                           "cells": sum(len(traces.index[j]) for j in members)},
                "checkpoints": points}
+        if run.get("readouts"):
+            out["readouts"] = out_readouts
         if run.get("capture", True):
             short = [j for j in members if traces.out[j]["frames"] != ticks + 1]
             if short:

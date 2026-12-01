@@ -2,12 +2,16 @@
 next to the server (driver.execute), as redstone.remote runs a spec test; this side holds
 the satellite's rig.lock and its RCON port's turn meanwhile.
 
+A job {"offline": {"case", "verdict", "budget"}, "subject"} asks no server: it is the
+subject-only first cut of a shrink (shrink.offline), run there to keep the work off the laptop.
+
 In the container `serve` prints {"alive": 1} every few seconds and at the end
 {"done": base64 of the zlib-compressed JSON report} or {"error": traceback}.
 """
 
 import base64
 import fcntl
+import importlib
 import io
 import json
 import subprocess
@@ -67,6 +71,12 @@ def serve(job: dict, out=None) -> None:
     beating.start()
     rcon_module.PROPERTIES = CONTAINER_DIR / "server.properties"
     try:
+        if "offline" in job:
+            from . import shrink
+            asked = job["offline"]
+            small = shrink.offline(asked["case"], asked["verdict"], importlib.import_module(job["subject"]), asked["budget"])
+            done.set()
+            return send({"done": base64.b64encode(zlib.compress(json.dumps({"case": small}).encode())).decode()})
         with open(CONTAINER_LOCK, "a") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             rcon = rcon_module.Rcon(port=25575, timeout=600)
