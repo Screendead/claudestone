@@ -110,6 +110,13 @@ pub struct Level {
     /// Every block event run and scheduled tick fired, in order, for tests and traces.
     pub journal: Vec<String>,
     pub journal_on: bool,
+    /// Piston events that changed their piston's block, in run order: (pos, event, facing), for
+    /// reading a build's firing schedule.
+    pub fired: Vec<(BlockPos, i32, i32)>,
+    pub record_fired: bool,
+    /// A firing schedule drives the pistons instead of power: they ignore neighbour updates and
+    /// placement, and run every event queued at them (scripts.timing's replay).
+    pub scripted: bool,
     /// RedstoneTorchBlock.RECENT_TOGGLES for this level: (pos, game time), oldest first.
     pub torch_toggles: Vec<(BlockPos, i64)>,
 }
@@ -150,6 +157,9 @@ impl Level {
             runs_normally: true,
             journal: Vec::new(),
             journal_on: false,
+            fired: Vec::new(),
+            record_fired: false,
+            scripted: false,
             torch_toggles: Vec::new(),
         }
     }
@@ -460,6 +470,20 @@ impl Level {
         }
     }
 
+    /// Forget the queued piston block events (scripted mode starts from none).
+    pub fn drop_piston_events(&mut self) {
+        let k = crate::blocks::kinds();
+        let (piston, sticky) = (k.piston, k.sticky_piston);
+        let set = &mut self.block_event_set;
+        self.block_events.retain(|e| {
+            let keep = e.block != piston && e.block != sticky;
+            if !keep {
+                set.remove(e);
+            }
+            keep
+        });
+    }
+
     /// ServerLevel.runBlockEvents (every chunk ticks, so nothing is rescheduled).
     fn run_block_events(&mut self) {
         while let Some(e) = self.block_events.pop_front() {
@@ -468,6 +492,9 @@ impl Level {
             if state.is(e.block) {
                 self.note(|| format!("event {} {:?} {} {}", e.block.name(), e.pos, e.a, e.b));
                 blocks::trigger_event(self, state, e.pos, e.a, e.b);
+                if self.record_fired && self.get_block_state(e.pos) != state {
+                    self.fired.push((e.pos, e.a, e.b));
+                }
             }
         }
     }

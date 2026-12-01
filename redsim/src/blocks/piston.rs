@@ -9,11 +9,14 @@ use crate::level::{flags, BlockEntity, Level, PistonData, MAX_Y, MIN_Y};
 use crate::state::{BlockState, PushReaction};
 
 pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos) {
+    if level.scripted {
+        return;
+    }
     check_if_extend(level, pos, state);
 }
 
 pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockState) {
-    if !old.is(state.block()) && level.get_block_entity(pos).is_none() {
+    if !level.scripted && !old.is(state.block()) && level.get_block_entity(pos).is_none() {
         check_if_extend(level, pos, state);
     }
 }
@@ -38,6 +41,36 @@ fn check_if_extend(level: &mut Level, pos: BlockPos, state: BlockState) {
         }
         level.block_event(pos, state.block(), event, direction.data3d() as i32);
     }
+}
+
+/// Queues a scripted piston event at `pos` as checkIfExtend would on a power change: 0 extends
+/// (if the push resolves), retracting is 2 while its push is still moving, else 1. Whether it queued.
+pub fn fire(level: &mut Level, pos: BlockPos, extend: bool) -> bool {
+    let state = level.get_block_state(pos);
+    if !state.is(kinds().piston) && !state.is(kinds().sticky_piston) {
+        return false;
+    }
+    let direction = state.get_dir("facing");
+    if extend && !state.get_bool("extended") {
+        if Resolver::new(level, pos, direction, true).resolve(level) {
+            level.block_event(pos, state.block(), 0, direction.data3d() as i32);
+            return true;
+        }
+    } else if !extend && state.get_bool("extended") {
+        let pushed_pos = pos.relative_n(direction, 2);
+        let pushed = level.get_block_state(pushed_pos);
+        let mut event = 1;
+        if pushed.is(kinds().moving_piston) && pushed.get_dir("facing") == direction {
+            if let Some(d) = moving_data(level, pushed_pos) {
+                if d.extending && (d.progress_o < 0.5 || level.game_time == d.last_ticked || level.handling_tick) {
+                    event = 2;
+                }
+            }
+        }
+        level.block_event(pos, state.block(), event, direction.data3d() as i32);
+        return true;
+    }
+    false
 }
 
 /// Level.getBlockEntity(pos) as a PistonMovingBlockEntity.
@@ -86,7 +119,7 @@ pub fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, b0: i3
     let direction = state.get_dir("facing");
     let sticky = is_sticky_piston(state);
     let extended_state = state.set_bool("extended", true);
-    let extend = get_neighbor_signal(level, pos, direction);
+    let extend = if level.scripted { b0 == 0 } else { get_neighbor_signal(level, pos, direction) };
     if extend && (b0 == 1 || b0 == 2) {
         level.set_block_flags(pos, extended_state, 2);
         return;
