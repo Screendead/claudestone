@@ -1,8 +1,8 @@
 // The door screen's CPU twin as a shared library for door.py (ctypes).
 #include "door.h"
 
-// gv: w, h, m, phase, cmdt
-static door_geo geo(const int *v) { door_geo g = {v[0], v[1], v[2], v[3], v[4]}; return g; }
+// gv: w, h, m, phase, cmdt, drive
+static door_geo geo(const int *v) { door_geo g = {v[0], v[1], v[2], v[3], v[4], v[5]}; return g; }
 static void res(const door_res *r, int *o) {
   int v[16] = {r->flags, r->flag_tick, r->hit, r->door_left, r->moving, r->mismatch, r->open_t, r->close_t, r->box,
                r->r0, r->c0, r->r1, r->c1, r->pistons, r->blocks, r->energy};
@@ -15,7 +15,7 @@ void door_score_c(const int *gv, const door_cand *d, int *o, unsigned short *fra
   door_geo g = geo(gv); door_res r;
   door_score(&g, d, &r);
   if (how) { door_eval(&g, d, &r, 1, frames, fdrv, how); r.energy = 0; }
-  else if (frames) { door_res f; door_eval(&g, d, &f, 0, frames, fdrv, 0); }
+  else if (frames) { door_res f; door_eval(&g, d, &f, 0, frames, fdrv, d->fire && g.drive ? 3 : 0); }
   res(&r, o);
 }
 void door_fix_c(const int *gv, door_cand *d) { door_geo g = geo(gv); door_fix(&g, d); }
