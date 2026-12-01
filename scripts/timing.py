@@ -272,6 +272,17 @@ def doorway(run: Run, cells, kind: str, a: int, b: int, zero: int | None) -> str
     rel = (lambda t: f"tick {t}" + (f" ({t - zero:+d} from the repeater's flip at {zero})" if zero else ""))
     open_at = next((a + i for i in range(len(seg)) if not any(o for o, _ in seg[i:])), None)
     closed_at = next((a + i for i in range(len(seg)) if all(c for _, c in seg[i:])), None)
+    if kind == "ticks":  # a window the caller chose, not one operation: say when, not how it ended
+        def spans(flag):
+            out, run = [], None
+            for i, on in enumerate(flag + [False]):
+                if on and run is None:
+                    run = a + i
+                elif not on and run is not None:
+                    out.append(f"{run}..{a + i - 1}")
+                    run = None
+            return " ".join(out) or "never"
+        return f"doorway: clear at ticks {spans([not o for o, _ in seg])}, closed at ticks {spans([bool(c) for _, c in seg])}"
     parts = [f"clear from {rel(open_at)}" if open_at else "never clear"]
     parts.append(f"closed from {rel(closed_at)}" if closed_at else "not closed at the end")
     stuck = frozenset.intersection(*(o for o, _ in seg))

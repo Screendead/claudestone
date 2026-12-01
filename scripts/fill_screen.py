@@ -12,6 +12,7 @@ only ever rejects a fill that spec.run would reject too.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -56,7 +57,11 @@ class Screened:
     refused: dict[str, int] = field(default_factory=dict)
     seconds: float = 0.0
     where: str = "local"
+    near: list = field(default_factory=list)  # (what it failed, fill) for the latest checks any fill failed, latest first
     door: bool = False  # a door_cycle was screened: its rejections are not a proof
+
+
+CHECK_BLOCK = re.compile(r"if block ~(-?\d+) ~(-?\d+) ~(-?\d+) ([a-z0-9_:]+(?:\[[a-z0-9_=,]*\])?)")
 
 
 class Case:
@@ -126,6 +131,9 @@ def _steps(case: Case, spec, steps: list, label: str) -> bool:
         elif kind == "light_checks":
             if not _steps(case, spec, arg["steps"], label):
                 return False
+        elif kind == "check" and (m := CHECK_BLOCK.fullmatch(arg.strip())):
+            # the one check the screen can read: a block (or block state) at a cell of the spec
+            case.op("want", *map(int, m.group(1, 2, 3)), 1, 1, namespaced(m.group(4)) + ":1", what=f"{label}: check {arg}")
         else:
             return False
     return True
@@ -257,10 +265,15 @@ def _merge(lines: list[dict], what: list[str]) -> Screened:
         for k, n in d["fails"].items():
             fails[what[int(k)]] = fails.get(what[int(k)], 0) + n
     refused = sum(d["refused"] for d in lines)
+    near: dict[int, list] = {}
+    for d in lines:
+        for k, fills in d.get("near", {}).items():
+            near.setdefault(int(k), []).extend(tuple(f) for f in fills)
+    latest = [(what[k], f) for k in sorted(near, reverse=True)[:3] for f in near[k][:3]]
     return Screened(hits, sum(d["evaluated"] for d in lines), all(d["complete"] for d in lines),
                     all(d["hits_all"] for d in lines), fails,
                     {"the simulator panicked (behaviour not ported)": refused} if refused else {},
-                    max(d["seconds"] for d in lines))
+                    max(d["seconds"] for d in lines), near=latest)
 
 
 def _remote_ok() -> bool:

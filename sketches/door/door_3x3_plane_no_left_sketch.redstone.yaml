@@ -1,0 +1,132 @@
+name: door_3x3_plane_no_left_sketch
+description: door_3x3_plane without its left column. The bottom-left rim piston is fed from below; the two above it have to be fed from the top-left corner, which only the door's own motion reaches. The six cells there are holes.
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  '<': 'observer[facing=west]'
+  '>': 'observer[facing=east]'
+  D: iron_trapdoor
+  'E': 'sticky_piston[facing=east]'
+  'I': 'observer[facing=south]'
+  K: stone
+  N: note_block
+  Q: smooth_quartz
+  'T': 'sticky_piston[facing=down]'
+  'U': 'sticky_piston[facing=up]'
+  'X': 'sticky_piston[facing=west]'
+  '^': 'observer[facing=up]'
+  'v': 'observer[facing=down]'
+  '?': {hole: h0}
+  r: {name: rep, block: 'repeater[facing=south]', fixture: true}
+  s: {block: stone, fixture: true}
+  i: {input: door_in}
+layers:
+  0: |
+    .........
+    .........
+    ..s......
+    .........
+  1: |
+    .........
+    .>I<<<<N<
+    ..r......
+    ..i......
+  2: |
+    .........
+    .v<vU>>Dv
+    .........
+    .........
+  3: |
+    .........
+    .vvKU.v^v
+    .........
+    .........
+  4: |
+    ...WWW...
+    .vE..>v>v
+    ...WWW...
+    .........
+  5: |
+    ..W...W..
+    .E.QQQ.XN
+    ..W...W..
+    .........
+  6: |
+    ..W...W..
+    .E.QQQ.Xv
+    ..W...W..
+    .........
+  7: |
+    ..W...W..
+    .E.QQQ.XN
+    ..W...W..
+    .........
+  8: |
+    ...WWW...
+    .???....v
+    ...WWW...
+    .........
+  9: |
+    .........
+    .???T>>>v
+    .........
+    .........
+holes:
+  h0: {states: ['air', 'observer[facing=up]', 'observer[facing=down]', 'observer[facing=east]', 'observer[facing=west]', 'note_block', 'stone']}
+door:
+  doorway: {origin: [3, 5, 1], width: 3, height: 3, facing: north}
+  depth: 1
+  blocks: closed
+  surface: [white_concrete]
+  input: door_in
+  repeater: rep
+tests:
+- name: toggles
+  steps:
+  - drive: {door_in: 1}
+  - wait: 100
+  - check: if block ~3 ~5 ~1 air
+  - check: if block ~4 ~5 ~1 air
+  - check: if block ~5 ~5 ~1 air
+  - check: if block ~3 ~6 ~1 air
+  - check: if block ~4 ~6 ~1 air
+  - check: if block ~5 ~6 ~1 air
+  - check: if block ~3 ~7 ~1 air
+  - check: if block ~4 ~7 ~1 air
+  - check: if block ~5 ~7 ~1 air
+  - drive: {door_in: 0}
+  - wait: 100
+  - check: if block ~3 ~5 ~1 smooth_quartz
+  - check: if block ~4 ~5 ~1 smooth_quartz
+  - check: if block ~5 ~5 ~1 smooth_quartz
+  - check: if block ~3 ~6 ~1 smooth_quartz
+  - check: if block ~4 ~6 ~1 smooth_quartz
+  - check: if block ~5 ~6 ~1 smooth_quartz
+  - check: if block ~3 ~7 ~1 smooth_quartz
+  - check: if block ~4 ~7 ~1 smooth_quartz
+  - check: if block ~5 ~7 ~1 smooth_quartz
+  - drive: {door_in: 1}
+  - wait: 100
+  - check: if block ~3 ~5 ~1 air
+  - check: if block ~4 ~5 ~1 air
+  - check: if block ~5 ~5 ~1 air
+  - check: if block ~3 ~6 ~1 air
+  - check: if block ~4 ~6 ~1 air
+  - check: if block ~5 ~6 ~1 air
+  - check: if block ~3 ~7 ~1 air
+  - check: if block ~4 ~7 ~1 air
+  - check: if block ~5 ~7 ~1 air
+  - drive: {door_in: 0}
+  - wait: 100
+  - check: if block ~3 ~5 ~1 smooth_quartz
+  - check: if block ~4 ~5 ~1 smooth_quartz
+  - check: if block ~5 ~5 ~1 smooth_quartz
+  - check: if block ~3 ~6 ~1 smooth_quartz
+  - check: if block ~4 ~6 ~1 smooth_quartz
+  - check: if block ~5 ~6 ~1 smooth_quartz
+  - check: if block ~3 ~7 ~1 smooth_quartz
+  - check: if block ~4 ~7 ~1 smooth_quartz
+  - check: if block ~5 ~7 ~1 smooth_quartz
+- name: cycle
+  door_cycle: {cycles: 3, max_open: 80, max_close: 80, max_volume: 72}

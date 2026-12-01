@@ -350,6 +350,10 @@ fn main() {
     let rx = Mutex::new(rx);
     let hits: Mutex<Vec<Vec<usize>>> = Mutex::new(vec![]);
     let fails: Mutex<HashMap<usize, u64>> = Mutex::new(HashMap::new());
+    // Near misses: a few fills for each of the latest checks any fill failed at.
+    const NEAR_CHECKS: usize = 3;
+    const NEAR_EACH: usize = 3;
+    let near: Mutex<std::collections::BTreeMap<usize, Vec<Vec<usize>>>> = Mutex::new(Default::default());
     let refused = AtomicU64::new(0);
     let evaluated = AtomicU64::new(0);
     let mut walked: u64 = 0;
@@ -357,6 +361,7 @@ fn main() {
         for _ in 0..threads {
             s.spawn(|| {
                 let mut local: HashMap<usize, u64> = HashMap::new();
+                let mut local_near: std::collections::BTreeMap<usize, Vec<Vec<usize>>> = Default::default();
                 loop {
                     let Ok(chunk) = rx.lock().unwrap().recv() else { break };
                     evaluated.fetch_add(chunk.len() as u64, Ordering::Relaxed);
@@ -374,7 +379,19 @@ fn main() {
                                     h.push(choice);
                                 }
                             }
-                            Ok(Err(id)) => *local.entry(id).or_default() += 1,
+                            Ok(Err(id)) => {
+                                *local.entry(id).or_default() += 1;
+                                let latest = local_near.len() < NEAR_CHECKS || local_near.keys().next().is_some_and(|&k| id >= k);
+                                if latest {
+                                    let e = local_near.entry(id).or_default();
+                                    if e.len() < NEAR_EACH {
+                                        e.push(choice);
+                                    }
+                                    if local_near.len() > NEAR_CHECKS {
+                                        local_near.pop_first();
+                                    }
+                                }
+                            }
                             Err(_) => {
                                 refused.fetch_add(1, Ordering::Relaxed);
                             }
@@ -384,6 +401,14 @@ fn main() {
                 let mut f = fails.lock().unwrap();
                 for (k, v) in local {
                     *f.entry(k).or_default() += v;
+                }
+                let mut n = near.lock().unwrap();
+                for (k, v) in local_near {
+                    let e = n.entry(k).or_default();
+                    e.extend(v.into_iter().take(NEAR_EACH - e.len().min(NEAR_EACH)));
+                }
+                while n.len() > NEAR_CHECKS {
+                    n.pop_first();
                 }
             });
         }
@@ -412,13 +437,21 @@ fn main() {
     let fails = fails.into_inner().unwrap();
     let hit_list: Vec<String> = hits.iter().map(|h| format!("[{}]", h.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))).collect();
     let fail_list: Vec<String> = fails.iter().map(|(k, v)| format!("\"{k}\":{v}")).collect();
+    let list = |c: &Vec<usize>| format!("[{}]", c.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
+    let near_list: Vec<String> = near
+        .into_inner()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| format!("\"{k}\":[{}]", v.iter().map(list).collect::<Vec<_>>().join(",")))
+        .collect();
     println!(
-        "{{\"space\":{space},\"walked\":{walked},\"evaluated\":{},\"complete\":{},\"shard\":{shard},\"shards\":{shards},\"hits\":[{}],\"hits_all\":{},\"fails\":{{{}}},\"refused\":{},\"seconds\":{:.3}}}",
+        "{{\"space\":{space},\"walked\":{walked},\"evaluated\":{},\"complete\":{},\"shard\":{shard},\"shards\":{shards},\"hits\":[{}],\"hits_all\":{},\"fails\":{{{}}},\"near\":{{{}}},\"refused\":{},\"seconds\":{:.3}}}",
         evaluated.load(Ordering::Relaxed),
         walked as u128 == space,
         hit_list.join(","),
         hits.len() < keep,
         fail_list.join(","),
+        near_list.join(","),
         refused.load(Ordering::Relaxed),
         started.elapsed().as_secs_f64()
     );

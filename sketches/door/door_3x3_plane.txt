@@ -1,0 +1,19 @@
+name: door_3x3_plane
+description: A 3x3 piston door whose whole mechanism is one block thick, in the door's own plane (box 9x9x1, volume 81; opens in 34 gt, closes in 32). Every piston rests retracted and is worked by 2 gt observer pulses (a short pulse drops the block, the next fetches it), so the same pulse train opens and closes it. Six side pistons toggle the rim blocks. The centre column is worked by a two-piston stack below, a side piston that parks one block and the top piston, which goes last. One observer reads the lever; the pulses run along an observer line under the door and up both sides. The pulse train was found by sketches/door/door_3x3_words.py and timed by door_3x3_gaps.py; this file is drawn from sketches/door/door_3x3_plane.txt by tools/plane_door.py.
+traits: piston_based, observer_based, entityless
+doorway: 3,4,3,3
+input: 2,0
+waits: 80,80
+max_open: 36
+max_close: 34
+max_volume: 81
+
+....T>>>v
+........v
+NE.QQQ.XN
+vE.QQQ.Xv
+NE.QQQ.XN
+v.E..>v>v
+v.vKU.v^v
+vv<vU>>Dv
+>>I<<<<N<

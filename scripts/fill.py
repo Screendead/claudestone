@@ -241,6 +241,8 @@ def main(argv=None) -> int:
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--remote", action="store_true", help="screen on the desktop (remote_run)")
     where.add_argument("--local", action="store_true", help="never use the desktop")
+    ap.add_argument("--near", type=int, default=0, metavar="N",
+                    help="when the screen ran, also print N fills that got furthest before failing")
     ap.add_argument("--write", nargs="?", const="", metavar="PATH",
                     help="write the best fill as a concrete spec (default: <name>_filled beside the sketch)")
     a = ap.parse_args(argv)
@@ -333,6 +335,11 @@ def main(argv=None) -> int:
             print(f"  {m:8,}  {why}")
         if len(fails) > 8:
             print(f"  {sum(m for _, m in fails.most_common()[8:]):8,}  ({len(fails) - 8} other reasons)")
+    if a.near and screened and screened.near:
+        print("\nnearest misses (the latest checks any fill reached, latest first):")
+        for why, c in screened.near[:a.near]:
+            print(f"\nfailed at: {why}")
+            print("\n".join(render(path, spec, vs, c)))
     if refused:
         print("refused:")
         for why, m in refused.most_common(3):

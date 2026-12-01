@@ -43,6 +43,7 @@ Our library doors on 2026-12-01 (those the simulator can run):
 | spec | blocks | jobs/block | kinds/block | 2+ kinds | idle | fill |
 |---|---|---|---|---|---|---|
 | door_2x2_flush_harness_check, without its hallway surface (a steps copy of its cycle; `--score` cannot run the `door_cycle` test) | 36 | 1.19 | 1.11 | 22% | 11% | 33% |
+| door_3x3_plane (its steps test) | 58 | 1.90 | 1.71 | 66% | 0% | 72% |
 | door16_band_open | 266 | 2.67 | 1.28 | 44% | 37% | 5% |
 | door16_band_pairs | 215 | 3.83 | 1.55 | 54% | 23% | 3% |
 | door16_quart_pairs | 182 | 4.81 | 2.01 | 68% | 8% | 3% |

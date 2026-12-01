@@ -26,6 +26,7 @@ python -m scripts.render <spec> [--layers] [--iso] [--y A-B]   # PNGs to Read: a
 python -m scripts.render <spec> --frames "<test>" [--sim] [--iso] [--ticks A:B]   # GIF + contact sheet of key
                                        # ticks: dust strength, lit parts, changed cells in orange; --sim runs
                                        # redsim (moving pistons; the only source for door_cycle), else a trace
+python -m scripts.render <spec> --front [--z A-B] [--frames ...]   # a vertical build (a door): one picture per z slice, up at the top
 python -m scripts.render <spec> --colour duty --duty jobs.json   # blocks coloured by jobs ({"x,y,z": n})
 python -m scripts.render --side-by-side <specA> <specB>   # two builds at one scale
 ```
@@ -60,7 +61,7 @@ python -m scripts.why <spec> [<test>] "why is out on at t32"     # a cell name o
 python -m scripts.why <spec> <test> --cell out --tick 32        # the same, structured
 python -m scripts.why <spec> <test> --cell piston --why-not     # why it did not change
 python -m scripts.why <spec> <test> --first-diff <other spec>   # where two builds first act differently
-python -m scripts.duty <spec> [--test T] [--json FILE|-] [--all]   # each block's jobs over the tests
+python -m scripts.duty <spec> [--test T] [--json FILE|-] [--all]   # each block's jobs over the tests the simulator runs (fixtures and a door's hallway walls left out)
 ```
 
 `why` prints a cause chain like a call stack, the asked change first, with what powers the cell
@@ -328,7 +329,7 @@ named cell, an input or in a door's doorway. States redsim does not simulate are
 and the run says so.
 
 ```sh
-python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--write [PATH]]
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--write [PATH]]
 ```
 
 It prints the space (the product of the alphabets), the best `--max` fills as your layers with
@@ -351,6 +352,11 @@ first failures of the other 2,351:
        588  logic: row 3 (a=1 b=1) wants out=1
 ```
 
+When nothing passes, `--near N` prints the N fills that got furthest through the screen's checks
+before failing, with the check each failed. Chart one with `scripts.timing` and ask `scripts.why`
+about the piston that misbehaves: a fill that passes one cycle and fails the next shows what the
+architecture is missing.
+
 Read it like this. "Proved empty" means every fill was run and none passes, so the holes
 can't be filled from those alphabets: widen an alphabet, add a hole or change the
 architecture. "Searched N, found none" means `--budget` stopped it first (fills are tried
@@ -362,7 +368,8 @@ observers, pistons, slime, honey, solids) at your plot's origin. Small spaces ru
 through `spec.run` on SimRig, as a server test would. From 20,000 fills on (or `--engine
 screen`), the Rust screen (`redsim/src/bin/fill.rs`, about 100,000 fills a second on six
 threads) first runs every fill on each test's fixed schedule and drops it at the first check
-it fails: a truth-table row's outputs once settled, an expect, level or wave step. Only the
+it fails: a truth-table row's outputs once settled, an expect, level or wave step, or a
+`check: if block ~x ~y ~z <block>` step. Only the
 fills it passes go through `spec.run`. Tests SimRig can't run (`door_cycle`, levers, entities)
 are named in the output. A door's `door_cycle` is screened only. The doorway must be all air
 once the input rises and shut again once it falls, both within a loose bound on `max_open` and
@@ -441,6 +448,15 @@ tests:
   in their settled states (as a build read from a world is). `door_cycle` fails first if the
   door does not stand in its `initial` state after settling. The packaged `place` function
   and the showroom use the same pass.
+- A door in one plane can be drawn as text: `python -m tools.plane_door PICTURE.txt` writes the spec
+  (hallway walls, fixture repeater behind the input observer, a steps test the simulator can run
+  and the `door_cycle`), and a `holes:` header line makes it a sketch. `library/door/door_3x3_plane`
+  is drawn from `sketches/door/door_3x3_plane.txt`. Give every door spec such a steps test (input
+  on, wait, `check` the doorway cells are air; off, wait, check the door blocks): `why`, `duty` and
+  `patterns` run it, and they cannot run `door_cycle`.
+- Settle the motion before the wiring. `sketches/door/door_3x3_motion` is a layout with no wiring,
+  driven by `scripts.timing --schedule`; `door_3x3_words.py` beside it searches an abstract model for
+  the pulse order and `door_3x3_gaps.py` searches the gaps on redsim.
 - Scale: the per-tick hallway probe and the piston-line pass for LegDen's 10x10 (8,616
   blocks, 1,684 pistons) are 35,000 commands and take about 20 ms a tick; each rest scan
   takes about 0.2 s. Data packs share a satellite's 1 GB heap: a 44 MB pack (an older
@@ -536,6 +552,10 @@ show it in the game, wrap a test's steps in `light_checks: {max: 0}`.
 `silent` is about normal operation; the fizz of a torch burning out doesn't count. Sizes
 and `one_wide` leave out driver cells, so they assume inputs arrive from outside the
 footprint; when an input cell sits inside it, say so in the description.
+
+## Journal
+
+Before starting a design, run `python -m scripts.journal search "<target or idea>"` so a failed idea is not retried blind. After every attempt, pass or fail, add an entry: `python -m scripts.journal add --target T --idea "..." --result pass|fail|partial --why "..." [--spec path] [--tags a,b]`. `list --target T` and `show ID` read it back. The journal database, set by `$REDSTONE_JOURNAL`, stays out of the repo.
 
 ## Principles
 

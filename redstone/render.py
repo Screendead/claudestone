@@ -121,6 +121,7 @@ class World:
     power: dict | None = None                       # duty: (x,y,z) -> job count, for --colour duty
     title: str = ""
     changed: set = field(default_factory=set)       # cells that differ from the previous frame
+    front_top: int | None = None                    # set by front_view: the y drawn as the top row
 
     def bounds(self):
         cells = set(self.states) | set(self.inputs) | self.reserved
@@ -140,12 +141,36 @@ class World:
 
     def with_states(self, states: dict, on: set | None = None) -> "World":
         return World(states, self.inputs, self.on if on is None else on, self.reserved, self.fixtures, self.named,
-                     self.power, self.title)
+                     self.power, self.title, front_top=self.front_top)
 
 
 def world_of_spec(spec) -> World:
     inputs = {p: n for n, ps in ((n, spec.input_cells(n)) for n in spec.inputs) for p in ps}
     return World(dict(spec.build.blocks), inputs, set(), set(spec.reserved), set(spec.fixtures), dict(spec.named))
+
+
+FRONT_FACING = {"up": "north", "down": "south", "north": "down", "south": "up"}
+SIX_WAY = {"observer", "piston", "sticky_piston", "piston_head", "dropper", "dispenser"}
+
+
+def front_view(world: World, top: int, duty=None):
+    """The world turned so that each z slice is a layer and up is the top of the picture, as seen from
+    the south (east on the right). Returns (world, duty). Only the `facing` of blocks that can face up
+    and down is turned: a repeater, torch or dust keeps its compass glyph, which then reads wrongly."""
+    at = lambda p: (p[0], p[2], top - p[1])
+
+    def turned(state: str) -> str:
+        if state.startswith("moving:"):
+            inner, facing, *rest = state[7:].split("|")
+            return "moving:" + "|".join([turned(inner), FRONT_FACING.get(facing, facing), *rest])
+        name, props = parse(state)
+        if name in SIX_WAY and props.get("facing") in FRONT_FACING:
+            props = {**props, "facing": FRONT_FACING[props["facing"]]}
+        return name + ("[" + ",".join(f"{k}={v}" for k, v in props.items()) + "]" if props else "")
+    w = World({at(p): turned(s) for p, s in world.states.items()}, {at(p): n for p, n in world.inputs.items()},
+              {at(p) for p in world.on}, {at(p) for p in world.reserved}, {at(p) for p in world.fixtures},
+              {n: at(p) for n, p in world.named.items()}, world.power, world.title, {at(p) for p in world.changed}, top)
+    return w, (None if duty is None else {at(p): n for p, n in duty.items()})
 
 
 # ---- glyphs -------------------------------------------------------------------------------------------------
@@ -538,9 +563,12 @@ def layer_image(world: World, y: int, bounds, cell: int, duty=None, legend=True,
                 d.text((margin_l + (x - x0 + 0.5) * S, margin_t - 10 * SS), str(x), fill=(60, 60, 60), font=af, anchor="mm")
         for z in range(z0, z1 + 1):
             if (z - z0) % step == 0:
-                d.text((margin_l - 6 * SS, margin_t + (z - z0 + 0.5) * S), str(z), fill=(60, 60, 60), font=af, anchor="rm")
-        d.text((margin_l - 6 * SS, margin_t - 24 * SS), "z\\x", fill=(120, 120, 120), font=af, anchor="rm")
-        d.text((margin_l + nx * S - 2 * SS, margin_t - 24 * SS), "N up, E right", fill=(120, 120, 120), font=af, anchor="rm") \
+                row = z if world.front_top is None else world.front_top - z
+                d.text((margin_l - 6 * SS, margin_t + (z - z0 + 0.5) * S), str(row), fill=(60, 60, 60), font=af, anchor="rm")
+        front = world.front_top is not None
+        d.text((margin_l - 6 * SS, margin_t - 24 * SS), "y\\x" if front else "z\\x", fill=(120, 120, 120), font=af, anchor="rm")
+        d.text((margin_l + nx * S - 2 * SS, margin_t - 24 * SS), "from the south: up is up, E right" if front else "N up, E right",
+               fill=(120, 120, 120), font=af, anchor="rm") \
             if nx * cell > 160 else None
     if legend:
         ly = margin_t + nz * S + 10 * SS
@@ -572,7 +600,7 @@ def auto_cell(nx, nz, cap_w=1700, hi=36, lo=7):
 
 
 def duty_legend(im: Image.Image) -> Image.Image:
-    out = Image.new("RGB", (im.width, im.height + 34), (255, 255, 255))
+    out = Image.new("RGB", (max(im.width, 480), im.height + 34), (255, 255, 255))
     out.paste(im, (0, 0))
     d = ImageDraw.Draw(out)
     x = 8

@@ -28,6 +28,9 @@ def name_of(path: Path) -> str:
 
 
 def path_of(name: str) -> Path:
+    """The file of a spec name; a path to an existing spec file is returned as it is."""
+    if name.endswith(SUFFIX) and Path(name).is_file():
+        return Path(name).resolve()
     found = [p for p in paths() if name_of(p) == name]
     if len(found) != 1:
         raise LookupError(f"{name}: {len(found)} spec files have this name")

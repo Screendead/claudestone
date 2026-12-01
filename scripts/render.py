@@ -1,6 +1,7 @@
 """Pictures of a spec for a vision model (Read the PNGs). Pillow only, no game assets.
 
     python -m scripts.render <spec> [--layers] [--iso] [--out DIR] [--cell N] [--y A[-B]]
+    python -m scripts.render <spec> --front [--z A[-B]] [--frames ...]  # a vertical build: one picture per z slice
     python -m scripts.render <spec> --frames "<test>" [--sim | --trace] [--iso] [--ticks A:B]
     python -m scripts.render <spec> --colour duty --duty duty.json     # scripts.duty --json, or {"x,y,z": jobs}
     python -m scripts.render --side-by-side <specA> <specB> [--layers] [--iso]
@@ -87,8 +88,9 @@ def sheet(images: list[Image.Image], max_w=2400, gap=12, bg=(255, 255, 255)) -> 
 
 
 def layer_images(world: World, bounds, ys, cell, duty, legend=True, titles=True, name=""):
+    axis = "y" if world.front_top is None else "z"
     return [(y, render.layer_image(world, y, bounds, cell, duty, legend=legend,
-                                   title=f"{name} y={y}" if titles else f"y={y}")) for y in layers_of(world, ys)]
+                                   title=f"{name} {axis}={y}" if titles else f"{axis}={y}")) for y in layers_of(world, ys)]
 
 
 def banner(im: Image.Image, text: str, sub: str = "") -> Image.Image:
@@ -129,14 +131,18 @@ def run_frames(spec, test: str, args, out: Path, paths: list):
     if not frames:
         raise SystemExit("no frames in range")
     frames = frames[:args.max_frames]
+    if args.front:
+        top = max(w.bounds()[1][1] for _, _, w in frames)
+        frames = [(t, e, render.front_view(w, top)[0]) for t, e, w in frames]
     base = frames[0][2]
     bounds = base.bounds()
     # a frame's blocks may sit outside the static bounds (a piston head's travel): take the union
     for _, _, w in frames:
         lo, hi = w.bounds()
         bounds = (tuple(map(min, bounds[0], lo)), tuple(map(max, bounds[1], hi)))
-    ys = layer_range(args.y, bounds[0][1], bounds[1][1])
-    if not args.y:  # only layers where something moves or carries signal
+    picked = args.z if args.front else args.y
+    ys = layer_range(picked, bounds[0][1], bounds[1][1])
+    if not picked:  # only layers where something moves or carries signal
         from redstone.harness import signal
         live = {p[1] for _, _, w in frames for p in w.changed} | {p[1] for p in base.inputs} | \
                {p[1] for p, st in base.states.items() if not st.startswith("moving:") and signal(st)}
@@ -147,7 +153,7 @@ def run_frames(spec, test: str, args, out: Path, paths: list):
     images, labels = [], []
     prev_tick = None
     for tick, event, w in frames:
-        im = frame_image(w, bounds, ys, cell, args.iso, unit)
+        im = frame_image(w, bounds, ys, cell, args.iso and not args.front, unit)
         gap = "" if prev_tick is None or tick - prev_tick <= 1 else f"  (+{tick - prev_tick - 1} unchanged ticks before)"
         images.append(banner(im, f"{spec.name} / {test}   tick {tick}{gap}   {event}"[:105], f"{source}; orange = changed"))
         labels.append((tick, event))
@@ -175,7 +181,22 @@ def run_frames(spec, test: str, args, out: Path, paths: list):
     return note
 
 
+def front_slices(spec, args, out: Path, paths: list):
+    """One picture per z slice, up at the top: the view a vertical build (a door) is read in."""
+    world = world_of_spec(spec)
+    world, duty = render.front_view(world, world.bounds()[1][1], duty_of(args))
+    bounds = world.bounds()
+    zs = layer_range(args.z, bounds[0][1], bounds[1][1])
+    cell = args.cell or auto_cell(bounds[1][0] - bounds[0][0] + 1, bounds[1][2] - bounds[0][2] + 1)
+    for z in layers_of(world, zs):
+        im = render.layer_image(world, z, bounds, cell, duty, title=f"{spec.name} z={z}")
+        save(render.duty_legend(im) if duty else im, out / f"front_z{z:02d}.png", paths)
+    print(render.summary(world_of_spec(spec)))
+
+
 def layers_and_iso(spec, args, out: Path, paths: list):
+    if args.front:
+        return front_slices(spec, args, out, paths)
     world = world_of_spec(spec)
     duty = duty_of(args)
     bounds = world.bounds()
@@ -246,6 +267,8 @@ def main(argv=None):
     ap.add_argument("--out", help="output directory (default renders/<spec>)")
     ap.add_argument("--cell", type=int, help="pixels per block in the layer view")
     ap.add_argument("--y", help="layers to draw: N or A-B")
+    ap.add_argument("--front", action="store_true", help="front view: one picture per z slice, up at the top")
+    ap.add_argument("--z", help="--front: slices to draw: N or A-B")
     ap.add_argument("--frames", metavar="TEST", help="GIF and contact sheet of a test")
     ap.add_argument("--sim", action="store_true", help="--frames: run on redsim")
     ap.add_argument("--trace", action="store_true", help="--frames: replay the recorded trace only")

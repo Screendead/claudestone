@@ -9,7 +9,7 @@ door block), carried (by glue from a slime or honey block), carries (glue for a 
 triggers observer X, stops piston P (immovable, or the 13th block past the push limit),
 delays (a repeater that switched), inverts (a torch that switched), moves (a piston that moved
 blocks), observes, output (a named output). A block with one job is a merge candidate: another block might do it as well
-as its own; a block with none did nothing these tests saw. Fixtures are left out. The table
+as its own; a block with none did nothing these tests saw. Fixtures and a door's hallway walls are left out. The table
 lists the fewest jobs first; `--json` writes the same per block (spec-local positions) for a
 render to colour by.
 """
@@ -51,8 +51,24 @@ def support_of(pos, state: str):
     return None
 
 
+def simulated(spec) -> list:
+    """The tests the simulator can run: a door spec's door_cycle is left out when it has other tests."""
+    return [t for t in spec.tests if "door_cycle" not in t] or spec.tests
+
+
+def _surface(spec) -> set:
+    """A door's hallway walls: surface material beside the hallway is not part of the design."""
+    if not spec.door:
+        return set()
+    from redstone import door
+    material = {"minecraft:" + m.removeprefix("minecraft:") for m in spec.door.get("surface", [])}
+    return {p for p in door.geometry(spec.door)[2] if p in spec.build.blocks
+            and "minecraft:" + spec.build.blocks[p].split("[")[0].removeprefix("minecraft:") in material}
+
+
 def duties(spec, tests) -> dict:
-    design = {p: s for p, s in spec.build.blocks.items() if p not in spec.fixtures}
+    left_out = set(spec.fixtures) | _surface(spec)
+    design = {p: s for p, s in spec.build.blocks.items() if p not in left_out}
     jobs: dict[tuple, set] = defaultdict(set)
     for p in spec.outputs.values():
         if tuple(p) in design:
@@ -159,7 +175,7 @@ def main(argv=None) -> int:
     ap.add_argument("--all", action="store_true", help="list every block")
     args = ap.parse_args(argv)
     spec = causes.find_spec(args.spec)
-    tests = [causes.pick_test(spec, n) for n in args.test] if args.test else spec.tests
+    tests = [causes.pick_test(spec, n) for n in args.test] if args.test else simulated(spec)
     d = duties(spec, tests)
     if args.json == "-":
         print(json.dumps(d, indent=1))
