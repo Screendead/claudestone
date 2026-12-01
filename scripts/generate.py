@@ -39,8 +39,9 @@ def generated(slow: bool = True):
 
 
 def generated_extenders():
-    from scripts.extender import layout, stack
+    from scripts.extender import compact, layout, stack
     q = layout.Params()
+    yield compact.driver_spec()
     yield stack.driver_spec(True, G=q.G, first=q.first, plen=q.plen)
     yield stack.driver_spec(False, G=q.G, first=q.first, plen=q.plen)
     yield layout.full_spec(layout.Params(), False, "extender_up4_rod")[0]
