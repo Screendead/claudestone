@@ -342,9 +342,9 @@ def c7(sats):
         last = dict(zip(where, list(diff.frames(result["trace"]))[-1][1])) if result["trace"] else {}
         winners[",".join(map(str, origin))] = next((side for cell, side in sides.items()
                                                     if "extended=true" in diff.cell(last[cell])[0]), "neither")
-    # The model is not in this repository: $REDSTONE_ORACLE_PREDICT names a file with
-    # predict(spec path, origin, test), giving the piston whose block event comes first.
-    predicted, model = {}, os.environ.get("REDSTONE_ORACLE_PREDICT")
+    # predict(spec path, origin, test) gives the piston whose block event comes first;
+    # $REDSTONE_ORACLE_PREDICT names another file with one.
+    predicted, model = {}, os.environ.get("REDSTONE_ORACLE_PREDICT", str(ROOT / "redsim" / "py" / "m0_locational.py"))
     if model:
         sys.path.insert(0, str(Path(model).parent))
         module = importlib.import_module(Path(model).stem)

@@ -111,5 +111,5 @@ Costs, from C5 (300 cases, 1001 ticks) and C8, while other work ran on the same 
 | throughput, sprint and read-out | 8.7 million case-ticks per satellite-hour |
 | 1,000 cases of 61 ticks on two satellites | 18.3 s packed, 89.4 s alone |
 
-C7's other half, a simulator that predicts which piston fires first at each origin, waits for one that models
-the hash order; the origins and outcomes are in `oracle/results/calibration.json`.
+C7 also asks a model of the hash order (`redsim/py/m0_locational.py`) which piston fires first at each origin:
+it is right at all 8. The origins and outcomes are in `oracle/results/calibration.json`.
