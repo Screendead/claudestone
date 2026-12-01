@@ -15,6 +15,7 @@ CC="python3 -m ziglang cc"
 $CC -O3 -march=native -pthread -o sched_twin sched_twin.c
 $CC -O3 -march=native -o kin_bfs_scale kin_bfs_scale.c
 $CC -O3 -march=native -pthread -o g1_twin g1_twin.c
+$CC -O3 -march=native -pthread -DG1_PROFILE=G1_WALL -o g1_twin_wall g1_twin.c
 "$@"
-rm -f sched_twin kin_bfs_scale g1_twin
+rm -f sched_twin kin_bfs_scale g1_twin g1_twin_wall
 EOS

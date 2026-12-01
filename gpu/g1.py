@@ -2,9 +2,11 @@
 the differential harness: random planar layouts as harness cases, and the twin's frames as
 views of the same cells.
 
-A case lies flat: the layout at local y = 1 inside an obsidian ring, and its drivers at y = 0,
-under the pistons, set to a redstone block and back to air by the case's inputs. Its box holds
-both layers, so a run clears the drivers too.
+A case's plane is one of PLANES: flat (the layout at local y = 1, its drivers at y = 0 under the
+pistons) or a wall along x or z (the layout at local z = 1 or x = 1, its drivers behind it at 0),
+inside an obsidian ring. A driver is set to a redstone block and back to air by the case's inputs.
+Its box holds both layers, so a run clears the drivers too. The model's facings 0..3 step -row,
++row, -col, +col; each plane names them.
 """
 
 import ctypes
@@ -17,14 +19,27 @@ N = 16
 CELLS = N * N
 K_AIR, K_OBS, K_STONE, K_SLIME, K_HONEY, K_PISTON, K_STICKY, K_HEAD = range(8)
 C_EXT, C_MOV = 0x20, 0x40
-FACES = ("north", "south", "west", "east")
+DIRECTIONS = ("down", "up", "north", "south", "west", "east")  # Direction's 3D data values
+# plane: the model's facings 0..3, and (col, row, layer) -> local (x, y, z); layer 1 is the plane, 0 its drivers
+PLANES = {
+    "flat": (("north", "south", "west", "east"), lambda c, r, l: (c, l, r)),
+    "wall_x": (("down", "up", "west", "east"), lambda c, r, l: (c, r, l)),
+    "wall_z": (("down", "up", "north", "south"), lambda c, r, l: (l, r, c)),
+}
 NAMES = {K_OBS: "obsidian", K_STONE: "stone", K_SLIME: "slime_block", K_HONEY: "honey_block"}
 FLAGS = ("on_not_idle", "blocked_power", "off_not_ext", "pending_moved", "blocked_event", "short_no_spit", "overflow",
-         "spit_beside_head")
+         "spit_beside_head", "quasi_powered")
 AIR = ("air", ())
 
-# w, h, ticks, quiet, p_on (of 256), max_len; weights of air, stone, slime, honey, piston, sticky piston, obsidian
-PROFILES = {"door": (12, 11, 40, 8, 128, 6, 40, 16, 12, 12, 10, 10, 0)}
+# w, h, ticks, quiet, p_on (of 256), max_len; weights of air, stone, slime, honey, piston, sticky piston,
+# obsidian; vertical. g1.h's G1_DOOR and G1_WALL hold the same numbers.
+PROFILES = {"door": (12, 11, 40, 8, 128, 6, 40, 16, 12, 12, 10, 10, 0, 0),
+            "wall": (12, 11, 40, 8, 128, 6, 40, 16, 12, 12, 10, 10, 0, 1)}
+
+
+def plane_of(profile: str, i: int) -> str:
+    """A wall case stands along x for even ids and along z for odd ones."""
+    return "flat" if not PROFILES[profile][13] else ("wall_x", "wall_z")[i & 1]
 
 
 class Cmd(ctypes.Structure):
@@ -55,7 +70,7 @@ def _stats(st) -> dict:
 
 def generate(profile: str, seed: int, i: int):
     """The layout, commands, frames and stats of schedule `i` of `seed`."""
-    pv = (ctypes.c_int * 13)(*PROFILES[profile])
+    pv = (ctypes.c_int * 14)(*PROFILES[profile])
     ticks = PROFILES[profile][2]
     start = (ctypes.c_ushort * CELLS)()
     cmds = (Cmd * 96)()
@@ -65,7 +80,7 @@ def generate(profile: str, seed: int, i: int):
 
 
 def replay(profile_values, start, cmds, ticks):
-    pv = (ctypes.c_int * 13)(*profile_values)
+    pv = (ctypes.c_int * 14)(*profile_values)
     arr = (ctypes.c_ushort * CELLS)(*start)
     cs = (Cmd * max(1, len(cmds)))(*[Cmd(*c) for c in cmds])
     frames, fdrv, st = _buffers(ticks)
@@ -75,22 +90,26 @@ def replay(profile_values, start, cmds, ticks):
 
 # ---- block states --------------------------------------------------------------------------------
 
-def state_of(v: int) -> str:
+def state_of(v: int, faces=PLANES["flat"][0]) -> str:
     k = v & 7
     if k == K_AIR:
         return "air"
     if k in (K_PISTON, K_STICKY):
         name = "piston" if k == K_PISTON else "sticky_piston"
-        return f"{name}[extended={'true' if v & C_EXT else 'false'},facing={FACES[v >> 3 & 3]}]"
+        return f"{name}[extended={'true' if v & C_EXT else 'false'},facing={faces[v >> 3 & 3]}]"
+    if k == K_HEAD:
+        return f"piston_head[facing={faces[v >> 3 & 3]},short=false,type={'sticky' if v & C_EXT else 'normal'}]"
     return NAMES[k]
 
 
-def cell_of(state: str) -> int:
+def cell_of(state: str, faces=PLANES["flat"][0]) -> int:
     name, _, rest = state.partition("[")
     props = dict(kv.split("=") for kv in rest.rstrip("]").split(",") if kv)
     if name in ("piston", "sticky_piston"):
-        v = (K_PISTON if name == "piston" else K_STICKY) | FACES.index(props["facing"]) << 3
+        v = (K_PISTON if name == "piston" else K_STICKY) | faces.index(props["facing"]) << 3
         return v | (C_EXT if props.get("extended") == "true" else 0)
+    if name == "piston_head":
+        return K_HEAD | faces.index(props["facing"]) << 3 | (C_EXT if props.get("type") == "sticky" else 0)
     for k, n in NAMES.items():
         if n == name:
             return k
@@ -101,31 +120,34 @@ def case(profile: str, seed: int, i: int, origin) -> tuple[dict, dict]:
     """A harness case of schedule `i` and the twin's stats for it."""
     start, cmds, _, _, stats = generate(profile, seed, i)
     w, h, ticks = PROFILES[profile][:3]
-    blocks = sorted([c % N, 1, c // N, state_of(v)] for c, v in enumerate(start)
+    plane = plane_of(profile, i)
+    faces, at = PLANES[plane]
+    blocks = sorted([*at(c % N, c // N, 1), state_of(v, faces)] for c, v in enumerate(start)
                     if v != K_AIR and c % N <= w + 1 and c // N <= h + 1)
     # The order of a tick's inputs is the order their events run in: never sort them.
-    inputs = [[t, c % N, 0, c // N, "redstone_block" if on else "air", False] for t, c, on in cmds]
+    inputs = [[t, *at(c % N, c // N, 0), "redstone_block" if on else "air", False] for t, c, on in cmds]
     return ({"origin": list(origin), "place": "strict", "ticks": ticks, "tripwire": True, "blocks": blocks, "inputs": inputs,
-             "box": [[0, 0, 0], [w + 1, 1, h + 1]], "g1": {"profile": profile, "seed": seed, "id": i}}, stats)
+             "box": [[0, 0, 0], list(at(w + 1, h + 1, 1))], "g1": {"profile": profile, "seed": seed, "id": i, "plane": plane}},
+            stats)
 
 
 # ---- the subject ---------------------------------------------------------------------------------
 
-def _model_view(v: int, k: int) -> tuple:
+def _model_view(v: int, k: int, faces) -> tuple:
     if v & C_MOV:
         moved = v & 0x3F
         face, extending, source, start = v >> 8 & 3, v >> 10 & 1, v >> 11 & 1, v >> 12 & 15
         sticky = (moved & 7) == K_STICKY or ((moved & 7) == K_HEAD and moved & C_EXT)
-        return ("moving_piston", (("extending", extending), ("face", face + 2), ("facing", FACES[face]),
-                                  ("moved", repr(_model_view(moved, k))), ("progress", ((k - start) & 15) - 1),  # the saved progress is progressO
+        return ("moving_piston", (("extending", extending), ("face", DIRECTIONS.index(faces[face])), ("facing", faces[face]),
+                                  ("moved", repr(_model_view(moved, k, faces))), ("progress", ((k - start) & 15) - 1),  # the saved progress is progressO
                                   ("source", source), ("type", "sticky" if source and sticky else "normal")))
     kind = v & 7
     if kind == K_AIR:
         return AIR
     if kind in (K_PISTON, K_STICKY):
-        return ("piston" if kind == K_PISTON else "sticky_piston", (("extended", bool(v & C_EXT)), ("facing", FACES[v >> 3 & 3])))
+        return ("piston" if kind == K_PISTON else "sticky_piston", (("extended", bool(v & C_EXT)), ("facing", faces[v >> 3 & 3])))
     if kind == K_HEAD:
-        return ("piston_head", (("facing", FACES[v >> 3 & 3]), ("type", "sticky" if v & C_EXT else "normal")))
+        return ("piston_head", (("facing", faces[v >> 3 & 3]), ("type", "sticky" if v & C_EXT else "normal")))
     return (NAMES[kind], ())
 
 
@@ -152,27 +174,34 @@ def view(state: str, be) -> tuple:
 def run(case: dict) -> tuple[list[dict], dict]:
     """The twin's frames of a case, from its blocks and inputs alone: {local cell: view} per frame
     up to the end, or up to and including the tick a flag was raised in; and its stats."""
-    (_, _, _), (x1, _, z1) = case["box"]
-    pv = list(PROFILES[case["g1"]["profile"]]) if "g1" in case else [x1 - 1, z1 - 1, case["ticks"], 0, 0, 1, *[0] * 7]
-    pv[0], pv[1], pv[2] = x1 - 1, z1 - 1, case["ticks"]
+    plane = case.get("g1", {}).get("plane", "flat")
+    faces, at = PLANES[plane]
+    local = {at(c, r, l): (c, r, l) for c in range(N) for r in range(N) for l in (0, 1)}
+    c1, r1, _ = local[tuple(case["box"][1])]
+    pv = list(PROFILES[case["g1"]["profile"]]) if "g1" in case else [c1 - 1, r1 - 1, case["ticks"], 0, 0, 1, *[0] * 7, plane != "flat"]
+    pv[0], pv[1], pv[2] = c1 - 1, r1 - 1, case["ticks"]
     start = [K_OBS] * CELLS
-    for z in range(1, z1):
-        for x in range(1, x1):
-            start[z * N + x] = K_AIR
-    for x, y, z, state in case["blocks"]:
-        start[z * N + x] = cell_of(state)
-    cmds = [(t, z * N + x, 1 if state == "redstone_block" else 0) for t, x, y, z, state, _ in case["inputs"]]
+    for r in range(1, r1):
+        for c in range(1, c1):
+            start[r * N + c] = K_AIR
+    for *p, state in case["blocks"]:
+        c, r, _ = local[tuple(p)]
+        start[r * N + c] = cell_of(state, faces)
+    cmds = []
+    for t, *p, state, _ in case["inputs"]:
+        c, r, _ = local[tuple(p)]
+        cmds.append((t, r * N + c, 1 if state == "redstone_block" else 0))
     frames, fdrv, stats = replay(pv, start, cmds, case["ticks"])
     last = case["ticks"] if not stats["flags"] else stats["flag_tick"]
     out = []
     for k in range(last + 1):
         f = {}
-        for z in range(z1 + 1):
-            for x in range(x1 + 1):
-                c = z * N + x
-                if (v := _model_view(frames[k * CELLS + c], k)) != AIR:
-                    f[(x, 1, z)] = v
-                if fdrv[k * CELLS + c]:
-                    f[(x, 0, z)] = ("redstone_block", ())
+        for r in range(r1 + 1):
+            for c in range(c1 + 1):
+                i = r * N + c
+                if (v := _model_view(frames[k * CELLS + i], k, faces)) != AIR:
+                    f[at(c, r, 1)] = v
+                if fdrv[k * CELLS + i]:
+                    f[at(c, r, 0)] = ("redstone_block", ())
         out.append(f)
     return out, stats

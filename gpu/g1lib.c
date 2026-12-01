@@ -4,6 +4,7 @@
 static void params(g1_params *p, const int *v) {
   p->w = v[0]; p->h = v[1]; p->ticks = v[2]; p->quiet = v[3]; p->p_on = v[4]; p->max_len = v[5];
   for (int k = 0; k < 7; k++) p->weight[k] = (unsigned char)v[6 + k];
+  p->vertical = v[13];
 }
 // stats: flags, flag tick, commands, moved, branched, events
 static void stats(const g1_board *b, int n, int *st) {
