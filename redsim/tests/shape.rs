@@ -1,5 +1,6 @@
-//! A moving piston's face support comes from its block entity (the case close_y12_probe and
-//! door_reset_west turned on: dust on a retracting base stays, as on the server).
+//! A moving piston's face support comes from its block entity. The retracting-base case is the
+//! one the server showed (close_y12_probe, door_reset_west: dust on a retracting base stays);
+//! the pushed-block cases are this port's reading of VoxelShape.getFaceShape, not server results.
 
 use redsim::blocks::shape::{face_sturdy, Support};
 use redsim::core::{BlockPos, Direction};

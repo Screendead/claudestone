@@ -1,6 +1,7 @@
 //! Face support of a moving piston. Its support shape is its collision shape
-//! (PistonMovingBlockEntity.getCollisionShape), which depends on the block entity, so the state
-//! tables (read with an empty level) cannot hold it. Shapes are unions of boxes in block units.
+//! (BlockBehaviour.getBlockSupportShape, then PistonMovingBlockEntity.getCollisionShape), which
+//! depends on the block entity; the block has dynamicShape, so the game caches nothing and the
+//! state tables (read with an empty level) cannot hold it. Shapes are unions of boxes in block units.
 //! Only moved blocks whose collision shape is listed here are modelled; any other panics.
 
 use super::kinds;
