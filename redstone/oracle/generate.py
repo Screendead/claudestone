@@ -13,8 +13,7 @@ Profiles `full` and `basic` are the calibration's: their draws must not change. 
 one before it: `logic` is dust, diodes, torches, lamps and note blocks on solids; `piston`
 adds pistons, extenders and facing pairs; `door` adds slime, honey, observers, leaves, logs
 and trapdoors, and the pieces doors are made of (`mechanisms`). The tiers with pistons have
-a 12 x 12 core, so that a piston can meet its push limit, and capture one cell either side of
-the plane instead of two.
+a 12 x 12 core, so that a piston can meet its push limit.
 """
 
 import random
@@ -323,9 +322,6 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
     # One cell thick: nothing in it moves across the plane, and the shell on either side would show it.
     core = plane.core
     lo, hi = pos(-MARGIN, -MARGIN), pos(core[0] - 1 + MARGIN, core[1] - 1 + MARGIN)
-    if profile in CORES:
-        across = 2 if wall == "x" else 0
-        lo[across], hi[across] = -1, 1
     return {"origin": list(origin), "place": place, "ticks": ticks, "seed": seed, "wall": wall,
             "blocks": sorted([*pos(a, b), state] for (a, b), state in plane.cells.items()),
             "inputs": sorted([t, *pos(*cell), state, False] for t, cell, state in events), "box": [lo, hi]}

@@ -154,7 +154,8 @@ def one_round(state: dict, tier: str, sats: list[str], budget: float) -> None:
                                                                  "simulator": state["versions"]["simulator"]})
     write_state(state)
     say(f"{tier} seed {seed}: {counts['same']} same, {counts['differ']} differ, {counts['skipped']} skipped, "
-        f"{counts['escaped']} escaped in {took:.0f} s; {t['consecutive']} consecutive")
+        f"{counts['escaped']} escaped in {took:.0f} s (a world: sprint {results[0]['timing']['sprint_s']:.0f} s, "
+        f"read {results[0]['timing']['read_s']:.0f} s); {t['consecutive']} consecutive")
     for case, verdict in found:
         signature = verdict["signature"]
         if state["shrunk"].get(signature, 0) >= SHRINKS:
