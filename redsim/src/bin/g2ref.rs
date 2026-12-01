@@ -8,7 +8,8 @@
 //!
 //! and writes, per case, frame 0 in full and then each cell that changed, in the harness's frame
 //! order (y, then z, then x over the box): `F <k> <cell> <state> [<comparator output>]`, closed by
-//! `E <id> <frames> <pending ticks after placement and a clone of every block onto itself>`.
+//! `E <id> <frames> <pending ticks after placement and a clone of every block onto itself>` (observers'
+//! ticks not counted).
 //! With --rest, the case is placed, every block is cloned onto itself (each gets an update) and
 //! the pending tick count is reported in the E line, before the run starts again from a fresh level.
 
@@ -132,8 +133,12 @@ trait Pending {
     fn pending_ticks_count(&self) -> usize;
 }
 impl Pending for Level {
+    /// Observers' ticks are left out: the clone of the cell an observer faces sends it a shape
+    /// update, which a strict placement (the harness's) never does, and an observer has no input
+    /// to disagree with.
     fn pending_ticks_count(&self) -> usize {
-        self.block_ticks.len() + self.block_events.len()
+        let observer = redsim::state::Block::by_name("observer").unwrap();
+        self.block_ticks.pending().iter().filter(|t| t.3 != observer).count() + self.block_events.len()
     }
 }
 

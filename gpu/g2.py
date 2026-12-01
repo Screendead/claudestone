@@ -14,9 +14,9 @@ HERE = Path(__file__).resolve().parent
 LIB = HERE / "build" / "g2lib.so"
 W, H, D = 8, 4, 8
 CELLS = W * H * D
-K_AIR, K_STONE, K_GLASS, K_LAMP, K_DUST, K_REP, K_CMP, K_TORCH, K_WTORCH, K_DRV = range(10)
+K_AIR, K_STONE, K_GLASS, K_LAMP, K_DUST, K_REP, K_CMP, K_TORCH, K_WTORCH, K_DRV, K_OBS = range(11)
 DIRS = ("down", "up", "north", "south", "west", "east")
-FLAGS = ("member", "mixed", "two_inputs", "unnotified", "stale", "lamp_race", "burnout", "overflow", "no_rest")
+FLAGS = ("member", "mixed", "two_inputs", "unnotified", "stale", "lamp_race", "burnout", "overflow", "no_rest", "observer")
 # ticks, quiet, p_on (of 256), max_len: g2.h's G2_BASE.
 PROFILES = {"base": (60, 12, 80, 10)}
 AIR = ("air", None)
@@ -43,7 +43,7 @@ class Out(ctypes.Structure):
                                                   ("flags", "cmds", "rep", "cmp", "torch", "lamp", "dust", "locks", "mid", "ticks")]
 
 
-STATS = ("flags", "flag_tick", "cmds", "rep", "cmp", "torch", "lamp", "dust", "locks", "mid", "ticks", "nodes", "multi")
+STATS = ("flags", "flag_tick", "cmds", "rep", "cmp", "torch", "lamp", "dust", "locks", "mid", "ticks", "nodes", "multi", "obs")
 
 
 def generate(profile: str, seed: int, i: int):
@@ -53,7 +53,7 @@ def generate(profile: str, seed: int, i: int):
     ticks = PROFILES[profile][0]
     cmds = (Cmd * 96)()
     frames = (ctypes.c_uint * (CELLS * (ticks + 1)))()
-    st = (ctypes.c_int * 13)()
+    st = (ctypes.c_int * 14)()
     n = lib().g2_generate(pv, ctypes.c_ulonglong(seed), ctypes.c_ulonglong(i), cmds, frames, st)
     stats = dict(zip(STATS, st))
     stats["flags"] = [f for b, f in enumerate(FLAGS) if st[0] >> b & 1]
@@ -100,6 +100,8 @@ def view_of(code: int) -> tuple:
         return (f"redstone_wall_torch[facing={f},lit={on}]", None)
     if kind == K_DRV:
         return ("redstone_block", None) if on == "true" else AIR
+    if kind == K_OBS:
+        return (f"observer[facing={f},powered={on}]", None)
     raise ValueError(code)
 
 

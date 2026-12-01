@@ -11,7 +11,7 @@ int g2_generate(const int *pv, unsigned long long seed, unsigned long long id, g
   unsigned long long s = g2_mix(seed ^ (id * G2_GOLDEN));
   int n = g2_run(&k, &p, &s, cmds, frames);
   st[0] = k.flags; st[1] = k.flag_tick; st[2] = n; st[3] = (int)k.ch_rep; st[4] = (int)k.ch_cmp; st[5] = (int)k.ch_torch;
-  st[6] = (int)k.ch_lamp; st[7] = (int)k.ch_dust; st[8] = (int)k.locks; st[9] = (int)k.mid; st[10] = (int)k.ticks_run; st[11] = k.n; st[12] = (int)k.multi;
+  st[6] = (int)k.ch_lamp; st[7] = (int)k.ch_dust; st[8] = (int)k.locks; st[9] = (int)k.mid; st[10] = (int)k.ticks_run; st[11] = k.nreal; st[12] = (int)k.multi; st[13] = (int)k.ch_obs;
   return n;
 }
 

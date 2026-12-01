@@ -1,6 +1,6 @@
 // G2, the wiring evaluator: dust, repeaters (delay, locking), comparators (compare, subtract), redstone
-// torches (standing and wall, burnout flagged), solid blocks with strong and weak power, and lamps, in
-// an 8 x 4 x 8 box, tick by tick, as the 26.3 server runs them (redsim's wire.rs, repeater.rs,
+// torches (standing and wall, burnout flagged), observers, solid blocks with strong and weak power,
+// and lamps, in an 8 x 4 x 8 box, tick by tick, as the 26.3 server runs them (redsim's wire.rs, repeater.rs,
 // torch.rs and the lamp in leaves.rs). Shared verbatim by the CUDA kernel (g2_gpu.py, NVRTC) and the
 // CPU twins (g2_twin.c, g2lib.c).
 //
@@ -27,7 +27,10 @@
 // Anything the model cannot decide sets a flag and ends the run; a flagged run is compared only up to
 // the tick its flag was raised in.
 //
-// Out of the generator, so never seen: observers, pistons and anything that moves, quasi-connectivity
+// Observers (horizontal) pulse on any change of state of the cell they face (a shape update), as
+// scheduled ticks: on 2 ticks later, off 2 after that.
+//
+// Out of the generator, so never seen: pistons and anything that moves, quasi-connectivity
 // (only pistons and dispensers read it), containers, and drivers beside dust (a redstone block next to
 // a wire changes the wire's shape). A case is placed strictly in a rest state the header computes.
 #ifndef G2_FN
@@ -53,14 +56,15 @@
 
 // Directions in Direction.values() order; facings of diodes and wall torches are 2..5.
 enum { D_DOWN = 0, D_UP, D_NORTH, D_SOUTH, D_WEST, D_EAST };
-enum { K_AIR = 0, K_STONE, K_GLASS, K_LAMP, K_DUST, K_REP, K_CMP, K_TORCH, K_WTORCH, K_DRV };
+enum { K_AIR = 0, K_STONE, K_GLASS, K_LAMP, K_DUST, K_REP, K_CMP, K_TORCH, K_WTORCH, K_DRV, K_OBS };
+// An observer's facing is as a diode's: it watches the cell on side F and powers the one opposite.
 // A layout cell: bits 0-3 kind, 4-6 facing, 7-8 parameter (repeater delay - 1, comparator 1 = subtract).
 #define C_KIND(v) ((v) & 15)
 #define C_DIR(v) (((v) >> 4) & 7)
 #define C_PAR(v) (((v) >> 7) & 3)
 
 enum { F_MEMBER = 1, F_MIXED = 2, F_TWOCH = 4, F_UNNOTIFIED = 8, F_STALE = 16, F_LAMPRACE = 32, F_BURNOUT = 64,
-       F_OVERFLOW = 128, F_NOREST = 256 };
+       F_OVERFLOW = 128, F_NOREST = 256, F_OBSERVER = 512 };
 
 typedef struct {
   unsigned short c[G2_CELLS];
@@ -84,6 +88,7 @@ typedef struct {
   // Shadow lamps: a lamp whose extra tick exists or not by the order (see g2_split) is followed in both
   // worlds, the shadow (a node from nreal up) holding the world with the extra tick.
   int nreal;
+  unsigned long long obsm, wm[G2_MAXN];       // the observers; the observers facing a node
   unsigned char orig[G2_MAXN], sh[G2_MAXN];    // a shadow's lamp; a lamp's shadow (255 none)
   unsigned long long shm;                      // the shadows in use
   unsigned short ps[G2_MAXN];                  // the phase that scheduled the pending tick
@@ -92,7 +97,7 @@ typedef struct {
   unsigned char drv_off[G2_MAXDRV];
   int ndrv, drv[G2_MAXDRV];
   int t, flags, flag_tick;
-  unsigned int ch_rep, ch_cmp, ch_torch, ch_lamp, ch_dust, locks, mid, ticks_run, multi;
+  unsigned int ch_rep, ch_cmp, ch_torch, ch_lamp, ch_dust, ch_obs, locks, mid, ticks_run, multi;
   unsigned long long hash;
 } g2_case;
 
@@ -116,7 +121,7 @@ G2_FN int g2_nb(int i, int d) {
 G2_FN int g2_k(const g2_case *k, int i) { return i < 0 ? K_AIR : C_KIND(k->c[i]); }
 G2_FN int g2_kdir(const g2_case *k, int i) { return C_DIR(k->c[i]); }
 G2_FN int g2_cond(int kind) { return kind == K_STONE || kind == K_LAMP; }       // isRedstoneConductor
-G2_FN int g2_sturdy(int kind) { return kind == K_STONE || kind == K_GLASS || kind == K_LAMP; }  // full faces
+G2_FN int g2_sturdy(int kind) { return kind == K_STONE || kind == K_GLASS || kind == K_LAMP || kind == K_OBS; }  // full faces
 // The lowest set bit's index.
 #ifdef __CUDA_ARCH__
 G2_FN int g2_ctz(unsigned long long m) { return __ffsll((long long)m) - 1; }
@@ -124,6 +129,8 @@ G2_FN int g2_ctz(unsigned long long m) { return __ffsll((long long)m) - 1; }
 G2_FN int g2_ctz(unsigned long long m) { return __builtin_ctzll(m); }
 #endif
 G2_FN int g2_diode(int kind) { return kind == K_REP || kind == K_CMP; }
+// A block that powers only the cell opposite its facing: diodes and observers.
+G2_FN int g2_facer(int kind) { return kind == K_REP || kind == K_CMP || kind == K_OBS; }
 G2_FN int g2_torch(int kind) { return kind == K_TORCH || kind == K_WTORCH; }
 G2_FN int g2_reader(int kind) { return kind == K_REP || kind == K_CMP || kind == K_TORCH || kind == K_WTORCH || kind == K_LAMP; }
 
@@ -133,6 +140,7 @@ G2_FN int g2_connects(const g2_case *k, int i, int d) {
   int kind = g2_k(k, i);
   if (kind == K_DUST) return 1;
   if (kind == K_REP) { int f = g2_kdir(k, i); return f == d || f == g2_opp(d); }
+  if (kind == K_OBS) return g2_kdir(k, i) == d;  // a wire at its back
   return kind == K_CMP || kind == K_TORCH || kind == K_WTORCH;
 }
 G2_FN int g2_side_of(const g2_case *k, int p, int d) {
@@ -163,7 +171,7 @@ G2_FN void g2_src_terms(g2_case *k, int q, int d, int dust_ok) {
   int kind = g2_k(k, q);
   if (q < 0) return;
   if (kind == K_DRV) g2_push(k, k->nid[q], 0);
-  else if (g2_diode(kind)) { if (g2_kdir(k, q) == d) g2_push(k, k->nid[q], 0); }
+  else if (g2_facer(kind)) { if (g2_kdir(k, q) == d) g2_push(k, k->nid[q], 0); }
   else if (kind == K_TORCH) { if (d != D_UP) g2_push(k, k->nid[q], 0); }
   else if (kind == K_WTORCH) { if (g2_kdir(k, q) != d) g2_push(k, k->nid[q], 0); }
   else if (kind == K_DUST && dust_ok && d != D_DOWN && (d == D_UP || g2_dside(k, q, g2_opp(d))))
@@ -174,7 +182,7 @@ G2_FN void g2_hard_terms(g2_case *k, int c) {
   for (int d = 0; d < 6; d++) {
     int q = g2_nb(c, d), kind = g2_k(k, q);
     if (q < 0) continue;
-    if (g2_diode(kind) && g2_kdir(k, q) == d) g2_push(k, k->nid[q], 0);
+    if (g2_facer(kind) && g2_kdir(k, q) == d) g2_push(k, k->nid[q], 0);
     else if (g2_torch(kind) && d == D_DOWN) g2_push(k, k->nid[q], 0);
   }
 }
@@ -198,7 +206,7 @@ G2_FN void g2_compile(g2_case *k) {
   for (int i = 0; i < G2_CELLS; i++) {
     int kind = C_KIND(k->c[i]);
     k->nid[i] = 255;
-    if (kind == K_DUST || kind == K_DRV || g2_reader(kind)) {
+    if (kind == K_DUST || kind == K_DRV || kind == K_OBS || g2_reader(kind)) {
       if (k->n >= G2_MAXN) { k->flags |= F_OVERFLOW; return; }
       int n = k->n++;
       k->nid[i] = (unsigned char)n; k->kind[n] = (unsigned char)kind; k->cell[n] = (unsigned char)i;
@@ -255,6 +263,7 @@ G2_FN void g2_compile(g2_case *k) {
         if (q < 0) continue;
         if (g2_diode(qk)) { if (g2_kdir(k, q) == s) g2_push(k, k->nid[q], 0); }
         else if (kind == K_CMP && qk == K_DRV) g2_push(k, k->nid[q], 0);
+        else if (kind == K_CMP && qk == K_OBS) { if (g2_kdir(k, q) == s) g2_push(k, k->nid[q], 0); }
         else if (kind == K_CMP && qk == K_DUST) g2_push(k, k->nid[q], 1);
       }
       int fr = g2_nb(p, g2_opp(f));  // shouldPrioritize: a diode in front that does not face back
@@ -294,7 +303,7 @@ G2_FN void g2_compile(g2_case *k) {
         if (k->nid[q] != 255) m |= 1ULL << k->nid[q];
         for (int e = 0; e < 6; e++) { int r = g2_nb(q, e); if (r >= 0 && k->nid[r] != 255) m |= 1ULL << k->nid[r]; }
       }
-    } else if (g2_diode(kind)) {
+    } else if (g2_facer(kind)) {
       int f = k->dir[n], fr = g2_nb(p, g2_opp(f));
       if (fr >= 0) {
         if (k->nid[fr] != 255) m |= 1ULL << k->nid[fr];
@@ -307,6 +316,15 @@ G2_FN void g2_compile(g2_case *k) {
     }
     k->nm[n] = m;
   }
+  // Shape updates: an observer hears any change of state (not a comparator's output alone) of the
+  // cell it faces.
+  k->obsm = 0;
+  for (int n = 0; n < k->n; n++) {
+    k->wm[n] = 0;
+    if (k->kind[n] == K_OBS) k->obsm |= 1ULL << n;
+  }
+  for (int n = 0; n < k->n; n++)
+    if (k->kind[n] == K_OBS) { int w = g2_nb(k->cell[n], k->dir[n]); if (w >= 0 && k->nid[w] != 255) k->wm[k->nid[w]] |= 1ULL << n; }
 }
 
 // ---- evaluating the netlist -----------------------------------------------------------------------
@@ -361,7 +379,7 @@ G2_FN void g2_flag(g2_case *k, int f) {
 }
 // What a member's tick does with inputs (a, b): bit 0 its new on, bits 1-4 its new output, bit 5 a
 // repeater turning on with no input, which schedules its own turn-off, bit 6 a comparator updating
-// its front.
+// its front, bit 7 an observer turning on, which schedules its turn-off.
 G2_FN int g2_decide(const g2_case *k, int i, int a, int b) {
   int on = k->on[i], out = k->out[i], r = 0;
   switch (k->kind[i]) {
@@ -382,6 +400,10 @@ G2_FN int g2_decide(const g2_case *k, int i, int a, int b) {
     case K_LAMP:
       if (on && !a) on = 0;
       break;
+    case K_OBS:  // a pulse: on, and off 2 later
+      on = !on;
+      if (on) r |= 128;
+      break;
   }
   return r | on | out << 1;
 }
@@ -392,13 +414,18 @@ G2_FN void g2_note(g2_case *k, int i) {
   k->hash = g2_mix(k->hash ^ ((unsigned long long)i | (unsigned long long)k->on[i] << 6 | (unsigned long long)k->lock[i] << 7 |
                               (unsigned long long)k->out[i] << 8 | (unsigned long long)k->dust[i] << 12 | (unsigned long long)k->t << 16));
 }
-G2_FN void g2_sched(g2_case *k, int z, int when, int prio) {
+// A tick's place in the scheduling order is its phase, times 4, plus a slot: 1 for the phase's ticks
+// as a set, 0 for an observer's turn-off, known to come before them (g2_class).
+G2_FN void g2_sched_slot(g2_case *k, int z, int when, int prio, int slot) {
   if (k->pend[z] >= 0) return;  // LevelChunkTicks.schedule drops a second tick for the same block
-  k->pend[z] = (short)when; k->pm |= 1ULL << z; k->pp[z] = (signed char)prio; k->ps[z] = (unsigned short)k->phase;
+  k->pend[z] = (short)when; k->pm |= 1ULL << z; k->pp[z] = (signed char)prio; k->ps[z] = (unsigned short)(k->phase * 4 + slot);
 }
+G2_FN void g2_sched(g2_case *k, int z, int when, int prio) { g2_sched_slot(k, z, when, prio, 1); }
 
 // Readers told of a change schedule a tick if their inputs now disagree with them; a lamp lights at once.
-G2_FN void g2_tell(g2_case *k, unsigned long long N, int G) {
+// Returns the lamps it lit.
+G2_FN unsigned long long g2_tell(g2_case *k, unsigned long long N, int G) {
+  unsigned long long lit = 0;
   for (; N; N &= N - 1) {
     int z = g2_ctz(N), a = k->A[z], b = k->B[z];
     switch (k->kind[z]) {
@@ -415,10 +442,11 @@ G2_FN void g2_tell(g2_case *k, unsigned long long N, int G) {
         break;
       case K_LAMP:
         if (k->on[z] && !a) g2_sched(k, z, G + 4, 0);
-        else if (!k->on[z] && a) { k->on[z] = 1; k->ch_lamp += z < k->nreal; g2_note(k, z); }
+        else if (!k->on[z] && a) { k->on[z] = 1; k->ch_lamp += z < k->nreal; g2_note(k, z); lit |= 1ULL << z; }
         break;
     }
   }
+  return lit;
 }
 
 // Readers told: a lamp's shadow is told whenever the lamp is.
@@ -439,7 +467,7 @@ G2_FN unsigned long long g2_told(const g2_case *k, unsigned long long N) {
 // the shadow is dropped once they agree in state and queue. A lamp with a shadow, or a shadow, that
 // would split again is flagged.
 G2_COLD void g2_split(g2_case *k, int z, int G) {
-  if (z >= k->nreal || k->sh[z] != 255) { g2_flag(k, F_LAMPRACE); return; }
+  if (z >= k->nreal || k->sh[z] != 255 || k->wm[z]) { g2_flag(k, F_LAMPRACE); return; }  // an observer would see the worlds differ
   if (k->pend[z] >= 0) return;  // told after its tick too: the same tick queued in both worlds
   int s = k->nreal;
   while (k->shm >> s & 1) s++;
@@ -449,7 +477,7 @@ G2_COLD void g2_split(g2_case *k, int z, int G) {
   k->ao[s] = k->ao[z]; k->al[s] = k->al[z]; k->bo[s] = k->bo[z]; k->bl[s] = k->bl[z]; k->nm[s] = 0;
   k->on[s] = k->on[z]; k->lock[s] = 0; k->out[s] = 0; k->lvl[s] = 0; k->dust[s] = 0; k->A[s] = k->A[z]; k->B[s] = k->B[z];
   k->due[s] = k->due[z]; k->dp[s] = k->dp[z]; k->dps[s] = k->dps[z]; k->ntog[s] = 0;
-  k->pend[s] = (short)(G + 4); k->pp[s] = 0; k->ps[s] = (unsigned short)k->phase; k->pm |= 1ULL << s;
+  k->pend[s] = (short)(G + 4); k->pp[s] = 0; k->ps[s] = (unsigned short)(k->phase * 4 + 1); k->pm |= 1ULL << s;
   if (k->due[z]) k->cls[k->dp[z] + 3] |= 1ULL << s;
   k->orig[s] = (unsigned char)z; k->sh[z] = (unsigned char)s; k->shm |= 1ULL << s;
   k->rl[k->nr++] = (unsigned char)s;
@@ -484,6 +512,26 @@ G2_COLD int g2_early(const g2_case *k, int z, unsigned long long tel, const unsi
 // A member must do the same whichever of the others ran before it. Over the subsets of the others,
 // its inputs lie between those with their falling sources applied and those with their rising
 // ones applied (its own change reaches it only after it ran); every pair there must decide alike.
+// A group that both raises and lowers sources may move a wire and bring it back, as the order has it:
+// an observer facing a wire that ends where it began, but not under the group's falling sources
+// alone (lo) or its rising ones alone, may or may not have seen it change.
+G2_COLD int g2_dip(const g2_case *k, unsigned long long inc, const unsigned char *lvl1, const unsigned char *dustL,
+                   const unsigned char *dust1) {
+  unsigned char lh[G2_MAXN], dh[G2_MAXN], AH[G2_MAXN], BH[G2_MAXN];
+  int hi = 0;
+  for (int i = 0; i < k->n; i++) {
+    if (k->kind[i] != K_DUST || !k->wm[i] || dust1[i] != k->dust[i]) continue;
+    if (dustL[i] != k->dust[i]) return 1;
+    if (!hi) {
+      for (int j = 0; j < k->n; j++) lh[j] = (inc >> j & 1) ? lvl1[j] : k->lvl[j];
+      g2_eval(k, lh, dh, AH, BH);
+      hi = 1;
+    }
+    if (dh[i] != k->dust[i]) return 1;
+  }
+  return 0;
+}
+
 G2_COLD void g2_member(g2_case *k, int i, unsigned long long inc, unsigned long long dec, const unsigned char *lvl1) {
   int n = k->n;
   unsigned char lp[G2_MAXN], lq[G2_MAXN], d2[G2_MAXN], AP[G2_MAXN], BP[G2_MAXN], AQ[G2_MAXN], BQ[G2_MAXN];
@@ -510,6 +558,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
   unsigned char on1[G2_MAXN], out1[G2_MAXN], lvl1[G2_MAXN], lvlL[G2_MAXN];
   unsigned char dust1[G2_MAXN], A1[G2_MAXN], B1[G2_MAXN], dustL[G2_MAXN], AL[G2_MAXN], BL[G2_MAXN];
   unsigned long long N = 0, inc = 0, dec = 0, spl = 0, tel = 0;  // tel: the nodes whose change sends updates
+  unsigned long long sc = 0, obsoff = 0;  // nodes whose state changed (shape updates); observers turning off
   k->phase++;
   for (int i = 0; i < n; i++) { on1[i] = k->on[i]; out1[i] = k->out[i]; }
   for (unsigned long long m = mem; m; m &= m - 1) {
@@ -519,6 +568,10 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
     on1[i] = (unsigned char)(d & 1); out1[i] = (unsigned char)(d >> 1 & 15);
     if (d & 32) g2_sched(k, i, G + 2 * (k->par[i] + 1), -2);
     if (d & 64) { N |= k->nm[i]; tel |= 1ULL << i; }
+    // An observer queues its turn-off before it updates its front: alone in its group, the tick
+    // comes before those its front's readers queue in this phase.
+    if (d & 128) g2_sched_slot(k, i, G + 2, 0, mem & (mem - 1) ? 1 : 0);
+    if (k->kind[i] == K_OBS && k->on[i] && !on1[i]) obsoff |= 1ULL << i;
     if (g2_torch(k->kind[i]) && k->on[i] && !on1[i]) {
       // RECENT_TOGGLES: eight turn-offs within 60 ticks burn it out
       int cnt = 1;
@@ -543,10 +596,11 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       int i = g2_ctz(m), kind = k->kind[i];
       if (on1[i] != k->on[i] && i < k->nreal) {
         if (kind == K_REP) k->ch_rep++; else if (kind == K_CMP) k->ch_cmp++; else if (g2_torch(kind)) k->ch_torch++;
-        else if (kind == K_LAMP) k->ch_lamp++;
+        else if (kind == K_LAMP) k->ch_lamp++; else if (kind == K_OBS) k->ch_obs++;
       }
       if (kind == K_CMP && out1[i] != k->out[i]) { k->ch_cmp++; if (out1[i] > 0 && out1[i] < 15) k->mid++; }
       int moved = k->on[i] != on1[i] || k->out[i] != out1[i];
+      if (k->on[i] != on1[i]) sc |= 1ULL << i;
       k->on[i] = on1[i]; k->out[i] = out1[i];
       if (moved) g2_note(k, i);
       k->due[i] = 0;
@@ -567,6 +621,7 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       if (k->A[i] == AL[i] && AL[i] == A1[i] && k->B[i] == BL[i] && BL[i] == B1[i]) continue;
       g2_member(k, i, inc, dec, lvl1);
     }
+    if (inc && dec && k->obsm && g2_dip(k, inc, lvl1, dustL, dust1)) g2_flag(k, F_OBSERVER);
     for (int i = 0; i < n; i++) {
       if ((inc | dec) >> i & 1) tel |= 1ULL << i;
       if (k->kind[i] == K_DUST && (dust1[i] != k->dust[i] || dustL[i] != k->dust[i])) tel |= 1ULL << i;
@@ -594,25 +649,34 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       int kind = k->kind[i];
       if (on1[i] != k->on[i] && i < k->nreal) {
         if (kind == K_REP) k->ch_rep++; else if (kind == K_CMP) k->ch_cmp++; else if (g2_torch(kind)) k->ch_torch++;
-        else if (kind == K_LAMP) k->ch_lamp++;
+        else if (kind == K_LAMP) k->ch_lamp++; else if (kind == K_OBS) k->ch_obs++;
       }
       if (kind == K_CMP && out1[i] != k->out[i]) { k->ch_cmp++; if (out1[i] > 0 && out1[i] < 15) k->mid++; }
       if (kind == K_DUST && dust1[i] != k->dust[i]) { k->ch_dust++; if (dust1[i] > 0 && dust1[i] < 15) k->mid++; }
       int moved = k->on[i] != on1[i] || k->out[i] != out1[i] || k->dust[i] != dust1[i];
+      if (k->on[i] != on1[i] || k->dust[i] != dust1[i]) sc |= 1ULL << i;
       k->on[i] = on1[i]; k->out[i] = out1[i]; k->lvl[i] = lvl1[i];
       k->dust[i] = dust1[i]; k->A[i] = A1[i]; k->B[i] = B1[i];
       if (moved) g2_note(k, i);
       if (mem >> i & 1) k->due[i] = 0;
     }
   }
-  g2_tell(k, N, G);
+  sc |= g2_tell(k, N, G);
   if (inc | dec)
     for (int z = 0; z < n; z++)
       if (k->kind[z] == K_REP) {
         int l = k->B[z] > 0;
         if (l && !k->lock[z]) k->locks++;
-        if (l != k->lock[z]) { k->lock[z] = (unsigned char)l; g2_note(k, z); }
+        if (l != k->lock[z]) { k->lock[z] = (unsigned char)l; g2_note(k, z); sc |= 1ULL << z; }
       }
+  // Observers facing a cell that changed. One turning off in this group heard it before or after,
+  // as the order has it: flagged. Otherwise one that is off with nothing queued starts a pulse.
+  for (unsigned long long m = sc & ~k->shm; m; m &= m - 1)
+    for (unsigned long long o = k->wm[g2_ctz(m)]; o; o &= o - 1) {
+      int i = g2_ctz(o);
+      if (obsoff >> i & 1) g2_flag(k, F_OBSERVER);
+      else if (!k->on[i] && k->pend[i] < 0) g2_sched(k, i, G + 2, 0);
+    }
   for (; spl; spl &= spl - 1) g2_split(k, g2_ctz(spl), G);
 }
 
@@ -698,7 +762,7 @@ G2_FN unsigned short g2_solid(unsigned long long *s) {
   int r = g2_below(s, 100);
   return (unsigned short)(r < 78 ? K_STONE : r < 90 ? K_GLASS : K_LAMP);
 }
-G2_FN int g2_comp(int kind) { return kind == K_DUST || g2_reader(kind); }
+G2_FN int g2_comp(int kind) { return kind == K_DUST || kind == K_OBS || g2_reader(kind); }
 G2_FN int g2_needs_support(int kind) { return kind == K_DUST || g2_diode(kind) || kind == K_TORCH; }
 // One cell of the middle layer on a sturdy floor (w: weights of dust, repeater, comparator, torch,
 // stone, lamp, glass; the rest air).
@@ -746,11 +810,11 @@ G2_FN void g2_put(g2_case *k, int x, int z, unsigned short v) {
 // Small motifs the plain draw rarely makes: a repeater locked by another from its side; a torch on a
 // block that a repeater powers; a comparator with dust at its side; a comparator feeding a repeater
 // (into its rear or its side), so the comparator's tick takes the higher priority and lands among
-// the repeater's ticks.
+// the repeater's ticks; an observer facing a repeater, with a repeater, lamp or wire at its back.
 G2_FN int g2_motifs(g2_case *k, unsigned long long *s, unsigned char *fed) {
   int m = 1 + g2_below(s, 4), nf = 0;
   for (int j = 0; j < m; j++) {
-    int kind = g2_below(s, 4), f = 2 + g2_below(s, 4), x = 1 + g2_below(s, G2_W - 2), z = 1 + g2_below(s, G2_D - 2);
+    int kind = g2_below(s, 5), f = 2 + g2_below(s, 4), x = 1 + g2_below(s, G2_W - 2), z = 1 + g2_below(s, G2_D - 2);
     int sd = g2_below(s, 2) ? g2_cw(f) : g2_opp(g2_cw(f)), sx = x + g2_dx(sd), sz = z + g2_dz(sd);
     if (kind == 0) {
       g2_put(k, x, z, (unsigned short)(K_REP | f << 4 | g2_below(s, 4) << 7));
@@ -767,6 +831,14 @@ G2_FN int g2_motifs(g2_case *k, unsigned long long *s, unsigned char *fed) {
       g2_put(k, x, z, (unsigned short)(K_CMP | f << 4 | g2_below(s, 2) << 7));
       g2_put(k, sx, sz, K_DUST);
       fed[nf++] = (unsigned char)g2_at(x, 1, z);
+    } else if (kind == 4) {
+      int wx = x + g2_dx(f), wz = z + g2_dz(f), bx = x - g2_dx(f), bz = z - g2_dz(f), r = g2_below(s, 3);
+      if (wx < 0 || wx >= G2_W || wz < 0 || wz >= G2_D || bx < 0 || bx >= G2_W || bz < 0 || bz >= G2_D) continue;
+      k->c[g2_at(x, 0, z)] = g2_solid(s);
+      k->c[g2_at(x, 1, z)] = (unsigned short)(K_OBS | f << 4);
+      g2_put(k, wx, wz, (unsigned short)(K_REP | (2 + g2_below(s, 4)) << 4 | g2_below(s, 4) << 7));
+      g2_put(k, bx, bz, r == 0 ? (unsigned short)(K_REP | f << 4 | g2_below(s, 4) << 7) : r == 1 ? (unsigned short)K_LAMP : (unsigned short)K_DUST);
+      fed[nf++] = (unsigned char)g2_at(wx, 1, wz);
     } else {
       // The repeater in front reads the comparator from its rear, or from its side (and is locked).
       int fx = x - g2_dx(f), fz = z - g2_dz(f), rf = g2_below(s, 2) ? f : sd;
@@ -882,7 +954,7 @@ G2_FN int g2_run(g2_case *k, const g2_params *p, unsigned long long *s, g2_cmd *
     if (k->flags) continue;
     ok = g2_settle(k);
   }
-  k->ch_rep = k->ch_cmp = k->ch_torch = k->ch_lamp = k->ch_dust = k->locks = k->mid = k->ticks_run = k->multi = 0;
+  k->ch_rep = k->ch_cmp = k->ch_torch = k->ch_lamp = k->ch_dust = k->ch_obs = k->locks = k->mid = k->ticks_run = k->multi = 0;
   k->hash = 0x6A09E667F3BCC909ULL;
   if (!ok) { k->flags = 0; g2_flag(k, F_NOREST); return 0; }
   int nout = 0;

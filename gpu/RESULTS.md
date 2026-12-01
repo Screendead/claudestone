@@ -487,7 +487,7 @@ jobs on a 14-CPU VM. Every rate below is from such a container, the GPU and the 
 |---|---|---|---|---|
 | As merged (#114) | 5.006e5 | 1.534e4 | 1.84e5 | 2.7x |
 | One call site, masks, wire distances | 1.082e6 | 1.674e4 | 2.01e5 | 5.4x |
-| One loop over the run (now) | 1.123e6; 1.161e6 with launches of 2^16 ids (now the default; longest 64 ms) | 1.748e4 | 2.10e5 | **5.5x** |
+| One loop over the run (now) | 1.123e6; 1.161e6 with launches of 2^16 ids (now the default; the longest launch was 64 ms in this run, up to 130 ms in later ones) | 1.748e4 | 2.10e5 | **5.5x** |
 
 - **Same results throughout.** After every step the laptop twin's 10^6 results are the same bytes as
   the merged header's (`cmp`), and the frames and commands g2lib gives for 20,000 cases (seed 7) hash
@@ -528,9 +528,9 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
 
 ## Next, by what the data says
 - **Comparator priority** and **lamps**: done, in "G2 widened" below.
-- **Observers:** an observer's pulse is a scheduled tick (priority 0, 2 ticks) set off by a shape
-  update, not a neighbour update. Its watched cell is static here, so the same set argument applies
-  once shape updates are in the masks. It is the natural next part.
+- **Observers:** done, in "G2 with observers" below. Left: vertical facings, and a load that can
+  tell where an observer's tick falls among a phase's others (the server's order follows the kind of
+  block that changed, but no case here showed it).
 - **Drivers beside dust:** a driver changes a wire's shape, which the netlist fixes at compile time.
   Two shapes per wire (driver on, driver off) would admit it.
 - **Pistons:** they hand off to G1. The netlist's notify masks give the update that `checkIfExtend`
@@ -600,6 +600,74 @@ python gpu/g2_authority.py server --sat dsat6 --seed 13 --count 10000
 sh gpu/g2_make.sh
 python -m scripts.remote_run gpu/g2bench --gpus --jobs 2 --memory 4g -- sh run.sh sh g2_diag.sh ""
 ```
+
+# G2 with observers (2026-12-01)
+
+**What changed** (`g2.h`; new results, so a new chain):
+- **The observer** (horizontal facings), as redsim's `observer.rs`:
+  - It faces a cell as a diode does: it watches the cell on side F and strongly powers the cell
+    opposite.
+  - Any change of state of the watched cell (dust power, a diode's powered or locked, a torch or
+    lamp, a driver, another observer; not a comparator's output alone) is a shape update. If the
+    observer is off with nothing queued, it queues a tick 2 later (Normal priority).
+  - That tick turns it on and queues the turn-off 2 later; each turn updates its front, as a
+    diode's does.
+  - Wire connects to its back only. A comparator reads it from the side; a repeater does not.
+- **Shape updates in the masks.** A group collects the nodes whose state changed (lamps lit by its
+  updates and lock changes included). Each observer facing one of them is told after the group.
+  - An observer that turns off in the same group heard the change before or after, as the order has
+    it: flagged `observer`.
+  - A lamp an observer faces is not split into two worlds (the observer would see them differ): its
+    early tell stays `lamp_race`.
+  - A wire an observer faces that ends a group where it began, but moves under the group's falling
+    sources alone or its rising ones alone, may have dipped and recovered as the order has it:
+    flagged `observer` (`g2_dip`; no case of this load).
+- **One place in a phase is known.** An observer queues its turn-off before it updates its front
+  (`observer.rs`). So when it is alone in its group, the turn-off runs before the ticks its readers
+  queue in that phase: a slot ahead of the phase's set.
+  - Without it, `member` flags about 0.5% of cases: an observer's turn-off and the torch it powers
+    land in one group.
+  - Tried and dropped: an observer facing the one member of a group placed before or after that
+    phase's other ticks, by the member's kind. It saved 307 flags in 10^6, but swapping its two
+    answers changed no frame in 5,000 cases. The judge cannot check it, so those groups stay a set.
+- **Generator:** a fifth motif, an observer facing a repeater, with a repeater, lamp or wire at its
+  back.
+- **redsim's rest check** (`g2ref --rest`) leaves observers' ticks out. Its update pass clones each
+  block onto itself, via a barrier, which sends shape updates; a strict placement (the harness's)
+  sends none. An observer has no input to disagree with. Every other block is checked as before.
+
+**Flag rate: 0.23%** (10^6, seed `0x5EED`: `member` 573, `two_inputs` 674, `lamp_race` 962,
+`mixed` 51, `observer` 3, `burnout` 7, `no_rest` 1). An observer changes in 9% of unflagged cases.
+
+## Proof chain (pass)
+- **Kernel against twin.** 10^6 cases: the GPU's results and the desktop twin's (2 threads, same
+  container) are the same bytes (`cmp`); checksum `2f7847c4a994bddb`, the laptop twin's too.
+- **Twin against redsim.** 10,000 cases (seed 13), three origins, mirrored (60,000 runs): **9,979
+  unflagged, 0 differ, every placement at rest**; 924 of the unflagged cases change an observer.
+  Result file: `results/g2obs_redsim_13_0_10000.json`.
+- **Twin against the server.** The same 10,000 cases on dsat6: **10,000 judged, none skipped, 9,979
+  unflagged, 0 differ**; 609,110 frames, 1,944 s. Result file: `results/g2obs_server_13_0_10000.json`.
+- The last edit (`g2_dip`) came after these runs. It flags no case of this load: the twin's 10^6
+  results are the same bytes before and after it, and seed 13's frames, commands and stats for ids
+  0..9999 hash the same, so both runs hold for the header as merged.
+- **Mutations are caught** (redsim, seed 13, one origin, 5,000 cases):
+  - the turn-off queued 4 ticks after the turn-on instead of 2: 458 differ;
+  - the pulse starting 4 ticks after the shape update instead of 2: 458 differ;
+  - the turn-off placed after the phase's other ticks instead of before: 23 differ.
+
+## Speed
+In one `--gpus` container: GPU 1.111e6 cases/s, twin 1 thread 1.47e4 and 1.79e4 (two runs), so
+**5.2x** the 12 x 1-thread bound at the faster twin. The widened header gave 1.162e6 in the same
+container. One launch of the 10^6 verify took 3.5 s; the 10^7 bench's longest was 69 ms.
+
+## How to rerun
+```
+(cd redsim && cargo build --release --bin g2ref)
+python gpu/g2_authority.py redsim --seed 13 --count 10000 --origins 3 --mirror
+python gpu/g2_authority.py server --sat dsat6 --seed 13 --count 10000
+```
+(The result files are named `g2_*`; this section's were renamed `g2obs_*`, as the widened header's
+chain used the same seed.)
 
 # Door screen: seeded compaction (2026-12-01)
 
