@@ -56,6 +56,7 @@ class Screened:
     refused: dict[str, int] = field(default_factory=dict)
     seconds: float = 0.0
     where: str = "local"
+    near: list = field(default_factory=list)  # (what it failed, fill) for the latest checks any fill failed, latest first
     door: bool = False  # a door_cycle was screened: its rejections are not a proof
 
 
@@ -257,10 +258,15 @@ def _merge(lines: list[dict], what: list[str]) -> Screened:
         for k, n in d["fails"].items():
             fails[what[int(k)]] = fails.get(what[int(k)], 0) + n
     refused = sum(d["refused"] for d in lines)
+    near: dict[int, list] = {}
+    for d in lines:
+        for k, fills in d.get("near", {}).items():
+            near.setdefault(int(k), []).extend(tuple(f) for f in fills)
+    latest = [(what[k], f) for k in sorted(near, reverse=True)[:3] for f in near[k][:3]]
     return Screened(hits, sum(d["evaluated"] for d in lines), all(d["complete"] for d in lines),
                     all(d["hits_all"] for d in lines), fails,
                     {"the simulator panicked (behaviour not ported)": refused} if refused else {},
-                    max(d["seconds"] for d in lines))
+                    max(d["seconds"] for d in lines), near=latest)
 
 
 def _remote_ok() -> bool:

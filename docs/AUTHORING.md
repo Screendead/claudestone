@@ -26,6 +26,7 @@ python -m scripts.render <spec> [--layers] [--iso] [--y A-B]   # PNGs to Read: a
 python -m scripts.render <spec> --frames "<test>" [--sim] [--iso] [--ticks A:B]   # GIF + contact sheet of key
                                        # ticks: dust strength, lit parts, changed cells in orange; --sim runs
                                        # redsim (moving pistons; the only source for door_cycle), else a trace
+python -m scripts.render <spec> --front [--z A-B]   # a vertical build (a door): one picture per z slice, up at the top
 python -m scripts.render <spec> --colour duty --duty jobs.json   # blocks coloured by jobs ({"x,y,z": n})
 python -m scripts.render --side-by-side <specA> <specB>   # two builds at one scale
 ```
@@ -328,7 +329,7 @@ named cell, an input or in a door's doorway. States redsim does not simulate are
 and the run says so.
 
 ```sh
-python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--write [PATH]]
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--write [PATH]]
 ```
 
 It prints the space (the product of the alphabets), the best `--max` fills as your layers with
@@ -350,6 +351,11 @@ first failures of the other 2,351:
      1,737  logic: row 1 (a=0 b=0) wants out=0
        588  logic: row 3 (a=1 b=1) wants out=1
 ```
+
+When nothing passes, `--near N` prints the N fills that got furthest through the screen's checks
+before failing, with the check each failed. Chart one with `scripts.timing` and ask `scripts.why`
+about the piston that misbehaves: a fill that passes one cycle and fails the next shows what the
+architecture is missing.
 
 Read it like this. "Proved empty" means every fill was run and none passes, so the holes
 can't be filled from those alphabets: widen an alphabet, add a hole or change the
@@ -441,6 +447,15 @@ tests:
   in their settled states (as a build read from a world is). `door_cycle` fails first if the
   door does not stand in its `initial` state after settling. The packaged `place` function
   and the showroom use the same pass.
+- A door in one plane can be drawn as text: `python -m tools.plane_door PICTURE.txt` writes the spec
+  (hallway walls, fixture repeater behind the input observer, a steps test the simulator can run
+  and the `door_cycle`), and a `holes:` header line makes it a sketch. `library/door/door_3x3_plane`
+  is drawn from `sketches/door/door_3x3_plane.txt`. Give every door spec such a steps test (input
+  on, wait, `check` the doorway cells are air; off, wait, check the door blocks): `why`, `duty` and
+  `patterns` run it, and they cannot run `door_cycle`.
+- Settle the motion before the wiring. `sketches/door/door_3x3_motion` is a layout with no wiring,
+  driven by `scripts.timing --schedule`; `door_3x3_words.py` beside it searches an abstract model for
+  the pulse order and `door_3x3_gaps.py` searches the gaps on redsim.
 - Scale: the per-tick hallway probe and the piston-line pass for LegDen's 10x10 (8,616
   blocks, 1,684 pistons) are 35,000 commands and take about 20 ms a tick; each rest scan
   takes about 0.2 s. Data packs share a satellite's 1 GB heap: a 44 MB pack (an older

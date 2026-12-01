@@ -35,10 +35,11 @@ REDSTONE_SPEC_PATH=<dir> python -m scripts.try <spec>   # also find specs in <di
 python -m scripts.look {trace <spec> <test> [--cells a,b] [--from T --to T] [--levels],world <plot> [--y N]}   # read a trace or the live blocks
 python -m scripts.why <spec> [<test>] {"<question>",--cell x,y,z|name [--tick T] [--why-not],--first-diff <spec>}   # cause chain on redsim
 python -m scripts.duty <spec> [--test T] [--json FILE|-]   # each block's jobs (powers, conducts, supports, moved, ...); one-job blocks
+python -m tools.plane_door PICTURE.txt > <spec>.redstone.yaml   # a one-plane door spec (or sketch with holes) from a text picture of the plane
 python -m scripts.patterns [<name> | --for <spec> | --score <spec>... | --check]   # the pattern book (docs/PATTERNS.md): multi-duty idioms, and which fit a spec's one-job blocks
 python -m scripts.why_check --sat dsatN <spec>...   # redsim's causal log against the microscope's update order
 python -m scripts.timing <spec> [--test T] [--png F] [--extract F.json | --edit "x,y,z: 26->28; ..." | --schedule F.json | --trace]   # tick chart of piston firings; replay an edited firing schedule (redsim)
-python -m scripts.render <spec> [--layers] [--iso] [--frames <test> [--sim]] [--colour duty --duty FILE] [--side-by-side A B]   # PNG/GIF pictures of a build for a vision model (renders/, offline)
+python -m scripts.render <spec> [--layers] [--iso] [--front] [--frames <test> [--sim]] [--colour duty --duty FILE] [--side-by-side A B]   # PNG/GIF pictures of a build for a vision model (renders/, offline)
 python -m scripts.journal {add,search,list,show}   # design notebook: ideas tried and why they failed (database set by $REDSTONE_JOURNAL)
 python -m scripts.servers {start,stop,status} [laptop|docker|all]   # satellites
 python -m redstone.docker_sats {start,stop,status} [dsatN]...   # Docker satellites only
@@ -55,7 +56,7 @@ python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subje
 python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
 python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
-python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--write [PATH]]   # fill a sketch's holes: every fill against its tests (redsim), best first; docs/AUTHORING.md
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--write [PATH]]   # fill a sketch's holes: every fill against its tests (redsim), best first; docs/AUTHORING.md
 python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
