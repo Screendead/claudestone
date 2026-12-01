@@ -23,6 +23,10 @@ picture (`python -m scripts.render <spec> --layers`), a cause chain from `python
 what it needs, and how it fails. Coordinates are the spec's own x,y,z; ticks are the trace's
 (inputs change at t20).
 
+What is proven is what the entry's spec tests: the merge itself, on a 26.3 server. A statement
+marked *(redsim)* was seen on the simulator but is not pinned by the spec. **Fails when** lists
+are reasoned from the cited mechanics and are leads, not results, unless marked *(redsim)*.
+
 ## Reading a build for merges
 
 Three figures from `--score`, on the tests a spec carries:
@@ -38,7 +42,7 @@ Our library doors on 2026-12-01 (those the simulator can run):
 
 | spec | blocks | jobs/block | kinds/block | 2+ kinds | idle | fill |
 |---|---|---|---|---|---|---|
-| door_2x2_flush_harness_check (steps copy of its cycle) | 56 | 0.77 | 0.71 | 14% | 43% | 29% |
+| door_2x2_flush_harness_check, without its hallway surface (a steps copy of its cycle; `--score` cannot run the `door_cycle` test) | 36 | 1.19 | 1.11 | 22% | 11% | 33% |
 | door16_band_open | 266 | 2.67 | 1.28 | 44% | 37% | 5% |
 | door16_band_pairs | 215 | 3.83 | 1.55 | 54% | 23% | 3% |
 | door16_quart_pairs | 182 | 4.81 | 2.01 | 68% | 8% | 3% |
@@ -52,8 +56,11 @@ Our library doors on 2026-12-01 (those the simulator can run):
 | extender_up4_rod_drivers | 36 | 1.64 | 1.61 | 47% | 3% | 40% |
 
 The three have to be read together. Our compact extenders show what a dense build scores (1.9
-kinds per block, 6% idle, 94% fill); our whole doors have many jobs per block only because
-their wiring fans out, and a third of their blocks are idle in a box that is mostly air.
+kinds per block, 6% idle, 94% fill). The door16 rows are parts tested one operation at a time
+on a rig, so their idle share includes door blocks that test never moves and their fill
+includes the rig's spacing: read their kinds per block, and note that jobs per block is high
+there only because the wiring fans out. The one whole door, the plain 2x2, has 1.1 kinds per
+block in a box two thirds empty.
 
 ## The idioms
 
@@ -72,8 +79,9 @@ The line composter, redstone block, composter sits between two plain pistons. Sh
 the redstone block lands beside the upper sticky piston, which fires; its move updates the
 piston under it, which is powered only by quasi-connectivity. The leading composter lands
 behind the comparator, which now reads 4: "the column is away". The stroke back undoes all
-three. A reader that sees a container before and after the stroke reads 0 only while the line
-is moving, which gives a pulse as long as the stroke with no extra part.
+three. *(redsim, in a larger build, not in this spec)* A comparator that sees a container both
+before and after the stroke reads 0 only while the line is moving, which gives an off-pulse
+with no extra part.
 
 ```
 $ python -m scripts.why idiom_stroke_column --cell 4,0,1 --tick 24
@@ -89,14 +97,14 @@ $ python -m scripts.why idiom_stroke_column --cell 4,0,1 --tick 24
     <- redstone_block @0,1,0 (input a) air -> redstone_block at t20
 ```
 
-**Needs:** plain pistons at both ends (a 2 gt pulse is enough for each: the line stays where it
-is shoved); every block in the line movable; the line and what it pushes within 12 blocks.
+**Needs:** plain pistons at both ends (*(redsim)* a 2 gt observer pulse is enough for each: the
+line stays where it is shoved); every block in the line movable; the line and what it pushes within 12 blocks.
 **Fails when:** a reader that must not fire is quasi-connected to the redstone block at either
 end of the stroke; the redstone block rests against the face of an end piston and you expect it
 to power that piston (`piston_ignores_power_from_face`); the quasi-connected piston has no
 update of its own (here the directly powered piston's move provides it).
-**Rests on:** `piston_moved_source_zero_tick_depower`, `piston_qc_shared_side_input`,
-`comparator_block_state_constants`.
+**Rests on:** `moving_piston_dark_nonconductor`, `piston_qc_shared_side_input`,
+`comparator_block_state_constants`, `piston_ignores_power_from_face`.
 
 ### travelling_observer_row
 **Principle:** An observer pulses when it lands after being moved. A row of observers shoved one
@@ -214,6 +222,9 @@ own move is the update the other two need. Three pistons, one powered block, no 
 
 ![one_block_fires_piston_cluster](media/patterns/one_block_fires_piston_cluster.png)
 
+Layers y=0 to y=3, left to right: two pistons, two pistons, the fed block, the dust dot and
+its input.
+
 ```
 $ python -m scripts.why idiom_one_block_fires_piston_cluster --cell 2,1,1 --tick 21
   sticky_piston @2,1,1 extended=true at t21
@@ -284,7 +295,8 @@ in the same shoved line); the pusher retracted for the whole sideways move.
 **Fails when:** the pusher is shoved while extended (an extended piston is immovable: the
 shove is refused); it arrives powered and fires a tick later than planned
 (`piston_landed_powered_extends_next_tick`); it is quasi-connected at the new place.
-**Rests on:** `double_extender_stage_gap_and_fetch`, `slime_carries_retracted_piston_only`.
+**Rests on:** `piston_block_entity_stoppers` (a retracted piston is pushed),
+`double_extender_stage_gap_and_fetch`, `slime_carries_retracted_piston_only`.
 
 ### dispenser_in_the_wire
 **Principle:** Any full solid block conducts, so let the conductor be a block that also does
@@ -312,8 +324,9 @@ $ python -m scripts.why idiom_dispenser_in_the_wire --cell late --tick 28
 ```
 
 **Needs:** a waterloggable full block in front of the dispenser (mangrove roots also conduct
-and carry dust); one bucket in the dispenser. A dispenser holds a block entity, so no piston
-moves it: it can be the immovable end of a piston line as well (a fourth job).
+and carry dust); one bucket in the dispenser. *(redsim, not in this spec)* A dispenser holds a
+block entity, so no piston moves it: it can be the immovable end of a piston line as well (a
+fourth job).
 **Fails when:** the dispenser is powered through quasi-connectivity when you did not mean it
 (a dropper is, `dropper_qc_crafter_no_qc`; a dispenser is the same kind of block, not tested here); a second rising edge comes before the first
 action has run.
@@ -334,8 +347,8 @@ The simulator does not model rails, so this entry has no cause chain; the spec's
 (rails: the piston under the floor stays; dust in the same cells: it fires) pass on the server.
 
 **Needs:** an observer (or other source) touching the first rail and an observer watching the
-last; a run of rails passes the state along for a limited length
-(`powered_rail_chain_limit_isolation`).
+last. `powered_rail_chain_limit_isolation` proves the run length and the isolation for powered
+rails; this spec proves two activator rails.
 **Fails when:** the rail's floor is moved (the rail pops off); something beside the rail reads
 it as a powered component.
 **Rests on:** `powered_rail_chain_limit_isolation`, `dust_powers_block_below`.

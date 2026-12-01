@@ -74,13 +74,18 @@ def score(d: dict) -> dict:
 
 def check() -> list[str]:
     """What is wrong with the book: an entry whose spec is gone or whose key block lost a claimed job."""
+    from redstone import library
     bad = []
     for e in entries():
+        for cited in re.findall(r"`(\w+)`", e["fields"].get("rests on", "")):
+            try:
+                library.path_of(cited)
+            except LookupError:
+                bad.append(f"{e['name']}: rests on {cited}, which is not a spec")
         if not e["spec"]:
             bad.append(f"{e['name']}: no '**Spec:** `name`, key block `x,y,z` (block): jobs' line")
             continue
         if e["claims"] == ["server only"]:
-            from redstone import library
             try:
                 library.path_of(e["spec"])
             except LookupError:
