@@ -82,8 +82,9 @@ pub enum CloneMode {
 }
 
 /// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
-/// in one dimension: the number of blocks set, or None where the command fails. Block-entity
-/// data is not copied (no ported block entity carries any yet).
+/// in one dimension: the number of blocks set, or None where the command fails. A comparator's
+/// block entity is loaded again and marked changed, which tells the comparators beside it; one
+/// that holds an output, or a moving piston, is refused (no server run has shown its copy).
 pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
     let (min, max) = (
         BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
@@ -100,6 +101,9 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         let inside = p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z;
         if inside && level.be_arena[id].output != 0 {
             unimplemented!("clone of a comparator holding an output (block-entity data is not copied)");
+        }
+        if inside && level.be_arena[id].piston.is_some() {
+            unimplemented!("clone of a moving piston (block-entity data is not copied)");
         }
     }
     struct Info {
@@ -158,6 +162,13 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     for info in &list[be_start..be_start + n_be] {
+        // loadCustomOnly restores the output, 0 here; then BlockEntity.setChanged.
+        if let Some(id) = level.get_block_entity(info.pos) {
+            let state = level.be_arena[id].state;
+            if !state.is_air() {
+                level.update_neighbour_for_output_signal(info.pos, state.block());
+            }
+        }
         level.set_block_flags(info.pos, info.state, default_flags);
     }
     if !strict {

@@ -30,7 +30,9 @@ satellite whose server runs the microscope (`python -m redstone.oracle.microscop
 it logs every scheduled tick, block event, neighbour update and shape update of the cases
 (found files, or a generated batch), has the simulator journal the same lines, and prints
 per case the first line at which the two orders part. The microscope is not the judge: what
-`events` shows is where to look.
+`events` shows is where to look. With --write a file's case whose orders agree is kept with the
+server's lines in oracle/orders/, and redsim's tests hold the simulator's journal to them: for
+a fix that no frame shows.
 
 `bank` runs each found case again on a server with the simulator as built now. One that
 agrees moves to oracle/regressions/, which redsim's tests replay (redsim/tests/regressions.rs)
@@ -57,6 +59,7 @@ SUBJECT = "redstone.oracle.redsim"
 STATE = SERVER / "oracle" / "convergence.json"
 FOUND = oracle.DATA / "found"
 REGRESSIONS = oracle.DATA / "regressions"
+ORDERS = oracle.DATA / "orders"
 PER = 250
 SHRINKS = 2  # cases shrunk per signature and simulator
 RAW = 20  # unshrunk cases kept per signature
@@ -307,25 +310,31 @@ def _lines(lines: list[str], lo, hi) -> list[str]:
     return out
 
 
-def events(files: list[str], sats: list[str], tier: str, seed: int, count: int) -> int:
+def events(files: list[str], sats: list[str], tier: str, seed: int, count: int, write: bool) -> int:
     sat = sats[0]
     if not microscope.loaded(sat):
         print(f"{sat} does not run the microscope: python -m redstone.oracle.microscope start {sat}")
         return 2
-    cases = [held.get("case", held) for held in map(oracle.load, files)] or generate.batch(seed, count, tier)
+    cases = [held.get("case", held) for held in (oracle.load(Path(f)) for f in files)] or generate.batch(seed, count, tier)
     names = files or [f"{tier} {seed}/{i}" for i in range(len(cases))]
-    run = client.run(sat, {"cases": cases, "runs": [{"cases": list(range(len(cases))), "microscope": "events", "traces": False}]},
-                     timeout=3600)["runs"][0]
-    seen, parted, compared = run["events"], 0, 0
-    for name, case in zip(names, cases):
+    # Files may hold cases at one place, so each runs alone; a batch has a slot a case.
+    groups = [[i] for i in range(len(cases))] if files else [list(range(len(cases)))]
+    runs = client.run(sat, {"cases": cases, "runs": [{"cases": group, "microscope": "events", "traces": False} for group in groups]},
+                      timeout=3600)["runs"]
+    parted = compared = total = 0
+    for i, (name, case) in enumerate(zip(names, cases)):
+        seen = runs[i if files else 0]["events"]
         reply = redsim.ask({**case, "journal": True})
         if "journal" not in reply:
             print(f"{name}: no journal: {reply}")
             continue
         lo, hi = pack.world_box(case, 1)
         compared += 1
+        kept = []
         for k, mine in reply["journal"]:
             theirs, mine = _lines(seen.get(str(k), []), lo, hi), _lines(mine, lo, hi)
+            total += len(theirs)
+            kept.append([k, theirs])
             if theirs != mine:
                 at = next((i for i, (a, b) in enumerate(zip(theirs, mine)) if a != b), min(len(theirs), len(mine)))
                 parted += 1
@@ -336,8 +345,11 @@ def events(files: list[str], sats: list[str], tier: str, seed: int, count: int) 
                     for line in lines[at:at + 4]:
                         print(f"      {side:10} {line}")
                 break
-    print(f"{compared} cases, {compared - parted} with every update in the server's order, {parted} parted; "
-          f"the microscope's own check: {run.get('agent')}")
+        else:
+            if write and files:
+                oracle.save(ORDERS / Path(name).name, {"case": case, "events": kept,
+                                                       "commands": pack.build_of(case).to_commands(case.get("place", "strict"))})
+    print(f"{compared} cases, {total} of the server's events: {compared - parted} cases with every update in the server's order, {parted} parted")
     return 1 if parted else 0
 
 
@@ -348,9 +360,14 @@ def shrink(files: list[str], sats: list[str], budget: float) -> int:
     return 0
 
 
+def cells(case: dict) -> int:
+    lo, hi = case["box"]
+    return (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)
+
+
 def doors(names: list[str], sats: list[str], write: bool) -> int:
     paths = [library.path_of(n) for n in names] or [p for p in library.paths(extra=False) if p.parent.name == "door"]
-    rows, todo = {}, []
+    rows, todo, simulator = {}, [], redsim.version()  # the binary the first job's bundle will carry
     for path in sorted(paths):
         spec = fileformat.load(path)
         for test in spec.tests:
@@ -362,18 +379,21 @@ def doors(names: list[str], sats: list[str], write: bool) -> int:
             except diff.Unsupported as e:
                 rows[name] = {"skip": str(e)}
                 continue
-            lo, hi = case["box"]
-            rows[name] = {"blocks": len(case["blocks"]), "ticks": case["ticks"],
-                          "cells": (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)}
-            todo.append((name, case))
+            rows[name] = {"blocks": len(case["blocks"]), "ticks": case["ticks"], "cells": cells(case)}
+            todo.append((name, spec, test))
     todo.sort(key=lambda item: rows[item[0]]["cells"] * rows[item[0]]["ticks"])
 
     def work(sat: str) -> None:
         while todo:
-            name, case = todo.pop()
-            report = client.run(sat, {"cases": [case], "subject": SUBJECT, "runs": [{"cases": [0], "traces": False}]}, timeout=7200)
-            verdict = report["runs"][0]["verdicts"]["0"]
-            rows[name]["verdict"] = verdict
+            name, spec, test = todo.pop()
+            # A spec says nothing of how far its parts travel: the box grows until nothing leaves it.
+            for margin in (1, 4, pack.REACH):
+                case = cases_module.from_spec(spec, test, margin)
+                report = client.run(sat, {"cases": [case], "subject": SUBJECT, "runs": [{"cases": [0], "traces": False}]}, timeout=7200)
+                verdict = report["runs"][0]["verdicts"]["0"]
+                if not verdict.get("skip", "").startswith("escaped"):
+                    break
+            rows[name] |= {"verdict": verdict, "cells": cells(case), "simulator": simulator}
             say(f"{name}: {verdict if 'same' not in verdict else 'same'} ({report['total_s']:.0f} s on {sat})")
             if "signature" in verdict:
                 oracle.save(FOUND / slug(verdict["signature"]) / f"{diff.digest(case)}.raw.json",
@@ -382,14 +402,17 @@ def doors(names: list[str], sats: list[str], write: bool) -> int:
     with ThreadPoolExecutor(len(sats)) as pool:
         for f in [pool.submit(work, sat) for sat in sats]:
             f.result()
+    path = oracle.DATA / "results" / "doors.json"
+    if names and path.exists():
+        rows = oracle.load(path)["tests"] | rows
     counts = {"same": sum(1 for r in rows.values() if r.get("verdict", {}).get("same")),
               "differ": sum(1 for r in rows.values() if "signature" in r.get("verdict", {})),
               "escaped or refused on the run": sum(1 for r in rows.values() if "skip" in r.get("verdict", {})),
               "no case": sum(1 for r in rows.values() if "skip" in r)}
-    out = {"simulator": redsim.version(), "counts": counts, "tests": dict(sorted(rows.items()))}
+    out = {"counts": counts, "tests": dict(sorted(rows.items()))}
     print(json.dumps(counts, indent=1))
     if write:
-        oracle.save(oracle.DATA / "results" / "doors.json", out)
+        oracle.save(path, out)
     return 1 if counts["differ"] else 0
 
 
@@ -412,7 +435,7 @@ def main(argv: list[str]) -> int:
     if args.action == "bank":
         return bank(args.files, sats)
     if args.action == "events":
-        return events(args.files, sats, args.tier, args.seed, args.count)
+        return events(args.files, sats, args.tier, args.seed, args.count, args.write)
     if args.action == "directed":
         return directed(sats)
     if args.action == "shrink":
