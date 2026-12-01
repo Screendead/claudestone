@@ -8,7 +8,9 @@
 """
 
 import argparse
+import importlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -113,15 +115,16 @@ def shrunk(case: dict, verdict: dict, sats: list[str], budget: float, subject: s
     """A finished Shrinker for the case. The subject alone makes the first cut, off the laptop.
     What it needs may not stand on a server (a diode's floor) or may leave out the other side of
     a race, so the cut is tried with the case's blocks around it too, the fewest first. The
-    servers judge the rest, from the first cut that still differs in the starting cell with the
-    signature (anchored, if something else differs before it), else from the whole case."""
+    servers judge the rest: from the smallest cut whose first difference has the signature, else,
+    anchored, from the smallest whose starting cell still differs with it, else from the whole case."""
     began = time.time()
     anchor = {"cell": verdict["cell"], "signature": verdict["signature"]}
     first = client.run(sats[0], {"subject": subject, "offline": {"case": case, "verdict": verdict, "budget": budget / 3}})["case"]
     cuts = [first] + [shrink.grown(case, first, r) for r in shrink.RADII]
     again = judge(sats, subject, anchor)(cuts)
-    start = next(((c, v) for c, v in zip(cuts, again)
-                  if v.get("signature") == verdict["signature"] or v.get("anchored") is not None), (case, verdict))
+    smaller = [(c, v) for c, v in zip(cuts, again) if len(c["blocks"]) < len(case["blocks"])]
+    start = next(((c, v) for c, v in smaller if v.get("signature") == verdict["signature"]),
+                 next(((c, v) for c, v in smaller if v.get("anchored") is not None), (case, verdict)))
     anchored = start[1].get("signature") != verdict["signature"]
     log(f"the subject alone leaves {len(first['blocks'])} blocks; the server confirms a cut of {len(start[0]['blocks'])}"
         + (", anchored" if anchored else ""))
@@ -153,7 +156,9 @@ def seeded(sats: list[str], budget: float, only: list[str]) -> int:
     found = diff.buckets({name: verdicts[name] for name in faults})
     for signature, members in found.items():
         print(f"bucket {signature}: {', '.join(members)}")
-    summary = {"buckets": found, "cases": {}}
+    path = DATA / "results" / "seeded.json"
+    summary = load(path) if only and path.exists() else {"buckets": {}, "cases": {}}
+    summary["buckets"] = {**summary["buckets"], **found}
     for name, case in faults.items():
         began = time.time()
         s = shrunk(case, verdicts[name], sats, budget, log=lambda text, name=name: print(f"  {name}: {text}", flush=True))
@@ -170,7 +175,22 @@ def seeded(sats: list[str], budget: float, only: list[str]) -> int:
         print(f"shrunk {name}: {summary['cases'][name]}")
         if not ok:
             failed.append(f"{name}: the shrunk case was not confirmed")
-    save(DATA / "results" / "seeded.json", summary)
+    # Once more in a world swept clean around the cases' home, on two satellites: a ground case
+    # clears only its box, and what an earlier candidate left beside it must not be what differs.
+    sweep = {"origin": [128, 56, 128], "place": "strict", "ticks": 1, "tripwire": False, "blocks": [], "inputs": [],
+             "box": [[-8, 0, -8], [40, 24, 40]]}
+    for name, entry in summary["cases"].items():
+        kept = load(DATA / "shrunk" / f"{name}.json")
+        anchor = {"cell": kept["verdict"]["cell"], "signature": entry["signature"]}
+        again = [client.run(sat, {"cases": [sweep, kept["case"]], "subject": SUBJECT, "anchor": anchor,
+                                  "runs": [{"cases": [0], "traces": False}, {"cases": [1], "traces": False}]})["runs"][1]["verdicts"]["1"]
+                 for sat in sats[:2]]
+        entry["reconfirmed"] = all((v.get("signature") == entry["signature"]) if entry["first_difference"]
+                                   else v.get("anchored") is not None for v in again)
+        print(f"reconfirmed {name}: {entry['reconfirmed']}")
+        if not entry["reconfirmed"]:
+            failed.append(f"{name}: the shrunk case does not differ in a swept world")
+    save(path, summary)
     print("FAILED: " + "; ".join(failed) if failed else "seeded-fault test passed")
     return 1 if failed else 0
 
@@ -326,18 +346,29 @@ def c6(sats):
 
 
 def c7(sats):
-    """One dust fork at several origins: which piston fires first depends on where it stands."""
+    """One dust fork at several origins: which piston fires first depends on where it stands, as a model of the hash order predicts."""
     pair = load(DATA / "directed" / "dust_fork_pair.json")
     fork = cases_module.boxed({**pair, "blocks": [b for b in pair["blocks"] if b[2] <= 3],
                                "inputs": [e for e in pair["inputs"] if e[3] <= 3]})
     origins = [[128 + dx, 56, 128 + dz] for dx, dz in ((0, 0), (0, 12), (16, 0), (0, 16), (1, 0), (0, 1), (5, 7), (32, 32))]
+    sides = {(2, 1, 0): "west", (6, 1, 0): "east"}
     winners = {}
     for origin, result in zip(origins, solo([{**fork, "origin": origin} for origin in origins], sats, None, traces=True)):
         where = [tuple(a - o for a, o in zip(p, origin)) for p in pack.cells({**fork, "origin": origin})]
         last = dict(zip(where, list(diff.frames(result["trace"]))[-1][1])) if result["trace"] else {}
-        winners[",".join(map(str, origin))] = next((side for side, cell in (("west", (2, 1, 0)), ("east", (6, 1, 0)))
+        winners[",".join(map(str, origin))] = next((side for cell, side in sides.items()
                                                     if "extended=true" in diff.cell(last[cell])[0]), "neither")
-    return {"pass": len(set(winners.values()) - {"neither"}) == 2, "first_piston_by_origin": winners}
+    # The model is not in this repository: $REDSTONE_ORACLE_PREDICT names a file with
+    # predict(spec path, origin, test), giving the piston whose block event comes first.
+    predicted, model = {}, os.environ.get("REDSTONE_ORACLE_PREDICT")
+    if model:
+        sys.path.insert(0, str(Path(model).parent))
+        module = importlib.import_module(Path(model).stem)
+        spec_path = library.path_of("dust_update_order_locational")
+        test = fileformat.load(spec_path).tests[0]
+        predicted = {",".join(map(str, o)): sides.get(module.predict(spec_path, tuple(o), test)[0], "neither") for o in origins}
+    return {"pass": len(set(winners.values()) - {"neither"}) == 2 and predicted == winners, "first_piston_by_origin": winners,
+            "predicted_right": sum(1 for o in winners if predicted.get(o) == winners[o]) if predicted else None, "origins": len(origins)}
 
 
 def c8(sats):
