@@ -29,14 +29,13 @@ fn has_neighbor_signal(level: &Level, pos: BlockPos, state: BlockState) -> bool 
     }
 }
 
-/// BaseTorchBlock.canSurvive is canSupportCenter (CENTER) and the wall torch's isFaceSturdy
-/// (FULL); both are read from the FULL table, which differs from CENTER only for partial faces.
+/// BaseTorchBlock.canSurvive (canSupportCenter: CENTER) and the wall torch's (FULL).
 fn can_survive(level: &Level, pos: BlockPos, state: BlockState) -> bool {
     if is_wall(state) {
         let f = state.get_dir("facing");
         level.get_block_state(pos.relative(f.opposite())).is_face_sturdy(f)
     } else {
-        level.get_block_state(pos.below()).is_face_sturdy(Direction::Up)
+        level.get_block_state(pos.below()).is_face_sturdy_center(Direction::Up)
     }
 }
 
