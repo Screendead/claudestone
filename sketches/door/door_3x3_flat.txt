@@ -1,0 +1,18 @@
+name: door_3x3_flat
+description: A 3x3 piston door one block thick. Every piston rests retracted and is worked by 2 gt observer pulses (a short pulse drops the block, the next fetches it), so the same pulse train opens and closes it. Six side pistons toggle the rim blocks. The centre column is worked by a two-piston stack below, a side piston that parks one block and the top piston, which goes last. One observer reads the lever; the pulses run along an observer line under the door and up both sides.
+doorway: 3,4,3,3
+input: 2,0
+waits: 80,80
+max_open: 60
+max_close: 60
+max_volume: 81
+
+....T>>>v
+........v
+NE.QQQ.XN
+vE.QQQ.Xv
+NE.QQQ.XN
+v.E..>v>v
+v.vKU.v^v
+vv<vU>>Dv
+>>I<<<<N<

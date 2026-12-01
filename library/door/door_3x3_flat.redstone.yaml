@@ -1,0 +1,129 @@
+name: door_3x3_flat
+description: A 3x3 piston door one block thick. Every piston rests retracted and is worked by 2 gt observer pulses (a short pulse drops the block, the next fetches it), so the same pulse train opens and closes it. Six side pistons toggle the rim blocks. The centre column is worked by a two-piston stack below, a side piston that parks one block and the top piston, which goes last. One observer reads the lever; the pulses run along an observer line under the door and up both sides.
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  '<': 'observer[facing=west]'
+  '>': 'observer[facing=east]'
+  D: iron_trapdoor
+  'E': 'sticky_piston[facing=east]'
+  'I': 'observer[facing=south]'
+  K: stone
+  N: note_block
+  Q: smooth_quartz
+  'T': 'sticky_piston[facing=down]'
+  'U': 'sticky_piston[facing=up]'
+  'X': 'sticky_piston[facing=west]'
+  '^': 'observer[facing=up]'
+  'v': 'observer[facing=down]'
+  r: {name: rep, block: 'repeater[facing=south]', fixture: true}
+  s: {block: stone, fixture: true}
+  i: {input: door_in}
+layers:
+  0: |
+    .........
+    .........
+    ..s......
+    .........
+  1: |
+    .........
+    >>I<<<<N<
+    ..r......
+    ..i......
+  2: |
+    .........
+    vv<vU>>Dv
+    .........
+    .........
+  3: |
+    .........
+    v.vKU.v^v
+    .........
+    .........
+  4: |
+    ...WWW...
+    v.E..>v>v
+    ...WWW...
+    .........
+  5: |
+    ..W...W..
+    NE.QQQ.XN
+    ..W...W..
+    .........
+  6: |
+    ..W...W..
+    vE.QQQ.Xv
+    ..W...W..
+    .........
+  7: |
+    ..W...W..
+    NE.QQQ.XN
+    ..W...W..
+    .........
+  8: |
+    ...WWW...
+    ........v
+    ...WWW...
+    .........
+  9: |
+    .........
+    ....T>>>v
+    .........
+    .........
+door:
+  doorway: {origin: [3, 5, 1], width: 3, height: 3, facing: north}
+  depth: 1
+  blocks: closed
+  surface: [white_concrete]
+  input: door_in
+  repeater: rep
+tests:
+- name: toggles
+  steps:
+  - drive: {door_in: 1}
+  - wait: 80
+  - check: if block ~3 ~5 ~1 air
+  - check: if block ~4 ~5 ~1 air
+  - check: if block ~5 ~5 ~1 air
+  - check: if block ~3 ~6 ~1 air
+  - check: if block ~4 ~6 ~1 air
+  - check: if block ~5 ~6 ~1 air
+  - check: if block ~3 ~7 ~1 air
+  - check: if block ~4 ~7 ~1 air
+  - check: if block ~5 ~7 ~1 air
+  - drive: {door_in: 0}
+  - wait: 80
+  - check: if block ~3 ~5 ~1 smooth_quartz
+  - check: if block ~4 ~5 ~1 smooth_quartz
+  - check: if block ~5 ~5 ~1 smooth_quartz
+  - check: if block ~3 ~6 ~1 smooth_quartz
+  - check: if block ~4 ~6 ~1 smooth_quartz
+  - check: if block ~5 ~6 ~1 smooth_quartz
+  - check: if block ~3 ~7 ~1 smooth_quartz
+  - check: if block ~4 ~7 ~1 smooth_quartz
+  - check: if block ~5 ~7 ~1 smooth_quartz
+  - drive: {door_in: 1}
+  - wait: 80
+  - check: if block ~3 ~5 ~1 air
+  - check: if block ~4 ~5 ~1 air
+  - check: if block ~5 ~5 ~1 air
+  - check: if block ~3 ~6 ~1 air
+  - check: if block ~4 ~6 ~1 air
+  - check: if block ~5 ~6 ~1 air
+  - check: if block ~3 ~7 ~1 air
+  - check: if block ~4 ~7 ~1 air
+  - check: if block ~5 ~7 ~1 air
+  - drive: {door_in: 0}
+  - wait: 80
+  - check: if block ~3 ~5 ~1 smooth_quartz
+  - check: if block ~4 ~5 ~1 smooth_quartz
+  - check: if block ~5 ~5 ~1 smooth_quartz
+  - check: if block ~3 ~6 ~1 smooth_quartz
+  - check: if block ~4 ~6 ~1 smooth_quartz
+  - check: if block ~5 ~6 ~1 smooth_quartz
+  - check: if block ~3 ~7 ~1 smooth_quartz
+  - check: if block ~4 ~7 ~1 smooth_quartz
+  - check: if block ~5 ~7 ~1 smooth_quartz
+- name: cycle
+  door_cycle: {cycles: 2, max_open: 60, max_close: 60, max_volume: 81}
