@@ -61,6 +61,13 @@ impl Sim {
         Ok(s.block() == b.state.block() && b.defined.iter().all(|(k, v)| s.get(k) == Some(v.as_str())))
     }
 
+    /// A moving piston block entity's saved `progress` (its progressO), or None without one.
+    fn piston_progress(&self, p: (i32, i32, i32)) -> Option<f32> {
+        let id = *self.level.block_entities.get(&pos(p))?;
+        let be = &self.level.be_arena[id];
+        if be.removed { None } else { be.piston.map(|d| d.progress_o) }
+    }
+
     /// Whether every block in the build's states is ported.
     #[staticmethod]
     fn supported(state: &str) -> bool {
