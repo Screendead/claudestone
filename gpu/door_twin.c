@@ -1,5 +1,5 @@
 // The door screen's CPU twin of door_gpu.py verify: the same door.h on T pthreads.
-//   door_twin N ITERS T out.bin W H M [MISS HIT [PHASE CMDT [SEED.bin PERTURB]]]
+//   door_twin N ITERS T out.bin W H M [MISS HIT [PHASE CMDT [SEED.bin PERTURB [DRIVE]]]]
 //       chains 0..N-1 of SEED, ITERS iterations each; writes their 32-byte door_out records. SEED.bin is
 //       a door_cand (door.py's Cand) every restart starts from.
 #include <pthread.h>
@@ -9,7 +9,7 @@
 #include <time.h>
 #include "door.h"
 #define SEED 0x5EEDULL
-static unsigned long long N; static int T, ITERS; static door_geo G = {0, 0, 0, 16, 12}; static door_lim L = {1000, 8000, 0}; static door_cand SEEDC, *SC; static door_out *OUT;
+static unsigned long long N; static int T, ITERS; static door_geo G = {0, 0, 0, 16, 12, 0}; static door_lim L = {1000, 8000, 0}; static door_cand SEEDC, *SC; static door_out *OUT;
 typedef struct { int k; unsigned long long hits, found; } job;
 static void *run(void *arg) {
   job *j = arg;
@@ -23,7 +23,7 @@ static void *run(void *arg) {
   return 0;
 }
 int main(int argc, char **argv) {
-  if (argc < 8) { fprintf(stderr, "door_twin N ITERS T out.bin W H M [MISS HIT [PHASE CMDT [SEED.bin PERTURB]]]\n"); return 2; }
+  if (argc < 8) { fprintf(stderr, "door_twin N ITERS T out.bin W H M [MISS HIT [PHASE CMDT [SEED.bin PERTURB [DRIVE]]]]\n"); return 2; }
   N = (unsigned long long)atof(argv[1]); ITERS = atoi(argv[2]); T = atoi(argv[3]);
   G.w = atoi(argv[5]); G.h = atoi(argv[6]); G.m = atoi(argv[7]);
   if (argc > 9) { L.miss = atoi(argv[8]); L.hit = atoi(argv[9]); }
@@ -32,6 +32,7 @@ int main(int argc, char **argv) {
     FILE *sf = fopen(argv[12], "rb");
     if (!sf || fread(&SEEDC, sizeof SEEDC, 1, sf) != 1) { fprintf(stderr, "cannot read a door_cand from %s\n", argv[12]); return 2; }
     fclose(sf); SC = &SEEDC; L.perturb = atoi(argv[13]);
+    if (argc > 14) G.drive = atoi(argv[14]);
   }
   OUT = malloc(sizeof(door_out) * N);
   pthread_t th[256]; job jb[256];
