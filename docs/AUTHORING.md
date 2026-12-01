@@ -71,12 +71,17 @@ a moving block landing, carried by glue from a slime or honey block). Runs of du
 the trace's: steps start after the settle (20 ticks unless the test sets one).
 
 ```
-redstone_lamp @5,1,0 (out) lit=true at t22
-       powered by repeater @4,1,0 (direct, 15)
-  <- repeater @4,1,0 powered=true at t22
-       via scheduled tick (queued t20, delay 2) <- neighbour update
-  <- dust x3 @3,1,0 .. @1,1,0 power 13..15 at t20
-  <- harness: drive 0 1 0 on (input a) at t20
+$ python -m scripts.why tests/why/why_dust_repeater.redstone.yaml lights "why is out lit at t22"
+why_dust_repeater::lights (passed), redstone_lamp @5,1,0 at t22: redstone_lamp[lit=true]
+  redstone_lamp @5,1,0 (out) lit=true at t22
+         powered by repeater @4,1,0 (direct, 15)
+         via neighbour update
+    <- repeater @4,1,0 powered=true at t22
+         via scheduled tick (queued t20, delay 2) <- neighbour update
+    <- dust x3 @3,1,0 .. @1,1,0 power 13..15 at t20
+         via neighbour update
+    <- redstone_block @0,1,0 (input a) air -> redstone_block at t20
+    <- harness: drive 0 1 0 on (input a) at t20
 ```
 
 `--why-not` says whether the cell was ever powered and by what, whether an update reached it
@@ -92,8 +97,10 @@ jobs first: a block with one job is a merge candidate (could a neighbour do it a
 own?), one with none did nothing the tests saw. `--json` gives the same per block, in spec
 coordinates, for a render to colour by.
 
-Both refuse a spec the simulator does not model (levers, buttons, entities, door probes, a few
-blocks) and say why. The chain is what made the cell re-check, which is not always everything
+Both refuse a spec the simulator does not model (levers, buttons, entities, `door_cycle` tests,
+`wave` steps, a few blocks) and say why; a door spec's steps tests can be asked, its
+`door_cycle` test not yet. A chain through a clock or observer pulse shows its ticks as
+"scheduled tick <- scheduled tick" links without the block's own on/off changes in between. The chain is what made the cell re-check, which is not always everything
 holding it; the power line shows what holds it.
 
 ## File

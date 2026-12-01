@@ -387,6 +387,7 @@ pub struct Resolver {
     /// the move was refused. Nothing reads them in the move itself.
     pub glue: Vec<(BlockPos, BlockPos)>,
     pub fail: Option<(BlockPos, &'static str)>,
+    explain: bool,
 }
 
 fn is_sticky(s: BlockState) -> bool {
@@ -405,10 +406,10 @@ fn can_stick_to_each_other(a: BlockState, b: BlockState) -> bool {
 }
 
 impl Resolver {
-    pub fn new(_level: &Level, piston_pos: BlockPos, direction: Direction, extending: bool) -> Self {
+    pub fn new(level: &Level, piston_pos: BlockPos, direction: Direction, extending: bool) -> Self {
         let (push_direction, start_pos) =
             if extending { (direction, piston_pos.relative(direction)) } else { (direction.opposite(), piston_pos.relative_n(direction, 2)) };
-        Resolver { piston_pos, extending, start_pos, push_direction, to_push: Vec::new(), to_destroy: Vec::new(), piston_direction: direction, glue: Vec::new(), fail: None }
+        Resolver { piston_pos, extending, start_pos, push_direction, to_push: Vec::new(), to_destroy: Vec::new(), piston_direction: direction, glue: Vec::new(), fail: None, explain: level.cause.is_some() }
     }
 
     pub fn push_direction(&self) -> Direction {
@@ -479,9 +480,11 @@ impl Resolver {
                 return false;
             }
         }
-        for i in 1..block_count {
-            let p = start.relative_n(self.push_direction.opposite(), i as i32);
-            self.glue.push((p, p.relative(self.push_direction)));
+        if self.explain {
+            for i in 1..block_count {
+                let p = start.relative_n(self.push_direction.opposite(), i as i32);
+                self.glue.push((p, p.relative(self.push_direction)));
+            }
         }
         let mut blocks_added = 0;
         for i in (0..block_count).rev() {
@@ -541,11 +544,11 @@ impl Resolver {
                 let np = from.relative(d);
                 let ns = level.get_block_state(np);
                 if can_stick_to_each_other(ns, from_state) {
-                    let had = self.to_push.contains(&np);
+                    let had = self.explain && self.to_push.contains(&np);
                     if !self.add_block_line(level, np, d) {
                         return false;
                     }
-                    if !had && self.to_push.contains(&np) && !self.glue.iter().any(|g| g.0 == np) {
+                    if self.explain && !had && self.to_push.contains(&np) && !self.glue.iter().any(|g| g.0 == np) {
                         self.glue.push((np, from));
                     }
                 }

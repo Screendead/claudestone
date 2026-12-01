@@ -21,9 +21,6 @@ from .plots import MAIN, plot_for
 REDSIM_PY = Path(__file__).resolve().parent.parent / "redsim" / "py"
 BUILD_HINT = ("the simulator's Python module is not built: (cd redsim && PYO3_PYTHON=../.venv/bin/python "
               "cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so)")
-ATTACHED = {"redstone_wire", "repeater", "comparator", "redstone_torch", "rail", "powered_rail", "detector_rail",
-            "activator_rail"} | {f"{c}_carpet" for c in ("white", "black", "gray", "red")}
-WALL_ATTACHED = {"redstone_wall_torch": "facing", "lever": "facing", "stone_button": "facing", "oak_button": "facing"}
 
 
 def _simrig():
@@ -86,29 +83,42 @@ class Log:
                 found = x
         return found
 
+    def moves_into(self, pos) -> list[Event]:
+        if not hasattr(self, "_moves"):
+            self._moves = {}
+            for e in self.events:
+                if e.kind == "V":
+                    self._moves.setdefault(e.other, []).append(e)
+        return self._moves.get(tuple(pos), [])
+
     def changes(self, pos=None):
-        return [e for e in self.events if e.kind == "B" and (pos is None or e.pos == pos)]
+        return self.at_pos("B", pos) if pos is not None else [e for e in self.events if e.kind == "B"]
+
+    def at_pos(self, kind: str, pos) -> list[Event]:
+        """Events of one kind at pos, in order (indexed on first use)."""
+        if not hasattr(self, "_index"):
+            self._index = {}
+            for e in self.events:
+                self._index.setdefault((e.kind, e.pos), []).append(e)
+        return self._index.get((kind, tuple(pos)), [])
 
     def state_at(self, pos, tick: int) -> str:
         """The block at pos after `tick`'s frame: placement counts as tick -1."""
-        state = "air"
-        for e in self.events:
-            if e.kind == "B" and e.pos == pos and e.tick <= tick:
-                state = e.new
-        return state
+        e = self.last_change(pos, tick)
+        return e.new if e else "air"
 
     def last_change(self, pos, tick: int) -> Event | None:
         found = None
-        for e in self.events:
-            if e.kind == "B" and e.pos == pos and e.tick <= tick:
+        for e in self.at_pos("B", pos):
+            if e.tick <= tick:
                 found = e
         return found
 
     def power(self, pos, tick: int) -> list[Event]:
         """What powered pos at the end of `tick`, if it changed then (W events)."""
         seen, out = set(), []
-        for e in self.events:
-            if e.kind == "W" and e.pos == pos and e.tick == tick and (e.other, e.via, e.text) not in seen:
+        for e in self.at_pos("W", pos):
+            if e.tick == tick and (e.other, e.via, e.text) not in seen:
                 seen.add((e.other, e.via, e.text))
                 out.append(e)
         return out
@@ -156,7 +166,8 @@ def run(spec: fileformat.Spec, test: dict, full: bool = False, on_tick=None) -> 
         def hook(r):
             samples[r.sim.game_time - r.base] = on_tick(r.sim, r.sim.game_time - r.base)
         rig.on_tick = hook
-    spec_module.TRACE_DIR = Path(tempfile.gettempdir()) / "redstone-why-traces"
+    kept = spec_module.TRACE_DIR
+    spec_module.TRACE_DIR = Path(tempfile.gettempdir()) / "redstone-why-traces"  # never the server's traces
     result = "passed"
     try:
         spec_module.run(rig, spec, test, trace=False)
@@ -164,6 +175,8 @@ def run(spec: fileformat.Spec, test: dict, full: bool = False, on_tick=None) -> 
         raise SystemExit(f"{spec.name}::{test['name']}: the simulator does not model this: {e}") from None
     except AssertionError as e:
         result = "failed: " + (str(e).splitlines() or [""])[0]
+    finally:
+        spec_module.TRACE_DIR = kept
     ox, oy, oz = rig.origin
     local = lambda p: (p[0] - ox, p[1] - oy, p[2] - oz)  # noqa: E731
     events = []
@@ -202,8 +215,8 @@ CONSUMERS = {"redstone_wire", "repeater", "comparator", "redstone_torch", "redst
 
 def state_before(log: Log, pos, index: int) -> str:
     state = "air"
-    for e in log.events[:index]:
-        if e.kind == "B" and e.pos == pos:
+    for e in log.at_pos("B", pos):
+        if e.i < index:
             state = e.new
     return state
 
@@ -211,8 +224,8 @@ def state_before(log: Log, pos, index: int) -> str:
 def moved_into(log: Log, e: Event) -> Event | None:
     """The V event of the block whose move made e (a cell turning into a moving block)."""
     found = None
-    for v in log.events[:e.i]:
-        if v.kind == "V" and v.other == e.pos:
+    for v in log.moves_into(e.pos):
+        if v.i < e.i:
             found = v
     return found
 
@@ -285,7 +298,7 @@ def describe_link(log: Log, e: Event, links: list[Event], cause: Event | None) -
             what = {"0": "extend", "1": "retract", "2": "retract (drop)"}.get(x.text.split()[1], "event")
             parts.append(f"{what} of {short(log.state_at(x.pos, x.tick - 1))} {at(x.pos)} (block event queued {tick_text(q.tick) if q else '?'})")
         elif x.kind == "M":
-            moved = [v for v in log.events if v.kind == "V" and v.other == x.pos and v.tick <= x.tick]
+            moved = [v for v in log.moves_into(x.pos) if v.tick <= x.tick]
             v = moved[-1] if moved else None
             how = ""
             if v is not None:
