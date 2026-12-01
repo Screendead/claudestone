@@ -27,6 +27,11 @@ run against the real classes).
   behaves as a plain block, so don't trust a raw Level run with one.
 - `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them;
   `setblock_with` loads block-entity NBT (a comparator's OutputSignal, a dispenser's item).
+- `src/cause.rs`: the opt-in causal log (`Level::cause`, None by default): each change with
+  the update, scheduled tick, block event or piston move it came from, refused piston moves
+  with the block in the way, glue carriers, and what powers each changed block. Read by
+  `redstone/causes.py` (`scripts.why`, `scripts.duty`); `full` also keeps every neighbour and
+  shape update in the microscope's line kinds (`scripts.why_check`).
 - `src/bin/probe.rs`: the search-size probe's searcher (`scripts/probe`, CLAUDE.md).
 - `src/bin/fill.rs`: scripts.fill's screen: every fill of a sketch's holes on its tests' fixed
   schedules (`scripts/fill_screen.py` writes the case; docs/AUTHORING.md).

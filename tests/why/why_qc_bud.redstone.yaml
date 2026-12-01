@@ -1,0 +1,19 @@
+name: why_qc_bud
+description: Known-answer case for scripts.why --why-not. The input powers the cell two above the piston, so the piston is powered only by quasi-connectivity and, with no update reaching it, stays retracted.
+palette:
+  .: air
+  a: {input: a}
+  P: {name: piston, block: 'piston[facing=east]'}
+layers:
+  1: |
+    .P.
+  2: |
+    ...
+  3: |
+    .a.
+tests:
+- name: stays retracted
+  steps:
+  - drive: {a: 1}
+  - wait: 4
+  - check: if block ~1 ~1 ~0 piston[extended=false]

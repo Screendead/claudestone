@@ -74,6 +74,11 @@ impl Level {
             } else {
                 u.stack.push(update);
             }
+            if self.cause.is_some() {
+                let id = self.cause_now();
+                let c = self.cause.as_mut().unwrap();
+                if running_already { c.added.push(id) } else { c.stack.push(id) }
+            }
         } else if u.count - 1 == u.max_chained {
             u.overflowed = Some(pos);
         }
@@ -86,10 +91,17 @@ impl Level {
         while !self.updater.stack.is_empty() || !self.updater.added.is_empty() {
             let added = std::mem::take(&mut self.updater.added);
             self.updater.stack.extend(added.into_iter().rev());
+            if let Some(c) = self.cause.as_mut() {
+                let added = std::mem::take(&mut c.added);
+                c.stack.extend(added.into_iter().rev());
+            }
             let top = self.updater.stack.len() - 1;
             while self.updater.added.is_empty() {
                 if !self.run_next(top) {
                     self.updater.stack.pop();
+                    if let Some(c) = self.cause.as_mut() {
+                        c.stack.pop();
+                    }
                     break;
                 }
             }
@@ -98,22 +110,37 @@ impl Level {
         self.updater.stack.clear();
         self.updater.added.clear();
         self.updater.count = 0;
+        if let Some(c) = self.cause.as_mut() {
+            c.stack.clear();
+            c.added.clear();
+        }
     }
 
     /// NeighborUpdates.runNext: whether this entry has more to run.
     fn run_next(&mut self, i: usize) -> bool {
+        let parent = self.cause.as_ref().map_or(-1, |c| c.stack.get(i).copied().unwrap_or(-1));
         match self.updater.stack[i].clone() {
             Update::Shape { direction, neighbor_state, pos, neighbor_pos, flags, limit } => {
+                if self.cause.is_some() {
+                    self.cause_enter_update('U', pos, neighbor_pos, parent, || {
+                        format!("{} {} {} {} {}", direction.name(), neighbor_pos.x, neighbor_pos.y, neighbor_pos.z, neighbor_state.block().name())
+                    });
+                }
                 self.execute_shape_update(direction, pos, neighbor_pos, neighbor_state, flags, limit);
+                self.cause_leave();
                 false
             }
             Update::Simple { pos, block } => {
                 let state = self.get_block_state(pos);
+                self.cause_enter_neighbor(pos, None, state, block, parent);
                 blocks::neighbor_changed(self, state, pos, block, false);
+                self.cause_leave();
                 false
             }
             Update::Full { state, pos, block, moved_by_piston } => {
+                self.cause_enter_neighbor(pos, None, state, block, parent);
                 blocks::neighbor_changed(self, state, pos, block, moved_by_piston);
+                self.cause_leave();
                 false
             }
             Update::Multi { source, block, skip, idx } => {
@@ -121,7 +148,9 @@ impl Level {
                 let mut idx = idx + 1;
                 let neighbor_pos = source.relative(direction);
                 let state = self.get_block_state(neighbor_pos);
+                self.cause_enter_neighbor(neighbor_pos, Some(source), state, block, parent);
                 blocks::neighbor_changed(self, state, neighbor_pos, block, false);
+                self.cause_leave();
                 if idx < Direction::UPDATE_ORDER.len() && Some(Direction::UPDATE_ORDER[idx]) == skip {
                     idx += 1;
                 }
@@ -130,6 +159,14 @@ impl Level {
                 }
                 idx < Direction::UPDATE_ORDER.len()
             }
+        }
+    }
+
+    /// An N frame: `source` is the block whose change this is, when the update says.
+    fn cause_enter_neighbor(&mut self, pos: BlockPos, source: Option<BlockPos>, state: BlockState, changed: Block, parent: i32) {
+        if self.cause.is_some() {
+            let other = source.unwrap_or_else(|| self.cause.as_ref().unwrap().events.get(parent as usize).map_or(pos, |e| e.pos));
+            self.cause_enter_update('N', pos, other, parent, || format!("{} {}", state.block().name(), changed.name()));
         }
     }
 

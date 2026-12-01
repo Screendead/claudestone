@@ -119,6 +119,8 @@ pub struct Level {
     pub scripted: bool,
     /// RedstoneTorchBlock.RECENT_TOGGLES for this level: (pos, game time), oldest first.
     pub torch_toggles: Vec<(BlockPos, i64)>,
+    /// The causal log (cause.rs); None unless asked for.
+    pub cause: Option<Box<crate::cause::CauseLog>>,
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -161,6 +163,7 @@ impl Level {
             record_fired: false,
             scripted: false,
             torch_toggles: Vec::new(),
+            cause: None,
         }
     }
 
@@ -204,6 +207,9 @@ impl Level {
         }
         if old == state {
             return None;
+        }
+        if self.cause.is_some() {
+            self.cause_set(pos, old, state);
         }
         // Heightmaps, light and section-emptiness bookkeeping have no redstone effect here.
         let new_block = state.block();
@@ -351,6 +357,16 @@ impl Level {
 
     /// Level.setBlock.
     pub fn set_block(&mut self, pos: BlockPos, state: BlockState, fl: i32, update_limit: i32) -> bool {
+        if self.cause.is_none() {
+            return self.set_block_inner(pos, state, fl, update_limit);
+        }
+        let depth = self.cause_depth();
+        let r = self.set_block_inner(pos, state, fl, update_limit);
+        self.cause_unwind(depth);
+        r
+    }
+
+    fn set_block_inner(&mut self, pos: BlockPos, state: BlockState, fl: i32, update_limit: i32) -> bool {
         if !self.is_in_valid_bounds(pos) {
             return false;
         }
@@ -451,6 +467,10 @@ impl Level {
     pub fn schedule_tick(&mut self, pos: BlockPos, block: Block, delay: i32, priority: TickPriority) {
         let sub = self.next_sub_tick_count();
         let t = self.game_time + delay as i64;
+        if self.cause.is_some() {
+            let dropped = self.block_ticks.has_scheduled_tick(pos, block);
+            self.cause_schedule(pos, block, delay, priority as i32, sub, dropped);
+        }
         self.block_ticks.schedule(block, pos, t, priority, sub);
     }
 
@@ -465,8 +485,12 @@ impl Level {
     /// ServerLevel.blockEvent: an ObjectLinkedOpenHashSet, so an equal pending event is not re-added.
     pub fn block_event(&mut self, pos: BlockPos, block: Block, a: i32, b: i32) {
         let e = BlockEventData { pos, block, a, b };
-        if self.block_event_set.insert(e) {
+        let added = self.block_event_set.insert(e);
+        if added {
             self.block_events.push_back(e);
+        }
+        if self.cause.is_some() {
+            self.cause_block_event(pos, block, a, b, !added);
         }
     }
 
@@ -491,10 +515,16 @@ impl Level {
             let state = self.get_block_state(e.pos);
             if state.is(e.block) {
                 self.note(|| format!("event {} {:?} {} {}", e.block.name(), e.pos, e.a, e.b));
+                self.cause_enter_run('E', e.pos, e.block, e.a, e.b);
                 blocks::trigger_event(self, state, e.pos, e.a, e.b);
                 if self.record_fired && self.get_block_state(e.pos) != state {
                     self.fired.push((e.pos, e.a, e.b));
                 }
+                self.cause_leave();
+            } else if self.cause.is_some() {
+                // Dropped: the block changed since it was queued. Logged as run, as the microscope does.
+                self.cause_enter_run('E', e.pos, e.block, e.a, e.b);
+                self.cause_leave();
             }
         }
     }
@@ -520,7 +550,9 @@ impl Level {
                 let pos = self.be_arena[id].pos;
                 let state = self.get_block_state(pos);
                 if !self.be_arena[id].removed && blocks::block_entity_valid_for(&self.be_arena[id], state) {
+                    self.cause_enter_run('M', pos, state.block(), 0, 0);
                     blocks::tick_block_entity(self, id, pos, state);
+                    self.cause_leave();
                 }
             }
             i += 1;
@@ -545,7 +577,9 @@ impl Level {
                 let state = self.get_block_state(pos);
                 if state.is(block) {
                     self.note(|| format!("tick {} {:?}", block.name(), pos));
+                    self.cause_enter_run('S', pos, block, 0, 0);
                     blocks::tick(self, state, pos);
+                    self.cause_leave();
                 }
             }
             self.block_ticks.cleanup_after_tick();
@@ -559,6 +593,7 @@ impl Level {
         self.handling_tick = false;
         // Entities: none. emptyTime stays under 300 because the plot is force-loaded.
         self.tick_block_entities();
+        self.cause_power();
     }
 
     // --- SignalGetter ---

@@ -1,0 +1,22 @@
+name: why_slime
+description: Known-answer case for scripts.why and scripts.duty. A sticky piston pushes a slime block, which carries the stone on top of it, then pulls both back.
+palette:
+  .: air
+  a: {input: a}
+  P: {name: piston, block: 'sticky_piston[facing=east]'}
+  S: {name: slime, block: slime_block}
+  s: {name: cargo, block: stone}
+layers:
+  1: |
+    aPS.
+  2: |
+    ..s.
+tests:
+- name: carries and returns
+  steps:
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~3 ~2 ~0 stone
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~2 ~2 ~0 stone

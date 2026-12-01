@@ -2,7 +2,7 @@
 
     python -m scripts.render <spec> [--layers] [--iso] [--out DIR] [--cell N] [--y A[-B]]
     python -m scripts.render <spec> --frames "<test>" [--sim | --trace] [--iso] [--ticks A:B]
-    python -m scripts.render <spec> --colour duty --duty duty.json     # {"x,y,z": jobs}
+    python -m scripts.render <spec> --colour duty --duty duty.json     # scripts.duty --json, or {"x,y,z": jobs}
     python -m scripts.render --side-by-side <specA> <specB> [--layers] [--iso]
 
 <spec> is a library spec name or a .redstone.yaml path. With neither --layers nor --iso both are
@@ -50,6 +50,8 @@ def duty_of(args) -> dict | None:
     if not path:
         raise SystemExit("--colour duty needs the JSON file: --duty FILE")
     raw = json.loads(Path(path).read_text())
+    if "blocks" in raw:  # scripts.duty --json
+        raw = {",".join(map(str, b["pos"])): b["count"] for b in raw["blocks"]}
     return {tuple(int(v) for v in k.split(",")): int(n) for k, n in raw.items()}
 
 
