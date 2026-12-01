@@ -11,6 +11,7 @@ python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subje
 python -m scripts.oracle directed                                   # rewrite oracle/directed/ and oracle/controls/
 python -m redstone.oracle.microscope build | start dsatN            # the microscope: its jar, a satellite that loads it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]  # its gate, into oracle/results/microscope.json
+python -m scripts.converge run | status | bank | shrink | directed | doors | events   # the Rust simulator as the subject (below)
 ```
 
 ## A case
@@ -126,6 +127,75 @@ satellite with the agent listing and logging every tick and on one without it, 4
 | saved worlds of the two servers at ticks 5, 12, 20, 33 and 47 | the same at all 200 checkpoints |
 | the agent's pending block ticks against the region files', in order | the same at all 200 checkpoints; 194 held ticks, 3,052 in all |
 | the scheduled ticks each level tick ran against the agent's list, in order | the same in all 2,440 level ticks; 24,024 ticks run, 5.8 million events logged |
+
+## Convergence: the Rust simulator as the subject
+
+`redstone/oracle/redsim.py` is the Rust simulator (`redsim/`) as a subject. It compares every property of
+every cell, a moving piston's moved state, progress, direction and source, and a comparator's output. The
+simulator runs in the satellite beside the server, as `redsim-case`, a static Linux binary carried in each
+job's bundle: a case as a line of JSON in, its trace out. A block it does not port, a read it refuses and a
+hash bin that would become a tree make a case a skip; any other panic, or no answer, is a difference with a
+signature of its own (`crash: ...`).
+
+```sh
+python -m scripts.converge run [--sats a,b] [--target N]     # never ends; state in server/oracle/convergence.json
+python -m scripts.jobs start converge . --local -- .venv/bin/python -m scripts.converge run   # day and night
+python -m scripts.converge status [--write]                  # counts and rates; --write: oracle/results/convergence.json
+python -m scripts.converge bank | shrink FILE... | directed | doors [SPEC...] | events [FILE...]
+python redsim/tools/seeded_faults.py [--count N] [--write]   # no server
+```
+
+**Tiers.** Three profiles of the generator, each with the one before it, holding only blocks the simulator
+ports; `full` and `basic` stay as the calibration drew them.
+
+| Tier | Blocks | Core |
+|---|---|---|
+| `logic` | dust, repeaters, comparators, torches, redstone blocks, lamps and note blocks on solids, glass and obsidian | 8 x 8 |
+| `piston` | and pistons, sticky pistons, extenders, pistons facing each other or pushing into one cell, a power source that reaches a piston only by quasi-connectivity, a row of 9 to 13 blocks at the push limit | 12 x 12 |
+| `door` | and slime, honey, observers, leaves, logs, trapdoors; a sticky piston with a glue sheet, observers that fire pistons, two observers on one cell, a move that leaves two watched cells | 12 x 12 |
+
+Every tier pulses two to four cells, most of them beside a piston, a dust or an observer, half of the pulses
+on one of two shared ticks, and one case in ten holds a torch that burns itself out.
+
+**The run.** Each round takes the tier with the shortest clean run and 250 cases a satellite from that
+tier's next seed; a seed is never used twice. A case that differs is written whole to
+`oracle/found/<signature>/<digest>.raw.json` before anything else, the first two of a signature are shrunk
+(300 s) and written beside it with the server's trace, and the tier's count of consecutive agreeing cases
+starts again. It also starts again when the simulator's binary or the generator changes. A skipped or
+escaped case neither counts nor breaks a run. `scripts.jobs --local` keeps the run going on the laptop,
+which only generates cases and reads verdicts; a desktop that stops answering ends it with exit 255, and
+the job starts it again when Docker answers.
+
+**From a difference to a fix.** `events` runs a found case on a satellite with the microscope and has the
+simulator journal the same lines (`"journal": true` in a case: `S`, `P`, `Q`, `E`, `N`, `U` as the agent
+writes them): it prints the first update at which the two orders part. After the fix, `bank` runs the case
+on a plain server again and, if the simulator now agrees, moves it to `oracle/regressions/` with that
+run's trace. `redsim/tests/regressions.rs` replays every banked case offline, every cell of every tick, so
+`redsim/check.sh` and the pre-commit hook guard each fix. `directed` does the same for hand-made sets.
+
+**What a clean run shows.** `redsim/tools/seeded_faults.py` writes one fault at a time into a copy of the
+simulator and counts the generated cases whose trace changes. With 3,000 cases a tier (2026-12-01,
+`oracle/results/seeded_faults.json`), cases that show the fault, per tier:
+
+| Fault written in | logic | piston | door |
+|---|---|---|---|
+| a repeater is 2 gt slow | 1001 | 700 | 447 |
+| a repeater turning off and one turning on swap tick priorities | 2 | 2 | 0 |
+| a comparator facing a diode gets no priority | 2 | 1 | 0 |
+| neighbour updates go east before west | 2 | 12 | 9 |
+| shape updates go up before down | 0 | 0 | 7 |
+| a piston pushes 11 blocks | 0 | 0 | 24 |
+| honey sticks to slime, one way round | 0 | 0 | 68 |
+| an observer's pulse lasts 4 gt | 0 | 0 | 1694 |
+| a torch burns out after 9 toggles | 165 | 136 | 119 |
+| scheduled ticks of one priority run in reverse | 49 | 30 | 435 |
+| the cells a piston move leaves are updated in reverse hash order | 0 | 0 | 156 |
+| a dust's neighbours are updated in reverse hash order | 13 | 49 | 52 |
+
+The first generator found 9 of the 12; the push limit, the order of shape updates and the order of the
+cells a move leaves were not shown by any of 9,000 cases, which is why the piston tiers got the wider core
+and the pieces listed above. The two priority faults are shown by about one case in 1,500: a run of 10^5 is
+what finds a fault that rare, and a run of 10^3 is not.
 
 ## Measured (2026-12-01, one Docker satellite unless said)
 

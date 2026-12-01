@@ -6,6 +6,7 @@ simulator (redstone.oracle.redsim), until the two agree on a long run of them.
     python -m scripts.converge bank [FILE ...] [--sats a]   # found cases the simulator now gets right
     python -m scripts.converge shrink FILE.raw.json ... [--sats a,b]   # shrink cases kept whole
     python -m scripts.converge directed [--sats a,b]   # hand-made sets; those that agree are banked, a file a set
+    python -m scripts.converge events [FILE ...] [--tier T --seed N --count N] --sats a   # the order of every update
     python -m scripts.converge doors [SPEC ...] [--sats a,b] [--write]  # library/door, every cell of every tick
     python -m scripts.jobs start converge . --local -- .venv/bin/python -m scripts.converge run   # day and night
 
@@ -24,6 +25,13 @@ repeat and setblock steps, and a door_cycle through a repeater input) and has a 
 and judge each alone; with --write the table goes to oracle/results/doors.json. A test that
 makes no case, or holds a block the simulator does not port, is listed with the reason.
 
+`events` is for finding where a difference begins, and a stricter check than the frames: on a
+satellite whose server runs the microscope (`python -m redstone.oracle.microscope start dsatN`)
+it logs every scheduled tick, block event, neighbour update and shape update of the cases
+(found files, or a generated batch), has the simulator journal the same lines, and prints
+per case the first line at which the two orders part. The microscope is not the judge: what
+`events` shows is where to look.
+
 `bank` runs each found case again on a server with the simulator as built now. One that
 agrees moves to oracle/regressions/, which redsim's tests replay (redsim/tests/regressions.rs)
 against the server's trace stored in it; one that still differs stays.
@@ -41,7 +49,7 @@ from pathlib import Path
 
 from redstone import fileformat, library
 from redstone.oracle import cases as cases_module
-from redstone.oracle import client, diff, generate, pack, redsim, states
+from redstone.oracle import client, diff, generate, microscope, pack, redsim, states
 from redstone.servers import ROOT as SERVER
 from scripts import oracle, remote_keep
 
@@ -283,6 +291,53 @@ def directed(sats: list[str]) -> int:
     return 1 if failed else 0
 
 
+def _lines(lines: list[str], lo, hi) -> list[str]:
+    """Event lines at positions inside a box, without the markers of the log and without the
+    sub-tick counter of a `P` line, which counts from the world's start."""
+    out = []
+    for line in lines:
+        word = line.split()
+        if word[0] in "LT#":
+            continue
+        if all(a <= int(v) <= b for a, v, b in zip(lo, word[1:4], hi)):
+            out.append(" ".join(word[:-1] if word[0] == "P" else word))
+    return out
+
+
+def events(files: list[str], sats: list[str], tier: str, seed: int, count: int) -> int:
+    sat = sats[0]
+    if not microscope.loaded(sat):
+        print(f"{sat} does not run the microscope: python -m redstone.oracle.microscope start {sat}")
+        return 2
+    cases = [held.get("case", held) for held in map(oracle.load, files)] or generate.batch(seed, count, tier)
+    names = files or [f"{tier} {seed}/{i}" for i in range(len(cases))]
+    run = client.run(sat, {"cases": cases, "runs": [{"cases": list(range(len(cases))), "microscope": "events", "traces": False}]},
+                     timeout=3600)["runs"][0]
+    seen, parted, compared = run["events"], 0, 0
+    for name, case in zip(names, cases):
+        reply = redsim.ask({**case, "journal": True})
+        if "journal" not in reply:
+            print(f"{name}: no journal: {reply}")
+            continue
+        lo, hi = pack.world_box(case, 1)
+        compared += 1
+        for k, mine in reply["journal"]:
+            theirs, mine = _lines(seen.get(str(k), []), lo, hi), _lines(mine, lo, hi)
+            if theirs != mine:
+                at = next((i for i, (a, b) in enumerate(zip(theirs, mine)) if a != b), min(len(theirs), len(mine)))
+                parted += 1
+                print(f"{name}: tick {k}, event {at} of {len(theirs)} on the server and {len(mine)} in the simulator")
+                for line in theirs[max(0, at - 6):at]:
+                    print(f"      both       {line}")
+                for side, lines in (("server", theirs), ("simulator", mine)):
+                    for line in lines[at:at + 4]:
+                        print(f"      {side:10} {line}")
+                break
+    print(f"{compared} cases, {compared - parted} with every update in the server's order, {parted} parted; "
+          f"the microscope's own check: {run.get('agent')}")
+    return 1 if parted else 0
+
+
 def shrink(files: list[str], sats: list[str], budget: float) -> int:
     for path in map(Path, files):
         held = oracle.load(path)
@@ -337,19 +392,24 @@ def doors(names: list[str], sats: list[str], write: bool) -> int:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.converge")
-    parser.add_argument("action", choices=("run", "status", "bank", "shrink", "doors", "directed"))
+    parser.add_argument("action", choices=("run", "status", "bank", "shrink", "doors", "directed", "events"))
     parser.add_argument("files", nargs="*")
     parser.add_argument("--sats", default=",".join(oracle.SATS))
     parser.add_argument("--target", type=int, default=100_000)
     parser.add_argument("--budget", type=float, default=300, help="seconds a shrink may take")
     parser.add_argument("--rounds", type=int, default=None)
     parser.add_argument("--write", action="store_true")
+    parser.add_argument("--tier", default="door", choices=generate.TIERS)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--count", type=int, default=PER)
     args = parser.parse_args(argv)
     sats = args.sats.split(",")
     if args.action == "run":
         return run(sats, args.target, args.budget, args.rounds)
     if args.action == "bank":
         return bank(args.files, sats)
+    if args.action == "events":
+        return events(args.files, sats, args.tier, args.seed, args.count)
     if args.action == "directed":
         return directed(sats)
     if args.action == "shrink":
