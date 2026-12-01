@@ -1,8 +1,6 @@
 package microscope;
 
-import java.io.BufferedWriter;
 import java.io.File;
-import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
 import java.lang.classfile.ClassTransform;
@@ -11,21 +9,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
-import java.lang.reflect.Field;
-import java.nio.file.Files;
 import java.security.ProtectionDomain;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.ticks.LevelChunkTicks;
-import net.minecraft.world.ticks.LevelTicks;
-import net.minecraft.world.ticks.ScheduledTick;
 
 /**
  * A read-only look into a running, otherwise unmodified server: -javaagent:microscope.jar=DIR.
@@ -37,12 +21,11 @@ import net.minecraft.world.ticks.ScheduledTick;
 public final class Agent {
     private static final String LEVEL = "net/minecraft/server/level/ServerLevel";
     private static final String TICK = "(Ljava/util/function/BooleanSupplier;)V";
-    private static File on;
-    private static File out;
-    private static BufferedWriter writer;
-    private static Field containers;
-    private static long last = Long.MIN_VALUE;
-    private static boolean failed;
+    // Probe is named, never referred to: a class that mentions ServerLevel makes the verifier load
+    // ServerLevel with it, and loaded before the transformer is added it would stay as it is.
+    private static final String PROBE = "microscope.Probe";
+    static File on;
+    static File out;
 
     public static void premain(String dir, Instrumentation instrumentation) {
         File root = new File(dir == null || dir.isEmpty() ? "microscope" : dir);
@@ -60,13 +43,13 @@ public final class Agent {
     private static byte[] hooked(ClassLoader loader, byte[] bytes) {
         try {
             ClassFile file = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(ClassHierarchyResolver.ofResourceParsing(loader)));
-            ClassDesc agent = ClassDesc.of(Agent.class.getName());
+            ClassDesc probe = ClassDesc.of(PROBE);
             MethodTypeDesc hook = MethodTypeDesc.ofDescriptor("(Ljava/lang/Object;)V");
             byte[] changed = file.transformClass(file.parse(bytes), ClassTransform.transformingMethodBodies(
                 method -> method.methodName().equalsString("tick") && method.methodType().equalsString(TICK),
                 (code, element) -> {
                     if (element instanceof ReturnInstruction) {
-                        code.aload(0).invokestatic(agent, "afterTick", hook);
+                        code.aload(0).invokestatic(probe, "afterTick", hook);
                     }
                     code.with(element);
                 }));
@@ -76,62 +59,5 @@ public final class Agent {
             System.err.println("[microscope] ServerLevel left as it is: " + t);
             return null;
         }
-    }
-
-    /** Called on the server thread as ServerLevel.tick returns. Nothing thrown here reaches the game. */
-    public static void afterTick(Object level) {
-        if (failed) {
-            return;
-        }
-        try {
-            ServerLevel world = (ServerLevel) level;
-            if (world.dimension() != Level.OVERWORLD) {
-                return;
-            }
-            if (!on.exists()) {
-                if (writer != null) {
-                    writer.close();
-                    writer = null;
-                }
-                return;
-            }
-            // A frozen world still ticks its levels, with no time passing.
-            long now = world.getGameTime();
-            if (writer != null && now == last) {
-                return;
-            }
-            if (writer == null) {
-                writer = Files.newBufferedWriter(out.toPath());
-            }
-            last = now;
-            writer.write(line(world, now));
-            writer.flush();
-        } catch (Throwable t) {
-            failed = true;
-            System.err.println("[microscope] stopped: " + t);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static String line(ServerLevel world, long now) throws ReflectiveOperationException, IOException {
-        if (containers == null) {
-            containers = LevelTicks.class.getDeclaredField("allContainers");
-            containers.setAccessible(true);
-        }
-        List<ScheduledTick<Block>> pending = new ArrayList<>();
-        for (LevelChunkTicks<Block> chunk : ((Map<Long, LevelChunkTicks<Block>>) containers.get(world.getBlockTicks())).values()) {
-            chunk.getAll().forEach(pending::add);
-        }
-        pending.sort(ScheduledTick.DRAIN_ORDER);
-        StringBuilder text = new StringBuilder(64 + 96 * pending.size()).append("{\"g\":").append(now).append(",\"block_ticks\":[");
-        for (int n = 0; n < pending.size(); n++) {
-            ScheduledTick<Block> tick = pending.get(n);
-            BlockPos pos = tick.pos();
-            text.append(n == 0 ? "" : ",").append("{\"i\":\"").append(BuiltInRegistries.BLOCK.getKey(tick.type())).append("\",\"x\":")
-                .append(pos.getX()).append(",\"y\":").append(pos.getY()).append(",\"z\":").append(pos.getZ()).append(",\"t\":")
-                .append(tick.triggerTick() - now).append(",\"p\":").append(tick.priority().getValue()).append(",\"o\":")
-                .append(tick.subTickOrder()).append('}');
-        }
-        return text.append("]}\n").toString();
     }
 }
