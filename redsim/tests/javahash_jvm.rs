@@ -13,7 +13,16 @@ fn pos(s: &str) -> BlockPos {
 #[test]
 fn iteration_order_matches_the_jvm() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/target/oracle/hash.txt");
-    let f = std::fs::File::open(path).expect("run jvm/run.sh hash 100000 20261201 target/oracle/hash.txt first");
+    if !std::path::Path::new(path).exists() {
+        // 183 MB, so it is regenerated (about 3 s) rather than kept.
+        std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/target/oracle")).unwrap();
+        let ok = std::process::Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/jvm/run.sh"))
+            .args(["hash", "100000", "20261201", path])
+            .status()
+            .expect("jvm/run.sh");
+        assert!(ok.success(), "the JVM oracle failed");
+    }
+    let f = std::fs::File::open(path).unwrap();
     let mut lines = BufReader::new(f).lines().map(|l| l.unwrap());
     let (mut cases, mut maps, mut sizes_over_64, mut removes, mut treeified, mut refused_untreed) = (0, 0, 0, 0, 0, 0);
     while let Some(head) = lines.next() {

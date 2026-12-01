@@ -14,7 +14,8 @@ derived from Mojang's, so it has no remote and never goes in the public repo.
 - `src/updater.rs`: CollectingNeighborUpdater. `src/ticks.rs`: LevelTicks (equivalent order).
 - `src/blocks/`: per-block behaviour. Ported: redstone wire (legacy evaluator, shapes),
   redstone block, plain solids; pistons up to checkIfExtend and the structure resolver.
-  Anything else is `Unported` and refused by SimRig.
+  Anything else is `Unported`: SimRig refuses it, but below SimRig (Fixture::load, Level) an
+  unported block silently behaves as a plain block, so don't trust a raw Level run with one.
 - `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them.
 - `src/python.rs` + `py/simrig.py`: `import redsim`, and SimRig, the Rig surface that
   `redstone.spec.run` drives.
@@ -33,6 +34,9 @@ derived from Mojang's, so it has no remote and never goes in the public repo.
 ## Status (2026-12-01)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
 - M0 locational gate: Python model and the Rust port (through setblock, the clone pass and the
-  drive) both predict all 10 observed outcomes at the two observed origins.
-- SimRig: 51 library tests built from ported blocks run through spec.run and agree with the
-  server's observed result; 86 need blocks or steps not ported yet.
+  drive) both predict all 15 observed outcomes at three origins: main (sat3, 2026-11-21, from
+  events.jsonl), the old mux plot (240,56,-96; 2026-09-30, inferred from showroom.log and
+  plots.py), and mechanics_4 (370,56,-270), predicted blind and then run on dsat2 (5 of 5).
+- SimRig: 51 library tests built from ported blocks run through spec.run in their own plots and
+  agree with the server's verdict; 48 of them also match every frame of the server's trace (3
+  server traces predate their spec); 86 tests need blocks or steps not ported yet.
