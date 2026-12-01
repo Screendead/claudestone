@@ -15,7 +15,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument('mode', choices=['verify', 'bench'])
 ap.add_argument('n', type=float, nargs='?', default=1e6)
 ap.add_argument('--reps', type=int, default=3)
-ap.add_argument('--launch', type=float, default=2**15)  # launches well under 100 ms
+ap.add_argument('--launch', type=float, default=2**16)  # launches well under 100 ms
 ap.add_argument('--block', type=int, default=32)
 ap.add_argument('--per-sm', type=int, default=16)  # blocks per SM in the grid
 ap.add_argument('--same', action='store_true', help='bench only: each warp runs one id on all its threads (divergence probe)')
