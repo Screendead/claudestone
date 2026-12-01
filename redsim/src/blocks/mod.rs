@@ -6,6 +6,7 @@ pub mod leaves;
 pub mod observer;
 pub mod piston;
 pub mod repeater;
+pub mod torch;
 pub mod wire;
 
 use crate::core::{BlockPos, Direction};
@@ -28,6 +29,7 @@ pub enum Kind {
     Observer,
     Leaves,
     Trapdoor,
+    Torch,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
@@ -49,6 +51,7 @@ pub struct Kinds {
     pub repeater: Block,
     pub comparator: Block,
     pub observer: Block,
+    pub redstone_wall_torch: Block,
     pub trapdoors: Vec<Block>,
 }
 
@@ -81,6 +84,8 @@ pub fn kinds() -> &'static Kinds {
         kind[b("repeater").0 as usize] = Kind::Diode;
         kind[b("comparator").0 as usize] = Kind::Diode;
         kind[b("observer").0 as usize] = Kind::Observer;
+        kind[b("redstone_torch").0 as usize] = Kind::Torch;
+        kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
         }
@@ -111,6 +116,7 @@ pub fn kinds() -> &'static Kinds {
             repeater: b("repeater"),
             comparator: b("comparator"),
             observer: b("observer"),
+            redstone_wall_torch: b("redstone_wall_torch"),
             trapdoors,
         }
     })
@@ -139,6 +145,7 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
         Kind::RedstoneBlock => 15,
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
+        Kind::Torch => torch::get_signal(state, d),
         _ => 0,
     }
 }
@@ -148,6 +155,7 @@ pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Dir
         Kind::RedstoneWire => wire::get_direct_signal(level, state, pos, d),
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
+        Kind::Torch => torch::get_direct_signal(state, d),
         _ => 0,
     }
 }
@@ -172,6 +180,7 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::PistonHead => piston::head_neighbor_changed(level, state, pos, block),
         Kind::Diode => repeater::neighbor_changed(level, state, pos),
         Kind::Trapdoor => leaves::trapdoor_neighbor_changed(level, state, pos),
+        Kind::Torch => torch::neighbor_changed(level, state, pos),
         _ => {}
     }
 }
@@ -182,6 +191,7 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::PistonHead => piston::head_update_shape(level, state, pos, d),
         Kind::Diode => repeater::update_shape(level, state, pos, d, neighbor_state),
         Kind::Observer => observer::update_shape(level, state, pos, d),
+        Kind::Torch => torch::update_shape(level, state, pos, d),
         Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
         _ => state,
     }
@@ -193,6 +203,7 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Piston | Kind::StickyPiston => piston::on_place(level, state, pos, old),
         Kind::Diode => repeater::on_place(level, state, pos),
         Kind::Observer => observer::on_place(level, state, pos, old),
+        Kind::Torch => torch::on_place(level, state, pos),
         _ => {}
     }
 }
@@ -203,6 +214,7 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
         Kind::PistonHead => piston::head_affect_neighbors_after_removal(level, state, pos),
         Kind::Diode => repeater::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::Observer => observer::affect_neighbors_after_removal(level, state, pos),
+        Kind::Torch => torch::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         _ => {}
     }
 }
@@ -218,6 +230,7 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     match kind(state) {
         Kind::Diode => repeater::tick(level, state, pos),
         Kind::Observer => observer::tick(level, state, pos),
+        Kind::Torch => torch::tick(level, state, pos),
         Kind::Leaves => leaves::leaves_tick(level, state, pos),
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),

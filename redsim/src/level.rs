@@ -103,6 +103,8 @@ pub struct Level {
     /// Every block event run and scheduled tick fired, in order, for tests and traces.
     pub journal: Vec<String>,
     pub journal_on: bool,
+    /// RedstoneTorchBlock.RECENT_TOGGLES for this level: (pos, game time), oldest first.
+    pub torch_toggles: Vec<(BlockPos, i64)>,
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -141,6 +143,7 @@ impl Level {
             runs_normally: true,
             journal: Vec::new(),
             journal_on: false,
+            torch_toggles: Vec::new(),
         }
     }
 
