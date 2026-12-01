@@ -1,0 +1,91 @@
+name: neighbor_update_order_directional
+description: 'One redstone block placed beside two pistons whose heads aim at one shared cell: the piston the neighbour update reaches first wins the cell and the other''s push is blocked. The order is by direction, west, east, down, up, north, south, so the winner follows the rotation (built 4 ways) and not the position (two copies moved elsewhere give the same winners). Control: the losing piston powered 1 gt earlier wins.'
+traits: [piston_based, flat, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  A: {name: a_r0, block: 'piston[facing=north]'}
+  B: {name: b_r0, block: 'piston[facing=west]'}
+  c: {input: r0}
+  C: {name: a_r90, block: 'piston[facing=east]'}
+  D: {name: b_r90, block: 'piston[facing=north]'}
+  d: {input: r90}
+  E: {name: a_r180, block: 'piston[facing=south]'}
+  F: {name: b_r180, block: 'piston[facing=east]'}
+  e: {input: r180}
+  G: {name: a_r270, block: 'piston[facing=west]'}
+  H: {name: b_r270, block: 'piston[facing=south]'}
+  f: {input: r270}
+  I: {name: a_t0, block: 'piston[facing=north]'}
+  J: {name: b_t0, block: 'piston[facing=west]'}
+  g: {input: t0}
+  K: {name: a_t90, block: 'piston[facing=east]'}
+  L: {name: b_t90, block: 'piston[facing=north]'}
+  h: {input: t90}
+  M: {name: a_ctl, block: 'piston[facing=north]'}
+  N: {name: b_ctl, block: 'piston[facing=west]'}
+  k: {input: ctl}
+  z: {input: ctlb}
+layers:
+  0: |
+    ======================
+    ======================
+    ======================
+    ======================
+    ======================
+    ======================
+    ======================
+    ======================
+    ======================
+    ======================
+    ======================
+  1: |
+    ......................
+    ..B....C..............
+    .Ac....dD...eE..Hf....
+    ............F....G....
+    ......................
+    ......................
+    ...J...........Nz.....
+    ..Ig.....K....Mk......
+    .........hL...........
+    ......................
+    ......................
+tests:
+- name: 'r0: west piston beats north piston'
+  steps:
+  - drive: {r0: 1}
+  - wait: 4
+  - expect: {a_r0: 1, b_r0: 0}
+- name: 'r90: east piston beats north piston'
+  steps:
+  - drive: {r90: 1}
+  - wait: 4
+  - expect: {b_r90: 1, a_r90: 0}
+- name: 'r180: east piston beats south piston'
+  steps:
+  - drive: {r180: 1}
+  - wait: 4
+  - expect: {a_r180: 1, b_r180: 0}
+- name: 'r270: west piston beats south piston'
+  steps:
+  - drive: {r270: 1}
+  - wait: 4
+  - expect: {b_r270: 1, a_r270: 0}
+- name: 'r0 moved: west piston wins again'
+  steps:
+  - drive: {t0: 1}
+  - wait: 4
+  - expect: {a_t0: 1, b_t0: 0}
+- name: 'r90 moved: east piston wins again'
+  steps:
+  - drive: {t90: 1}
+  - wait: 4
+  - expect: {b_t90: 1, a_t90: 0}
+- name: 'r0 with the north piston powered 1 gt earlier: it wins (control)'
+  steps:
+  - drive: {ctlb: 1}
+  - wait: 1
+  - drive: {ctl: 1}
+  - wait: 4
+  - expect: {b_ctl: 1, a_ctl: 0}

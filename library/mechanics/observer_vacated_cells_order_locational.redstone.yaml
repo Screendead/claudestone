@@ -1,0 +1,71 @@
+name: observer_vacated_cells_order_locational
+description: 'A piston pushes a slime block with a stone glued on each side; the two cells the stones leave are updated in hash order of their positions, not by direction. Two observers watching them fire in that order 2 gt later and race two pistons into one cell. At z+2 the north watcher''s piston wins; the identical copy at z+8 is won by the south one. Control: with the north stone missing only the south watcher fires.'
+traits: [piston_based, observer_based, flat, entityless, tick_accurate]
+update_pass: strict
+palette:
+  .: air
+  '=': smooth_stone
+  '#': obsidian
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  P: piston[facing=east]
+  L: slime_block
+  S: stone
+  O: observer[facing=east]
+  A: {name: n2, block: 'piston[facing=south]'}
+  B: {name: s2, block: 'piston[facing=north]'}
+  C: {name: n8, block: 'piston[facing=south]'}
+  D: {name: s8, block: 'piston[facing=north]'}
+  E: {name: nc, block: 'piston[facing=south]'}
+  F: {name: sc, block: 'piston[facing=north]'}
+layers:
+  0: |
+    =====
+    =====
+    =a#==
+    =====
+    =====
+    =====
+    =====
+    =====
+    =b#==
+    =====
+    =====
+    =====
+    =====
+    =====
+    =c#==
+    =====
+    =====
+  1: |
+    .....
+    AOS..
+    .PL..
+    BOS..
+    .....
+    .....
+    .....
+    COS..
+    .PL..
+    DOS..
+    .....
+    .....
+    .....
+    EO...
+    .PL..
+    FOS..
+    .....
+tests:
+- name: 'at z+2 the north watcher fires first and its piston wins'
+  steps:
+  - drive: {a: 1}
+  - wave: {n2: '000110000000', s2: '000000000000'}
+- name: 'at z+8 the south watcher fires first and its piston wins'
+  steps:
+  - drive: {b: 1}
+  - wave: {n8: '000000000000', s8: '000110000000'}
+- name: 'north stone missing: only the south watcher fires (control)'
+  steps:
+  - drive: {c: 1}
+  - wave: {nc: '000000000000', sc: '000110000000'}

@@ -117,6 +117,16 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 **Behaviour:** `redstone_experiments` is disabled on the main world and all satellites, so the legacy locational update order applies. A symmetric dust fork feeds two normal pistons pushing blocks into a shared cell; only the first block event succeeds. At the plot's z+0 row the right-hand piston (seen from the input) wins in all 4 rotations; an identical copy at z+12, x+0 picks the left-hand piston. Deterministic across ~15 runs, so the winner depends on position, not design. Rotation did not change the winner here. Control: a delay-1 repeater on one branch and delay-2 on the other makes the 1-tick side win at 0 and 180 degrees. "Dust updates blocks it cannot power" was not tested.
 **Use:** Library rule: no shipped build may depend on which of two same-tick dust-fed components acts first, because the winner changes when the build is moved. Break ties with repeaters of different delays. The spec also guards the default: if Mojang makes the experimental order default, it fails.
 
+### neighbor_update_order_directional
+**Verdict:** confirmed
+**Behaviour:** A redstone block is placed beside two normal pistons whose heads aim at one shared cell (one piston on each of two sides of the block, at right angles). Both are powered in the same instant; the piston whose neighbour update comes first queues its block event first, takes the cell, and the other's push is blocked, so it stays retracted.
+- The order is by direction from the placed block: west before east before north before south, as the 4 rotations show (and the head-on pistons in `head_on_pistons_same_tick`). Down and up, which come between east and north in the game's order, were not raced here.
+- Built in 4 rotations, the winner follows that order: west beats north (0 degrees), east beats north (90), east beats south (180), west beats south (270).
+- Copies of the 0 and 90 degree builds moved elsewhere in the plot pick the same winners, so position plays no part.
+
+Control: the losing piston powered 1 gt earlier by its own block wins.
+**Use:** Unlike dust (`dust_update_order_locational`), one block's neighbour updates are ordered by direction, so a same-tick race decided this way survives moving the build but not rotating it. A rotated copy of such a build needs its tie re-checked.
+
 ---
 
 ## 5. Torches and lamps
@@ -220,6 +230,26 @@ Control: with obsidian behind the stone the push is blocked. The piston stays re
 
 So persistent leaves are not silent: `persistent` stops decay, not distance updates.
 **Use:** A leaf wire. A row of persistent leaves carries a log's arrival at 1 gt per block with no redstone, readable by an observer at any leaf. A piston moving a log next to the row should start it too (not tested). The falling edge is messier: the first leaves fire twice. Use persistent leaves, because under random ticks the others decay.
+### observer_vacated_cells_order_locational
+**Verdict:** confirmed
+**Behaviour:** A normal piston pushes a slime block with a stone glued on its north and south sides. The two cells the stones leave become air, and each is watched by an observer whose output fires a piston; the two pistons aim at one shared cell. The push event is at +1 after the drive, both observers are on at +3 and +4, and only one of the two pistons extends.
+- The vacated cells are updated in the iteration order of a hash map keyed by their positions, not by direction, so the winner depends on where the build stands.
+- At the plot's z+2 the north watcher's piston wins; an identical copy at z+8 is won by the south one.
+- Both outcomes were predicted offline from the positions' hash values before the run, and the server matched in `mechanics_7` and `mechanics_8`. For `main` the same prediction holds at z+2 and z+8 but was not run there.
+- A separate probe in `mechanics_7` with copies at z+4, z+10, z+14, z+22 and z+26 matched the prediction (south, south, north, north, south) at all five; at z+4, z+10, z+22 and z+26 the prediction for `main` is the other way round.
+
+Control: with the north stone missing only the south watcher fires and its piston wins.
+**Use:** Observers on the cells a push vacates fire in an order that changes when the build moves. Never let a build depend on which of two such observers acts first; give one a repeater's delay.
+
+### observer_piston_clock
+**Verdict:** confirmed
+**Behaviour:** An observer watches a normal piston's head cell, and its output is wired back into the piston. A 1 gt start pulse (drive, then removed a tick later) extends the piston once.
+- With dust alone, the observer's 2 gt pulse arrives while the base is still retracting and is lost: the loop dies after one stroke.
+- Through a repeater it runs on from the one pulse. Measured over 40 gt: a 2 gt repeater gives strokes alternately 5 and 4 gt apart (period 9, extended 2 then 1 gt); 4 gt gives period 14 with 8 gt extended; 6 gt gives period 14 with 6 gt extended; 8 gt gives period 18 with 8 gt extended.
+
+Control: with the wire cut the piston strokes once.
+**Use:** A one-observer clock needs the loop delay to outlast the piston's 2 gt retraction, or it stalls. The 2 gt version gives an uneven 9 gt period; the 4 and 6 gt versions give a 14 gt period with different duty.
+
 ---
 
 ## 7. Pistons
@@ -412,6 +442,60 @@ In every one the base is moving_piston at the retract event R and at R+1, and re
 
 This does not tell a deduplicated block event from a second extension event that fails because its head cell holds a moving_piston. Either way there is exactly one push.
 **Use:** Several sources may feed one piston in the same tick: it extends once and moves its line one cell.
+
+### moving_piston_dark_nonconductor
+**Verdict:** confirmed
+**Behaviour:** A repeater-driven normal piston pushes a redstone block one cell; E is the push event (+2 after the drive). Dust beside the block's origin reads 15 until E-1 and 0 from E, the tick the block becomes moving_piston. Dust beside the destination reads 0 at E and E+1 and 15 from E+2, the landing tick.
+
+Control: a pushed stone leaves the destination dust at 0.
+**Use:** A moving redstone block powers nothing for 2 gt. A power carrier's effect at its new cell starts at the landing, E+2.
+
+### slime_structure_push_limit
+**Verdict:** confirmed
+**Behaviour:** Glued blocks count toward the 12-block push limit together with the lines they lead.
+- A slime block with a 3-stone line ahead and two 4-stone side branches (12 blocks) moves.
+- One more stone in the line (13) and nothing moves; the piston stays retracted.
+
+Control: with stone in place of the slime the side rows are not glued, and the 5-block line moves alone.
+**Use:** Count every block a slime or honey structure drags, branches included, against 12.
+
+### slime_structure_blocked_aborts
+**Verdict:** differs
+**Behaviour:** The claim tested was that a glued structure touching an immovable block, or reaching the pushing piston's own cell, aborts the move. What happens:
+- An obsidian block in front of a glued stone aborts the whole push: nothing moves and the piston stays retracted.
+- An obsidian block beside the slime is simply not glued: the slime moves and leaves it.
+- A slime chain that wraps round beside the pushing piston is carried; the piston's own cell is skipped, not treated as a block, and the piston extends.
+
+Control: the obsidian beside the slime instead of ahead of the glued stone, and the push goes ahead.
+**Use:** Only an immovable block in the path of some moving block stops a slime push. Immovable blocks beside the structure, and the piston itself, are left behind.
+
+### slime_carries_retracted_piston_only
+**Verdict:** confirmed
+**Behaviour:** A slime block carries a retracted piston beside it like any other block. An extended piston beside it, and a piston head beside it, are not glued: the slime moves without them, and they stay where they were, still extended.
+
+Control: the extended piston beside the slime stays.
+**Use:** Slime moves pistons only while they are retracted. An extended piston or its head sits in a slime structure as an anchor that the structure slides past.
+
+### head_on_pistons_same_tick
+**Verdict:** confirmed
+**Behaviour:** Two normal pistons face each other across one empty cell. Both are armed by quasi-connectivity (a redstone block placed above the middle cell, which updates neither piston), then woken by a stone placed in the middle cell.
+- The piston the stone's neighbour update reaches first wins: west before east, north before south. It pushes the stone and the other piston, which is still retracted, one cell on.
+- The other piston's queued event then finds a moving block where it stood and does nothing.
+- A copy elsewhere gives the same winner.
+- Fired 1 gt apart by their own blocks, the first one wins in the same way and pushes the stone and the other piston.
+
+Control: the stone placed without the arming wakes neither.
+**Use:** Two normal pistons facing each other across one block do not jam: the first event shoves the block and the other piston, which ends a cell further out and unextended. Sticky pistons and wider gaps were not tested.
+
+### double_extender_stage_gap_and_fetch
+**Verdict:** confirmed
+**Behaviour:** A sideways double extender: two sticky pistons in a row, then a stone. The outer piston's event E is +1 after its drive; the inner piston is powered by a block beside its extended position.
+- **Extending:** the inner piston lands at E+2 and extends at E+3 if it was powered at any time up to then; powered later, it extends 1 gt after its power. The stage gap is 3 gt at best.
+- **Retracting:** the inner piston retracts first. The outer one pulls it back only if the outer retraction comes 3 gt or more after the inner one's. Released 2 gt after, the inner piston is still moving or landing, is not pulled, and stays a cell out.
+- **Fetch:** pulled back, the inner piston leaves the stone a cell ahead of it. A pull pulse on the inner piston as short as 1 gt brings the stone back.
+
+Control: with no fetch pulse the stone stays a cell short.
+**Use:** A double extender's retraction needs the stages at least 3 gt apart, then a fetch pulse of any length. It confirms the fetch step the 4-block upward extender (`extender_up4_*`) uses.
 ---
 
 ## 8. Quasi-connectivity, crafter, copper bulb
@@ -420,6 +504,13 @@ This does not tell a deduplicated block event from a second extension event that
 **Verdict:** confirmed
 **Behaviour:** Sticky piston facing east with a redstone block placed by setblock 2 above (air between): still extended=false after 6 gt. A stone setblock beside it makes it extended=true 1 gt later, sticky head in front by 4 gt. With no power the same update does nothing. With the block removed it stays extended 6+ gt, and the next neighbour update retracts it within 4 gt. A redstone block directly above extends it within 1 gt with no update. A dropper behaves the same: power 2 above leaves triggered=false and the item unfired after 8 gt; a neighbour update makes it fire within 8 gt. Dispensers and normal pistons not tested separately.
 **Use:** An observer-free BUD, and 1-bit memory held in the piston's state. A power line along the top of a row can drive pistons or droppers two below it. Avoid accidental QC, and do not rely on QC power being noticed until some neighbour update happens.
+
+### piston_head_relays_bud
+**Verdict:** confirmed
+**Behaviour:** An extended sticky piston is held only by a redstone block two above it. That block is removed with a plain setblock, which updates no neighbour of the piston, so the piston stays extended for 4 gt and more. A stone placed above its head, a cell that touches the head but not the base, retracts it: the base reads unextended 1 gt later and the head cell is air. The head passes every neighbour update it receives on to its base.
+
+Control: the same stone one cell past the head leaves the piston extended.
+**Use:** An extended piston is budded through its head as well as its base. A door's extended pistons can be woken from beside their heads, and a stray update beside a head can retract one whose power has gone.
 
 ### dropper_qc_crafter_no_qc
 **Verdict:** confirmed
