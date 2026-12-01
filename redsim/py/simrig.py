@@ -100,6 +100,12 @@ FLOOR_Y = 55
 class SimRig:
     server = None  # not on a server: spec.run reports to no watch director
     owner = None
+    # The causal log (redsim/src/cause.rs), from placement on: None, "lazy" or "full".
+    cause = None
+    # Called with the rig after every tick, so steps run one tick at a time.
+    on_tick = None
+    # The game time when the build is placed: test tick 0.
+    base = 0
 
     def __init__(self, origin=MAIN.origin, size=MAIN.size, plot=MAIN.name):
         self.origin, self.size, self.plot = tuple(origin), tuple(size), plot
@@ -132,15 +138,30 @@ class SimRig:
                 for y in range(min(FLOOR_Y, oy - 1) - 1, FLOOR_Y + 1):
                     self.sim.setblock((ox + x, y, oz + z), FLOOR, True)
         self.sim.tick(FLUSH_TICKS)  # Rig.clear waits FLUSH_TICKS after clearing
+        if self.cause:
+            self.sim.cause_on(self.cause == "full")
         design = {p: b for p, b in build.blocks.items() if p not in drivers}
         self.loaded = Build(design, list(build.entities))
         self.build = Build(dict(design))
         self.probed = [p for p in sorted(self.build.blocks) if signal(self.build.blocks[p]) and (probe is None or p in probe)]
         for c in build.to_commands(update):
             self._local(c)
+        self.base = self.sim.game_time
+        self.placed = len(self.sim.causes()) if self.cause else 0
 
     def _local(self, command: str) -> tuple[bool, str]:
         """A command with `~` at the build origin."""
+        if not self.cause or getattr(self, "_in_command", False):
+            return self._command(command)
+        self._in_command = True
+        self.sim.cause_command(command)
+        try:
+            return self._command(command)
+        finally:
+            self.sim.cause_end()
+            self._in_command = False
+
+    def _command(self, command: str) -> tuple[bool, str]:
         t = command.split()
         if t[0] == "execute":
             t = t[1:]
@@ -216,7 +237,12 @@ class SimRig:
     def step(self, n: int = 1) -> None:
         if self.pending:
             raise Unsupported("button release is not modelled")
-        self.sim.tick(n)
+        if self.on_tick is None:
+            self.sim.tick(n)
+            return
+        for _ in range(n):
+            self.sim.tick(1)
+            self.on_tick(self)
 
     def _value(self, pos) -> int:
         state = self.build.blocks[pos]
@@ -242,7 +268,11 @@ class SimRig:
             raise ValueError(f"driver {pos} outside rig")
         if pos in self.build.blocks:
             raise ValueError(f"driver {pos} overlaps the build")
+        if self.cause:
+            self.sim.cause_command(f"drive {' '.join(map(str, pos))} {'on' if on else 'off'}")
         self.sim.setblock(self._at(pos), "redstone_block" if on else "air", False)
+        if self.cause:
+            self.sim.cause_end()
 
     def use(self, pos) -> None:
         raise Unsupported("levers and buttons are not ported")

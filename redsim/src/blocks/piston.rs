@@ -22,8 +22,12 @@ fn check_if_extend(level: &mut Level, pos: BlockPos, state: BlockState) {
     let direction = state.get_dir("facing");
     let extend = get_neighbor_signal(level, pos, direction);
     if extend && !state.get_bool("extended") {
-        if Resolver::new(level, pos, direction, true).resolve(level) {
+        let mut r = Resolver::new(level, pos, direction, true);
+        if r.resolve(level) {
             level.block_event(pos, state.block(), 0, direction.data3d() as i32);
+        } else if level.cause.is_some() {
+            let (at, why) = r.fail.unwrap_or((pos, "refused"));
+            level.cause_note('X', pos, at, || format!("extend {why}"));
         }
     } else if !extend && state.get_bool("extended") {
         let pushed_pos = pos.relative_n(direction, 2);
@@ -92,6 +96,7 @@ pub fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, b0: i3
         return;
     }
     if !extend && b0 == 0 {
+        level.cause_note('X', pos, pos, || "extend: unpowered when its event ran".to_string());
         return;
     }
     if b0 == 0 {
@@ -148,7 +153,21 @@ fn move_blocks(level: &mut Level, piston_pos: BlockPos, direction: Direction, ex
     }
     let mut resolver = Resolver::new(level, piston_pos, direction, extending);
     if !resolver.resolve(level) {
+        if level.cause.is_some() {
+            let (at, why) = resolver.fail.unwrap_or((piston_pos, "refused"));
+            level.cause_note('X', piston_pos, at, || format!("{} {why}", if extending { "extend" } else { "retract" }));
+        }
         return false;
+    }
+    if level.cause.is_some() {
+        let d = if extending { direction } else { direction.opposite() };
+        for &p in &resolver.to_push {
+            let carrier = resolver.glue.iter().find(|g| g.0 == p).map(|g| g.1);
+            level.cause_note('V', p, p.relative(d), || match carrier {
+                Some(c) => format!("glue {} {} {}", c.x, c.y, c.z),
+                None => "push".to_string(),
+            });
+        }
     }
     let mut delete_after_move: JavaHashMap<BlockPos, BlockState> = JavaHashMap::new();
     let to_push = resolver.to_push.clone();
@@ -331,6 +350,10 @@ pub struct Resolver {
     pub to_push: Vec<BlockPos>,
     pub to_destroy: Vec<BlockPos>,
     piston_direction: Direction,
+    /// For the causal log: (block, the slime or honey that carried it), and where and why
+    /// the move was refused. Nothing reads them in the move itself.
+    pub glue: Vec<(BlockPos, BlockPos)>,
+    pub fail: Option<(BlockPos, &'static str)>,
 }
 
 fn is_sticky(s: BlockState) -> bool {
@@ -352,7 +375,7 @@ impl Resolver {
     pub fn new(_level: &Level, piston_pos: BlockPos, direction: Direction, extending: bool) -> Self {
         let (push_direction, start_pos) =
             if extending { (direction, piston_pos.relative(direction)) } else { (direction.opposite(), piston_pos.relative_n(direction, 2)) };
-        Resolver { piston_pos, extending, start_pos, push_direction, to_push: Vec::new(), to_destroy: Vec::new(), piston_direction: direction }
+        Resolver { piston_pos, extending, start_pos, push_direction, to_push: Vec::new(), to_destroy: Vec::new(), piston_direction: direction, glue: Vec::new(), fail: None }
     }
 
     pub fn push_direction(&self) -> Direction {
@@ -362,12 +385,15 @@ impl Resolver {
     pub fn resolve(&mut self, level: &Level) -> bool {
         self.to_push.clear();
         self.to_destroy.clear();
+        self.glue.clear();
+        self.fail = None;
         let next = level.get_block_state(self.start_pos);
         if !is_pushable(next, self.start_pos, self.push_direction, false, self.piston_direction) {
             if self.extending && next.push_reaction() == PushReaction::Popped {
                 self.to_destroy.push(self.start_pos);
                 return true;
             }
+            self.fail = Some((self.start_pos, "blocked: immovable"));
             return false;
         }
         if !self.add_block_line(level, self.start_pos, self.push_direction) {
@@ -400,6 +426,7 @@ impl Resolver {
         }
         let mut block_count = 1;
         if block_count + self.to_push.len() > 12 {
+            self.fail = Some((start, "blocked: push limit 12"));
             return false;
         }
         while is_sticky(next) {
@@ -415,8 +442,13 @@ impl Resolver {
             }
             block_count += 1;
             if block_count + self.to_push.len() > 12 {
+                self.fail = Some((pos, "blocked: push limit 12"));
                 return false;
             }
+        }
+        for i in 1..block_count {
+            let p = start.relative_n(self.push_direction.opposite(), i as i32);
+            self.glue.push((p, p.relative(self.push_direction)));
         }
         let mut blocks_added = 0;
         for i in (0..block_count).rev() {
@@ -441,6 +473,7 @@ impl Resolver {
                 return true;
             }
             if !is_pushable(next, pos, self.push_direction, true, self.push_direction) || pos == self.piston_pos {
+                self.fail = Some((pos, "blocked: immovable"));
                 return false;
             }
             if next.push_reaction() == PushReaction::Popped {
@@ -448,6 +481,7 @@ impl Resolver {
                 return true;
             }
             if self.to_push.len() >= 12 {
+                self.fail = Some((pos, "blocked: push limit 12"));
                 return false;
             }
             self.to_push.push(pos);
@@ -473,8 +507,14 @@ impl Resolver {
             if axis(d) != axis(self.push_direction) {
                 let np = from.relative(d);
                 let ns = level.get_block_state(np);
-                if can_stick_to_each_other(ns, from_state) && !self.add_block_line(level, np, d) {
-                    return false;
+                if can_stick_to_each_other(ns, from_state) {
+                    let had = self.to_push.contains(&np);
+                    if !self.add_block_line(level, np, d) {
+                        return false;
+                    }
+                    if !had && self.to_push.contains(&np) && !self.glue.iter().any(|g| g.0 == np) {
+                        self.glue.push((np, from));
+                    }
                 }
             }
         }

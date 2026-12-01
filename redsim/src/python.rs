@@ -106,6 +106,43 @@ impl Sim {
         BlockState::parse(state.trim_start_matches("minecraft:")).is_some_and(crate::blocks::supported)
     }
 
+    /// Starts the causal log (cause.rs); `full` keeps every neighbour and shape update.
+    #[pyo3(signature = (full=false))]
+    fn cause_on(&mut self, full: bool) {
+        self.level.cause_on(full);
+    }
+
+    /// What follows, until cause_end, was caused by this harness command.
+    fn cause_command(&mut self, text: &str) {
+        self.level.cause_command(text);
+    }
+
+    fn cause_end(&mut self) {
+        self.level.cause_end();
+    }
+
+    /// Logged events from index `start`: (kind, game time, pos, other, via, parent index, text).
+    #[pyo3(signature = (start=0))]
+    #[allow(clippy::type_complexity)]
+    fn causes(&self, start: usize) -> Vec<(char, i64, (i32, i32, i32), (i32, i32, i32), (i32, i32, i32), i32, String)> {
+        let t = |p: BlockPos| (p.x, p.y, p.z);
+        self.level.cause.as_ref().map_or(Vec::new(), |c| {
+            c.events[start.min(c.events.len())..].iter().map(|e| (e.kind, e.tick, t(e.pos), t(e.other), t(e.via), e.parent, e.text.clone())).collect()
+        })
+    }
+
+    /// The logged events as the microscope's events.log lines, from index `start`.
+    #[pyo3(signature = (start=0))]
+    fn microscope_lines(&self, start: usize) -> Vec<String> {
+        self.level.cause.as_ref().map_or(Vec::new(), |c| c.events[start.min(c.events.len())..].iter().filter_map(crate::cause::microscope_line).collect())
+    }
+
+    /// What powers the block at p now: (source, via, path, strength).
+    fn power_sources(&self, p: (i32, i32, i32)) -> Vec<((i32, i32, i32), (i32, i32, i32), String, i32)> {
+        let t = |p: BlockPos| (p.x, p.y, p.z);
+        crate::cause::power_sources(&self.level, pos(p)).into_iter().map(|s| (t(s.source), t(s.via), s.path.to_string(), s.strength)).collect()
+    }
+
     fn tick(&mut self, n: u32) {
         for _ in 0..n {
             self.level.tick();
