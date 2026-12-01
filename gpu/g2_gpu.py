@@ -18,18 +18,20 @@ ap.add_argument('--reps', type=int, default=3)
 ap.add_argument('--launch', type=float, default=2**15)  # launches well under 100 ms
 ap.add_argument('--block', type=int, default=32)
 ap.add_argument('--per-sm', type=int, default=16)  # blocks per SM in the grid
+ap.add_argument('--same', action='store_true', help='bench only: each warp runs one id on all its threads (divergence probe)')
+ap.add_argument('-D', action='append', default=[], help='a NAME=VALUE define for the header')
 a = ap.parse_args()
 SEED = 0x5EED
 OUT = 48
 
-src = '#define G2_FN __device__ static inline\n' + open('g2.h').read() + r'''
+src = ''.join(f'#define {d.replace("=", " ", 1)}\n' for d in a.D) + '#define G2_FN __device__ static inline\n' + open('g2.h').read() + r'''
 extern "C" __global__ void run(unsigned long long seed, unsigned long long id0, long long n, g2_out *out,
                                unsigned long long *acc) {
   const g2_params p = G2_BASE;
   unsigned long long sum = 0, flagged = 0, lamp = 0, dust = 0, cmds = 0;
   for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
     g2_out o;
-    g2_one(&p, seed, id0 + i, &o);
+    g2_one(&p, seed, id0 + (SAME ? i & ~31LL : i), &o);
     if (out) out[i] = o;
     sum += g2_check(&o, id0 + i);
     flagged += (o.flags & 0xFFFF) != 0; lamp += o.lamp != 0; dust += o.dust != 0; cmds += o.cmds;
@@ -44,6 +46,7 @@ extern "C" __global__ void run(unsigned long long seed, unsigned long long id0, 
     atomicAdd(acc + 4, cmds);
   }
 }'''
+src = f'#define SAME {int(a.same)}\n' + src
 kern = cp.RawKernel(src, 'run')
 kern.preferred_shared_memory_carveout = 0  # no shared memory used: all of it as L1, for the per-thread state
 props = cp.cuda.runtime.getDeviceProperties(0)

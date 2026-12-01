@@ -33,11 +33,19 @@
 #ifndef G2_FN
 #define G2_FN static inline
 #endif
+// Rarely run code is kept out of line, so the hot path's frame stays small on the GPU.
+#ifdef __CUDA_ARCH__
+#define G2_COLD __device__ __noinline__ static
+#else
+#define G2_COLD static __attribute__((noinline))
+#endif
 #define G2_W 8
 #define G2_H 4
 #define G2_D 8
 #define G2_CELLS (G2_W * G2_H * G2_D)
+#ifndef G2_MAXN
 #define G2_MAXN 48
+#endif
 #define G2_MAXT 256
 #define G2_MAXCMD 96
 #define G2_MAXDRV 3
@@ -380,6 +388,25 @@ G2_FN void g2_tell(g2_case *k, unsigned long long N, int G) {
   }
 }
 
+// A member must do the same whichever of the others ran before it. Over the subsets of the others,
+// its inputs lie between those with their falling sources applied and those with their rising
+// ones applied (its own change reaches it only after it ran); every pair there must decide alike.
+G2_COLD void g2_member(g2_case *k, int i, unsigned long long inc, unsigned long long dec, const unsigned char *lvl1) {
+  int n = k->n;
+  unsigned char lp[G2_MAXN], lq[G2_MAXN], d2[G2_MAXN], AP[G2_MAXN], BP[G2_MAXN], AQ[G2_MAXN], BQ[G2_MAXN];
+  unsigned long long others = ~(1ULL << i);
+  for (int j = 0; j < n; j++) {
+    lq[j] = ((dec & others) >> j & 1) ? lvl1[j] : k->lvl[j];
+    lp[j] = ((inc & others) >> j & 1) ? lvl1[j] : k->lvl[j];
+  }
+  g2_eval(k, lq, d2, AQ, BQ);
+  g2_eval(k, lp, d2, AP, BP);
+  int base = g2_decide(k, i, k->A[i], k->B[i]);
+  for (int a = AQ[i]; a <= AP[i]; a++)
+    for (int b = BQ[i]; b <= BP[i]; b++)
+      if (g2_decide(k, i, a, b) != base) { g2_flag(k, F_MEMBER); return; }
+}
+
 // ---- one group: an input, or the scheduled ticks of one tick and priority scheduled in one phase -----
 // The server runs a tick's due ticks by priority, then in the order they were scheduled: groups from
 // earlier phases first. Inside a group the order is the update order of the phase that scheduled
@@ -434,113 +461,103 @@ G2_FN void g2_class(g2_case *k, unsigned long long mem, int G, int drv_on) {
       if (moved) g2_note(k, i);
       k->due[i] = 0;
     }
-    g2_tell(k, N, G);
-    return;
-  }
-  {
-    if (!g2_eval(k, lvl1, dust1, A1, B1)) g2_flag(k, F_OVERFLOW);
-    if (inc && dec) {
+  } else {
+    {
       for (int i = 0; i < n; i++) lvlL[i] = (dec >> i & 1) ? lvl1[i] : k->lvl[i];
-      g2_eval(k, lvlL, dustL, AL, BL);
-    } else {
-      const unsigned char *sd = inc ? k->dust : dust1, *sa = inc ? k->A : A1, *sb = inc ? k->B : B1;
-      for (int i = 0; i < n; i++) { dustL[i] = sd[i]; AL[i] = sa[i]; BL[i] = sb[i]; }
-    }
-  }
-  // A member must do the same whichever of the others ran before it. Over the subsets of the others,
-  // its inputs lie between those with their falling sources applied and those with their rising
-  // ones applied (its own change reaches it only after it ran); every pair there must decide alike.
-  for (int i = 0; i < n; i++) {
-    if (!(mem >> i & 1) || k->kind[i] == K_DRV) continue;
-    if (k->A[i] == AL[i] && AL[i] == A1[i] && k->B[i] == BL[i] && BL[i] == B1[i]) continue;
-    unsigned char lp[G2_MAXN], lq[G2_MAXN], d2[G2_MAXN], AP[G2_MAXN], BP[G2_MAXN], AQ[G2_MAXN], BQ[G2_MAXN];
-    unsigned long long others = ~(1ULL << i);
-    for (int j = 0; j < n; j++) {
-      lq[j] = ((dec & others) >> j & 1) ? lvl1[j] : k->lvl[j];
-      lp[j] = ((inc & others) >> j & 1) ? lvl1[j] : k->lvl[j];
-    }
-    g2_eval(k, lq, d2, AQ, BQ);
-    g2_eval(k, lp, d2, AP, BP);
-    int base = g2_decide(k, i, k->A[i], k->B[i]);
-    for (int a = AQ[i]; a <= AP[i]; a++)
-      for (int b = BQ[i]; b <= BP[i]; b++)
-        if (g2_decide(k, i, a, b) != base) { g2_flag(k, F_MEMBER); a = 99; break; }
-  }
-  for (int i = 0; i < n; i++) {
-    if ((inc | dec) >> i & 1) N |= k->nm[i];
-    if (k->kind[i] == K_DUST && (dust1[i] != k->dust[i] || dustL[i] != k->dust[i])) N |= k->nm[i];
-    // A repeater's LOCKED property follows its side (updateShape), and setting it updates its front.
-    if (k->kind[i] == K_REP && ((B1[i] > 0) != (k->B[i] > 0) || (BL[i] > 0) != (k->B[i] > 0))) N |= k->nm[i];
-  }
-  for (int z = 0; z < n; z++) {
-    if (!g2_reader(k->kind[z])) continue;
-    int decA = k->A[z] != AL[z], incA = AL[z] != A1[z], decB = k->B[z] != BL[z], incB = BL[z] != B1[z];
-    int affA = decA || incA, affB = decB || incB;
-    if ((decA && incA) || (decB && incB)) g2_flag(k, F_MIXED);
-    if (affA && affB) g2_flag(k, F_TWOCH);
-    if ((affA || affB) && !(N >> z & 1)) g2_flag(k, F_UNNOTIFIED);
-    // A lamp has no willTickThisTick guard. Lit with no power and no later tick queued (its own may
-    // be due now), it schedules a second tick, 4 later, if it is told while still unpowered: by
-    // another member before its own tick runs, or by a rising cascade before the power reaches it.
-    // Whether it is, is the order's: the second tick may or may not exist (lamb), which is judged
-    // when it would run.
-    if (k->kind[z] == K_LAMP) {
-      if ((N >> z & 1) && k->on[z] && !k->A[z] && k->pend[z] < 0 && ((mem >> z & 1) || incA)) {
-        if (k->lamb[z] >= 0 && k->lamb[z] != G + 4) g2_flag(k, F_LAMPRACE);
-        k->lamb[z] = (short)(G + 4);
+      for (int v = 0; v < 1 + (inc && dec); v++)
+        if (!g2_eval(k, v ? lvlL : lvl1, v ? dustL : dust1, v ? AL : A1, v ? BL : B1) && !v) g2_flag(k, F_OVERFLOW);
+      if (!(inc && dec)) {
+        const unsigned char *sd = inc ? k->dust : dust1, *sa = inc ? k->A : A1, *sb = inc ? k->B : B1;
+        for (int i = 0; i < n; i++) { dustL[i] = sd[i]; AL[i] = sa[i]; BL[i] = sb[i]; }
       }
-    } else if ((affA || affB) && !(mem >> z & 1) && !k->due[z] && k->pend[z] < 0 && g2_mismatch(k, z, k->A, k->B))
-      g2_flag(k, F_STALE);
-  }
-  for (int i = 0; i < n; i++) {
-    int kind = k->kind[i];
-    if (on1[i] != k->on[i]) {
-      if (kind == K_REP) k->ch_rep++; else if (kind == K_CMP) k->ch_cmp++; else if (g2_torch(kind)) k->ch_torch++;
-      else if (kind == K_LAMP) k->ch_lamp++;
     }
-    if (kind == K_CMP && out1[i] != k->out[i]) { k->ch_cmp++; if (out1[i] > 0 && out1[i] < 15) k->mid++; }
-    if (kind == K_DUST && dust1[i] != k->dust[i]) { k->ch_dust++; if (dust1[i] > 0 && dust1[i] < 15) k->mid++; }
-    int moved = k->on[i] != on1[i] || k->out[i] != out1[i] || k->dust[i] != dust1[i];
-    k->on[i] = on1[i]; k->out[i] = out1[i]; k->lvl[i] = lvl1[i];
-    k->dust[i] = dust1[i]; k->A[i] = A1[i]; k->B[i] = B1[i];
-    if (moved) g2_note(k, i);
-    if (mem >> i & 1) k->due[i] = 0;
+    for (int i = 0; i < n; i++) {
+      if (!(mem >> i & 1) || k->kind[i] == K_DRV) continue;
+      if (k->A[i] == AL[i] && AL[i] == A1[i] && k->B[i] == BL[i] && BL[i] == B1[i]) continue;
+      g2_member(k, i, inc, dec, lvl1);
+    }
+    for (int i = 0; i < n; i++) {
+      if ((inc | dec) >> i & 1) N |= k->nm[i];
+      if (k->kind[i] == K_DUST && (dust1[i] != k->dust[i] || dustL[i] != k->dust[i])) N |= k->nm[i];
+      // A repeater's LOCKED property follows its side (updateShape), and setting it updates its front.
+      if (k->kind[i] == K_REP && ((B1[i] > 0) != (k->B[i] > 0) || (BL[i] > 0) != (k->B[i] > 0))) N |= k->nm[i];
+    }
+    for (int z = 0; z < n; z++) {
+      if (!g2_reader(k->kind[z])) continue;
+      int decA = k->A[z] != AL[z], incA = AL[z] != A1[z], decB = k->B[z] != BL[z], incB = BL[z] != B1[z];
+      int affA = decA || incA, affB = decB || incB;
+      if ((decA && incA) || (decB && incB)) g2_flag(k, F_MIXED);
+      if (affA && affB) g2_flag(k, F_TWOCH);
+      if ((affA || affB) && !(N >> z & 1)) g2_flag(k, F_UNNOTIFIED);
+      // A lamp has no willTickThisTick guard. Lit with no power and no later tick queued (its own may
+      // be due now), it schedules a second tick, 4 later, if it is told while still unpowered: by
+      // another member before its own tick runs, or by a rising cascade before the power reaches it.
+      // Whether it is, is the order's: the second tick may or may not exist (lamb), which is judged
+      // when it would run.
+      if (k->kind[z] == K_LAMP) {
+        if ((N >> z & 1) && k->on[z] && !k->A[z] && k->pend[z] < 0 && ((mem >> z & 1) || incA)) {
+          if (k->lamb[z] >= 0 && k->lamb[z] != G + 4) g2_flag(k, F_LAMPRACE);
+          k->lamb[z] = (short)(G + 4);
+        }
+      } else if ((affA || affB) && !(mem >> z & 1) && !k->due[z] && k->pend[z] < 0 && g2_mismatch(k, z, k->A, k->B))
+        g2_flag(k, F_STALE);
+    }
+    for (int i = 0; i < n; i++) {
+      int kind = k->kind[i];
+      if (on1[i] != k->on[i]) {
+        if (kind == K_REP) k->ch_rep++; else if (kind == K_CMP) k->ch_cmp++; else if (g2_torch(kind)) k->ch_torch++;
+        else if (kind == K_LAMP) k->ch_lamp++;
+      }
+      if (kind == K_CMP && out1[i] != k->out[i]) { k->ch_cmp++; if (out1[i] > 0 && out1[i] < 15) k->mid++; }
+      if (kind == K_DUST && dust1[i] != k->dust[i]) { k->ch_dust++; if (dust1[i] > 0 && dust1[i] < 15) k->mid++; }
+      int moved = k->on[i] != on1[i] || k->out[i] != out1[i] || k->dust[i] != dust1[i];
+      k->on[i] = on1[i]; k->out[i] = out1[i]; k->lvl[i] = lvl1[i];
+      k->dust[i] = dust1[i]; k->A[i] = A1[i]; k->B[i] = B1[i];
+      if (moved) g2_note(k, i);
+      if (mem >> i & 1) k->due[i] = 0;
+    }
   }
   g2_tell(k, N, G);
-  for (int z = 0; z < n; z++)
-    if (k->kind[z] == K_REP) {
-      int l = k->B[z] > 0;
-      if (l && !k->lock[z]) k->locks++;
-      if (l != k->lock[z]) { k->lock[z] = (unsigned char)l; g2_note(k, z); }
-    }
+  if (inc | dec)
+    for (int z = 0; z < n; z++)
+      if (k->kind[z] == K_REP) {
+        int l = k->B[z] > 0;
+        if (l && !k->lock[z]) k->locks++;
+        if (l != k->lock[z]) { k->lock[z] = (unsigned char)l; g2_note(k, z); }
+      }
 }
 
-// Scheduled ticks due at game time G, by priority, then by the phase that scheduled them.
-G2_FN void g2_level_tick(g2_case *k, int G) {
-  unsigned long long cls[4] = {0, 0, 0, 0};
+// Scheduled ticks due at game time G run by priority, then by the phase that scheduled them: g2_due
+// takes them off the pending list into cls (by priority), g2_group hands out the next group, and
+// g2_amb_end checks the lamps whose possible extra tick ran in G. g2_due returns 0 on a tick in the
+// past (flagged), and the tick is abandoned.
+G2_FN int g2_due(g2_case *k, int G, unsigned long long *cls, unsigned long long *amb, unsigned char *a0) {
+  cls[0] = cls[1] = cls[2] = cls[3] = 0;
   for (int i = 0; i < k->n; i++) {
     if (k->pend[i] < 0) continue;
-    if (k->pend[i] < G) { g2_flag(k, F_OVERFLOW); return; }
+    if (k->pend[i] < G) { g2_flag(k, F_OVERFLOW); return 0; }
     if (k->pend[i] == G) { k->due[i] = 1; k->dp[i] = k->pp[i]; cls[k->pp[i] + 3] |= 1ULL << i; k->pend[i] = -1; }
   }
   // A lamp's possible extra tick runs now: it must find nothing to do, before and after the tick.
-  unsigned long long amb = 0;
+  *amb = 0;
   for (int i = 0; i < k->n; i++)
-    if (k->lamb[i] == G) { amb |= 1ULL << i; if (k->on[i] && !k->A[i]) g2_flag(k, F_LAMPRACE); }
-  unsigned char a0[G2_MAXN];
-  if (amb) for (int i = 0; i < k->n; i++) a0[i] = (unsigned char)(k->A[i] | k->on[i] << 7);
-  for (int p = 0; p < 4 && !k->flags; p++)
-    while (cls[p] && !k->flags) {
-      int first = 0x7FFFFFFF;
-      for (int i = 0; i < k->n; i++) if ((cls[p] >> i & 1) && k->ps[i] < first) first = k->ps[i];
-      unsigned long long grp = 0;
-      for (int i = 0; i < k->n; i++) if ((cls[p] >> i & 1) && k->ps[i] == first) grp |= 1ULL << i;
-      cls[p] &= ~grp;
-      g2_class(k, grp, G, 0);
-      int cnt = 0;
-      for (unsigned long long m = grp; m; m &= m - 1) cnt++;
-      k->ticks_run += (unsigned)cnt; k->multi += cnt > 1;
-    }
+    if (k->lamb[i] == G) { *amb |= 1ULL << i; if (k->on[i] && !k->A[i]) g2_flag(k, F_LAMPRACE); }
+  if (*amb) for (int i = 0; i < k->n; i++) a0[i] = (unsigned char)(k->A[i] | k->on[i] << 7);
+  return 1;
+}
+G2_FN unsigned long long g2_group(const g2_case *k, unsigned long long *cls) {
+  for (int p = 0; p < 4 && !k->flags; p++) {
+    if (!cls[p]) continue;
+    int first = 0x7FFFFFFF;
+    for (int i = 0; i < k->n; i++) if ((cls[p] >> i & 1) && k->ps[i] < first) first = k->ps[i];
+    unsigned long long grp = 0;
+    for (int i = 0; i < k->n; i++) if ((cls[p] >> i & 1) && k->ps[i] == first) grp |= 1ULL << i;
+    cls[p] &= ~grp;
+    return grp;
+  }
+  return 0;
+}
+G2_FN void g2_amb_end(g2_case *k, unsigned long long amb, const unsigned char *a0) {
   for (int i = 0; i < k->n; i++)
     if (amb >> i & 1) {
       if (a0[i] != (unsigned char)(k->A[i] | k->on[i] << 7)) g2_flag(k, F_LAMPRACE);
@@ -779,31 +796,55 @@ G2_FN int g2_run(g2_case *k, const g2_params *p, unsigned long long *s, g2_cmd *
   k->hash = 0x6A09E667F3BCC909ULL;
   if (!ok) { k->flags = 0; g2_flag(k, F_NOREST); return 0; }
   int nout = 0;
+  // Each tick is a list of groups, each run by the one call of g2_class: drivers due go off (each its
+  // own group, in order), an idle driver may go on, then the scheduled ticks due at t + 1. One call
+  // site keeps a GPU warp's cases together, whatever stage each is in.
   for (k->t = 0; k->t < p->ticks && !k->flags; k->t++) {
-    int t = k->t;
+    int t = k->t, j = 0, st = 0;  // st: 0 drivers off, 1 a driver on, 2 ticks due, 3 groups, 4 done (5 without the lamp check)
+    unsigned long long cls[4], amb = 0;
+    unsigned char a0[G2_MAXN];
     if (frames) g2_frame(k, frames + t * G2_CELLS);
-    for (int j = 0; j < k->ndrv && !k->flags; j++) {
-      int nd = k->nid[k->drv[j]];
-      if (k->on[nd] && k->drv_off[j] == t) {
-        if (nout >= G2_MAXCMD) { g2_flag(k, F_OVERFLOW); break; }
-        if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[j]; cmds_out[nout].on = 0; }
-        nout++;
-        g2_class(k, 1ULL << nd, t, 0);
-      }
-    }
-    if (!k->flags && t < p->ticks - p->quiet && g2_below(s, 256) < p->p_on) {
-      int j = g2_below(s, k->ndrv), nd = k->nid[k->drv[j]];
-      if (!k->on[nd]) {
-        if (nout >= G2_MAXCMD) g2_flag(k, F_OVERFLOW);
-        else {
-          if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[j]; cmds_out[nout].on = 1; }
+    for (;;) {
+      unsigned long long mem = 0;
+      int on = 0;
+      if (st == 0) {
+        for (; j < k->ndrv && !k->flags; j++) {
+          int nd = k->nid[k->drv[j]];
+          if (!(k->on[nd] && k->drv_off[j] == t)) continue;
+          if (nout >= G2_MAXCMD) { g2_flag(k, F_OVERFLOW); break; }
+          if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[j]; cmds_out[nout].on = 0; }
           nout++;
-          k->drv_off[j] = (unsigned char)(t + 1 + g2_below(s, p->max_len));
-          g2_class(k, 1ULL << nd, t, 1);
+          mem = 1ULL << nd; j++;
+          break;
+        }
+        if (!mem) st = 1;
+      }
+      if (!mem && st == 1) {
+        st = 2;
+        if (!k->flags && t < p->ticks - p->quiet && g2_below(s, 256) < p->p_on) {
+          int jj = g2_below(s, k->ndrv), nd = k->nid[k->drv[jj]];
+          if (!k->on[nd]) {
+            if (nout >= G2_MAXCMD) g2_flag(k, F_OVERFLOW);
+            else {
+              if (cmds_out) { cmds_out[nout].tick = (unsigned char)t; cmds_out[nout].cell = (unsigned char)k->drv[jj]; cmds_out[nout].on = 1; }
+              nout++;
+              k->drv_off[jj] = (unsigned char)(t + 1 + g2_below(s, p->max_len));
+              mem = 1ULL << nd; on = 1;
+            }
+          }
         }
       }
+      if (!mem && st == 2) st = (!k->flags && g2_due(k, t + 1, cls, &amb, a0)) ? 3 : 5;
+      if (!mem && st == 3) { mem = g2_group(k, cls); if (!mem) st = 4; }
+      if (!mem) break;
+      g2_class(k, mem, st == 3 ? t + 1 : t, on);
+      if (st == 3) {
+        int cnt = 0;
+        for (unsigned long long m = mem; m; m &= m - 1) cnt++;
+        k->ticks_run += (unsigned)cnt; k->multi += cnt > 1;
+      }
     }
-    if (!k->flags) g2_level_tick(k, t + 1);
+    if (st == 4) g2_amb_end(k, amb, a0);
   }
   if (!k->flags) { if (frames) g2_frame(k, frames + p->ticks * G2_CELLS); g2_mixstate(k); }
   return nout;
