@@ -537,6 +537,10 @@ show it in the game, wrap a test's steps in `light_checks: {max: 0}`.
 and `one_wide` leave out driver cells, so they assume inputs arrive from outside the
 footprint; when an input cell sits inside it, say so in the description.
 
+## Journal
+
+Before starting a design, run `python -m scripts.journal search "<target or idea>"` so a failed idea is not retried blind. After every attempt, pass or fail, add an entry: `python -m scripts.journal add --target T --idea "..." --result pass|fail|partial --why "..." [--spec path] [--tags a,b]`. `list --target T` and `show ID` read it back. The journal database, set by `$REDSTONE_JOURNAL`, stays out of the repo.
+
 ## Principles
 
 Design rules, each backed by a passing spec (most are rebuilt `ref_*` designs; see
