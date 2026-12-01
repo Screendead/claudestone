@@ -87,6 +87,12 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         return None; // ERROR_OVERLAP
     }
     let offset = (dest.x - min.x, dest.y - min.y, dest.z - min.z);
+    for (p, &id) in &level.block_entities {
+        let inside = p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z;
+        if inside && level.be_arena[id].output != 0 {
+            unimplemented!("clone of a comparator holding an output (block-entity data is not copied)");
+        }
+    }
     struct Info {
         pos: BlockPos,
         state: BlockState,
@@ -151,8 +157,10 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     // copyAreaFrom: pending ticks of the source area are scheduled again at the destination.
-    if !level.block_ticks.is_empty() {
-        unimplemented!("clone of an area with pending scheduled ticks");
+    // Onto itself, outside a tick, every copy is still queued at its own (pos, type), so
+    // LevelChunkTicks.schedule drops it and nothing changes.
+    if !level.block_ticks.is_empty() && offset != (0, 0, 0) {
+        unimplemented!("clone of an area with pending scheduled ticks to another place");
     }
     if count == 0 { None } else { Some(count) }
 }

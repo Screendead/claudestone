@@ -48,13 +48,27 @@ pub struct BlockEventData {
     pub b: i32,
 }
 
-/// A block entity. Only identity, state and removal matter to the skeleton; the moving
-/// piston's fields arrive with the piston tier.
+/// A block entity: identity, state and removal, plus the moving piston's fields.
 #[derive(Clone, Debug)]
 pub struct BlockEntity {
     pub pos: BlockPos,
     pub state: BlockState,
     pub removed: bool,
+    pub piston: Option<PistonData>,
+    /// ComparatorBlockEntity.output.
+    pub output: i32,
+}
+
+/// PistonMovingBlockEntity's fields.
+#[derive(Clone, Copy, Debug)]
+pub struct PistonData {
+    pub moved_state: BlockState,
+    pub direction: Direction,
+    pub extending: bool,
+    pub source: bool,
+    pub progress: f32,
+    pub progress_o: f32,
+    pub last_ticked: i64,
 }
 
 /// LevelChunk.RebindableTickingBlockEntityWrapper: bound to a block entity, or to NULL_TICKER
@@ -89,6 +103,8 @@ pub struct Level {
     /// Every block event run and scheduled tick fired, in order, for tests and traces.
     pub journal: Vec<String>,
     pub journal_on: bool,
+    /// RedstoneTorchBlock.RECENT_TOGGLES for this level: (pos, game time), oldest first.
+    pub torch_toggles: Vec<(BlockPos, i64)>,
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -127,6 +143,7 @@ impl Level {
             runs_normally: true,
             journal: Vec::new(),
             journal_on: false,
+            torch_toggles: Vec::new(),
         }
     }
 
@@ -226,6 +243,17 @@ impl Level {
             return None;
         }
         Some(id)
+    }
+
+    /// Level.setBlockEntity with a new block entity: its arena id.
+    pub fn add_block_entity(&mut self, be: BlockEntity) -> usize {
+        let pos = be.pos;
+        self.be_arena.push(be);
+        let id = self.be_arena.len() - 1;
+        if self.is_in_valid_bounds(pos) {
+            self.add_and_register_block_entity(id);
+        }
+        id
     }
 
     /// LevelChunk.addAndRegisterBlockEntity (the chunk is loaded).

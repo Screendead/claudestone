@@ -1,9 +1,10 @@
 """Run library specs through redstone.spec.run on SimRig and compare with the server's last
-result (traces/<spec>/<test>.json in the repo, or $REDSIM_SERVER_TRACES: no failures = passed).
+result (traces/<spec>/<test>.json in the repo, or the dirs in $REDSIM_SERVER_TRACES, first found: no failures = passed).
 
     python py/run_specs.py <spec>... | --all-supported
 
 Traces go to target/sim-traces, never the repo's traces/."""
+import collections
 import json
 import subprocess
 import sys
@@ -19,12 +20,13 @@ from redstone.harness import BUTTON_TICKS  # noqa: E402,F401
 import os
 
 REPO = Path(__file__).resolve().parents[2]
-SERVER_TRACES = Path(os.environ.get("REDSIM_SERVER_TRACES", REPO / "traces"))
+# Searched in order: the first that holds a test's trace is used.
+SERVER_TRACES = [Path(d) for d in os.environ.get("REDSIM_SERVER_TRACES", str(REPO / "traces")).split(os.pathsep)]
 spec_module.TRACE_DIR = Path(__file__).resolve().parent.parent / "target/sim-traces"
 
 
 def server_trace(name, test):
-    p = SERVER_TRACES / name / f"{test}.json"
+    p = next((d / name / f"{test}.json" for d in SERVER_TRACES if (d / name / f"{test}.json").exists()), SERVER_TRACES[0] / name / f"{test}.json")
     return (json.loads(p.read_text()), p.stat().st_mtime) if p.exists() else (None, 0)
 
 
@@ -39,10 +41,10 @@ def spec_time(path):
 
 
 def frame_diff(sim, real):
-    """The first frame where tick, event or signals differ, or None."""
+    """The first frame where tick, event, signals or a command reply differ, or None."""
     for i, (a, b) in enumerate(zip(sim["frames"], real["frames"])):
-        if (a["tick"], a["event"], a["signals"]) != (b["tick"], b["event"], b["signals"]):
-            return f"frame {i}: sim {a['tick']} {a['event']!r} {a['signals']} / server {b['tick']} {b['event']!r} {b['signals']}"
+        if (a["tick"], a["event"], a["signals"], a.get("reply")) != (b["tick"], b["event"], b["signals"], b.get("reply")):
+            return f"frame {i}: sim {a['tick']} {a['event']!r} {a['signals']} {a.get('reply')!r} / server {b['tick']} {b['event']!r} {b['signals']} {b.get('reply')!r}"
     if len(sim["frames"]) != len(real["frames"]):
         return f"{len(sim['frames'])} frames / server {len(real['frames'])}"
     return None
@@ -59,9 +61,28 @@ def supported_specs():
             yield s.name
 
 
+PISTON_TIER = {"piston", "sticky_piston", "piston_head", "moving_piston", "slime_block", "honey_block", "observer"}
+
+
+def piston_tier_specs():
+    """Every mechanics spec that uses a piston, slime, honey or an observer: the piston tier's corpus."""
+    for p in library.paths():
+        if p.parent.name != "mechanics":
+            continue
+        try:
+            s = fileformat.load(p)
+        except Exception:
+            continue
+        if {b.split("[")[0].split("{")[0].removeprefix("minecraft:") for b in s.build.blocks.values()} & PISTON_TIER:
+            yield s.name
+
+
 def main(names):
     if names == ["--all-supported"]:
         names = list(supported_specs())
+    elif names == ["--piston-tier"]:
+        names = list(piston_tier_specs())
+    blocked = collections.Counter()
     tally = {"agree": 0, "disagree": 0, "unsupported": 0, "no trace": 0, "frames equal": 0, "frames differ": 0, "stale": 0}
     for name in names:
         path = library.path_of(name)
@@ -74,13 +95,10 @@ def main(names):
             try:
                 spec_module.run(rig, s, t, trace=dense)
                 sim, why = True, ""
-            except Unsupported as e:
+            except (Unsupported, NotImplementedError) as e:
                 print(f"UNSUPPORTED {name}::{t['name']}: {e}")
                 tally["unsupported"] += 1
-                continue
-            except NotImplementedError as e:
-                print(f"UNSUPPORTED {name}::{t['name']}: {e}")
-                tally["unsupported"] += 1
+                blocked[str(e)[:90]] += 1
                 continue
             except AssertionError as e:
                 sim, why = False, str(e).splitlines()[0][:160]
@@ -88,6 +106,7 @@ def main(names):
                 if "not implemented" in str(e):
                     print(f"UNSUPPORTED {name}::{t['name']}: {str(e)[:120]}")
                     tally["unsupported"] += 1
+                    blocked[str(e)[:90]] += 1
                     continue
                 traceback.print_exc()
                 sim, why = False, f"error {type(e).__name__}: {e}"[:160]
@@ -114,6 +133,8 @@ def main(names):
                 tally["disagree"] += 1
                 verdict = "DISAGREE"
             print(f"{verdict:9} sim={'pass' if sim else 'fail'} server={real} {name}::{t['name']} {why} [{frames}]")
+    for why, n in blocked.most_common():
+        print(f"blocked {n:3} {why}")
     print(tally)
     return 1 if tally["disagree"] or tally["frames differ"] else 0
 

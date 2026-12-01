@@ -14,9 +14,13 @@ run against the real classes).
   ticker wrappers, block events, the tick loop in ServerLevel.tick's order, SignalGetter.
 - `src/updater.rs`: CollectingNeighborUpdater. `src/ticks.rs`: LevelTicks (equivalent order).
 - `src/blocks/`: per-block behaviour. Ported: redstone wire (legacy evaluator, shapes),
-  redstone block, plain solids; pistons up to checkIfExtend and the structure resolver.
-  Anything else is `Unported`: SimRig refuses it, but below SimRig (Fixture::load, Level) an
-  unported block silently behaves as a plain block, so don't trust a raw Level run with one.
+  redstone block, plain solids, slime and honey; pistons whole (checkIfExtend, the extend,
+  retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
+  resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
+  (no analog reads); observer; leaves (distance), logs, trapdoors.
+  Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
+  waterlogged states, but below SimRig (Fixture::load, Level) an unported block silently
+  behaves as a plain block, so don't trust a raw Level run with one.
 - `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them.
 - `src/python.rs` + `py/simrig.py`: `import redsim`, and SimRig, the Rig surface that
   `redstone.spec.run` drives.
@@ -30,7 +34,8 @@ run against the real classes).
     python3 tools/gen_states.py
     taskpolicy -c utility cargo test --release
     PYO3_PYTHON=../.venv/bin/python cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
-    (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for traces from another checkout
+    (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
+    (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
 
 ## Status (2026-12-01)
@@ -39,6 +44,10 @@ run against the real classes).
   drive) both predict all 15 observed outcomes at three origins: main (sat3, 2026-11-21, from
   events.jsonl), the old mux plot (240,56,-96; 2026-09-30, inferred from showroom.log and
   plots.py), and mechanics_4 (370,56,-270), predicted blind and then run on dsat2 (5 of 5).
-- SimRig: 51 library tests built from ported blocks run through spec.run in their own plots and
-  agree with the server's verdict; 48 of them also match every frame of the server's trace (3
-  server traces predate their spec); 86 tests need blocks or steps not ported yet.
+- Piston tier (`run_specs.py --piston-tier`, every mechanics spec with a piston, slime, honey or
+  observer): 197 tests agree with the server's verdict and match every frame of its trace
+  (traces taken on a Docker satellite on 2026-12-01 where the old ones predated their spec);
+  44 need blocks or steps not ported (containers, shelves, copper, pressure plates, rails, and
+  one check for a dropped item entity). The nine resolver checks pass as cargo tests.
+- Whole library (`--all-supported`): 889 tests agree, none disagree; 592 of them match every
+  frame and 297 have a server trace older than their spec, so only their verdict is compared.
