@@ -16,7 +16,7 @@ EOS
 # g2bench/: the GPU and the twin in one --gpus container (2 CPUs), for the twin's 1-thread rate on the
 # desktop next to the GPU's, and a cmp of their results there.
 mkdir -p g2bench
-cp cudaenv.py g2.h g2_gpu.py g2_twin.c g2bench/
+cp cudaenv.py g2.h g2_gpu.py g2_twin.c g2_diag.sh g2bench/
 cat requirements.txt > g2bench/requirements.txt; printf "ziglang\n" >> g2bench/requirements.txt
 cat > g2bench/run.sh <<'EOS2'
 set -e
