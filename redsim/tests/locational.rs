@@ -27,11 +27,7 @@ const PISTONS: &[(&str, (i32, i32, i32), (i32, i32, i32))] = &[
 #[test]
 fn first_piston_event_matches_both_observed_runs() {
     let fx = Fixture::parse(FIXTURE);
-    // The spec's control copies hold repeaters, whose diode logic is not ported yet. Unpowered
-    // and with no input, a repeater placed or cloned only sends neighbour updates that change
-    // nothing, so they are left in place as plain blocks; the tests below never reach them.
-    let unsupported = fx.unsupported_blocks();
-    assert_eq!(unsupported, vec!["repeater".to_string()], "blocks this test does not cover");
+    assert!(fx.unsupported_blocks().is_empty(), "blocks this test does not cover");
     let mut checked = 0;
     for &((ox, oy, oz), outcomes) in OBSERVED {
         let origin = BlockPos::new(ox, oy, oz);
