@@ -236,11 +236,30 @@ def expected(test):
             return (x, y, z)
 
 
-if __name__ == "__main__":
-    path = sys.argv[1] if len(sys.argv) > 1 else SPEC
+# Observed runs: plot origin -> {test name prefix: whether the spec's named piston won}.
+# main, 2026-11-21 on sat3 (server/watch/events.jsonl): all passed. The mux plot, which stood
+# at (240, 56, -96) on 2026-09-30 (redstone/plots.py at a2e4fb3..e774e7f), 20:31 run
+# (traces/dust_update_order_locational, server/showroom.log): the four rotations failed, far0 passed.
+OBSERVED = {(128, 56, 128): {"d0:": True, "d90:": True, "d180:": True, "d270:": True, "far0:": True},
+            (240, 56, -96): {"d0:": False, "d90:": False, "d180:": False, "d270:": False, "far0:": True}}
+
+
+def gate(path=SPEC) -> int:
     spec = yaml.safe_load(Path(path).read_text())
-    for origin in [(128, -63, 128), (128, 56, 128)]:
-        print("origin", origin)
+    bad = 0
+    for origin, outcomes in OBSERVED.items():
         for t in spec["tests"]:
-            got, w = predict(path, origin, t)
-            print(f"  {t['name'][:40]:40} first event at {got}, spec wants {expected(t)}")
+            want = next((v for k, v in outcomes.items() if t["name"].startswith(k)), None)
+            if want is None:
+                continue
+            got, _ = predict(path, origin, t)
+            ok = (got == expected(t)) == want
+            bad += not ok
+            print(f"{'ok  ' if ok else 'MISS'} {origin} {t['name'][:44]:44} first event {got}, observed "
+                  f"{'named piston won' if want else 'other piston won'}")
+    print("gate", "passed" if not bad else f"FAILED ({bad})")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(gate(*sys.argv[1:]))
