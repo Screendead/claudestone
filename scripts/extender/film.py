@@ -1,4 +1,4 @@
-"""Replay a spec test one tick at a time on a satellite and record a column of cells and the named
+"""Replay a spec test one tick at a time on a satellite and log a column of cells and the named
 repeaters every tick: which block each cell holds (moving_piston included), which repeaters are on.
 
     python -m scripts.extender.film <spec> <test> --server dsat1 [--x X --z Z --y0 A --y1 B] [--out file.json]
@@ -42,6 +42,26 @@ def parse(reply: str, n: int) -> tuple[str, list[str]]:
     return col, on
 
 
+def timeline(frames) -> dict:
+    """Column changes after each input edge, [tick after the edge, column], for rise and fall; every
+    cycle must give the same list."""
+    edges, cur = [], None
+    for f in frames:
+        if f["event"].startswith(("drive", "use")):
+            cur = {"start": f["tick"], "changes": [], "last": None}
+            edges.append(cur)
+        elif "column" in f and cur is not None:
+            if f["column"] != cur["last"]:
+                cur["changes"].append([f["tick"] - cur["start"], f["column"]])
+                cur["last"] = f["column"]
+    out = {"rise": edges[0]["changes"], "fall": edges[1]["changes"]}
+    for i, e in enumerate(edges):
+        want = out["rise" if i % 2 == 0 else "fall"]
+        if e["changes"][1:] != want[1:]:
+            raise SystemExit(f"edge {i} differs from the first cycle")
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("spec")
@@ -52,6 +72,8 @@ def main(argv=None) -> int:
     ap.add_argument("--y0", type=int)
     ap.add_argument("--y1", type=int)
     ap.add_argument("--out")
+    ap.add_argument("--timeline", nargs=2, metavar=("FILE", "KEY"),
+                    help="merge each edge's column changes (first cycle; every cycle must match) into FILE under KEY")
     a = ap.parse_args(argv)
     spec = load(path_of(a.spec))
     test = next(t for t in spec.tests if t["name"] == a.test)
@@ -118,6 +140,11 @@ def main(argv=None) -> int:
             last = key
     for msg in failures:
         print("FAIL", msg)
+    if a.timeline:
+        path, key = Path(a.timeline[0]), a.timeline[1]
+        doc = json.loads(path.read_text()) if path.exists() else {}
+        doc[key] = timeline(frames)
+        path.write_text(json.dumps(doc, indent=1) + "\n")
     if a.out:
         Path(a.out).write_text(json.dumps({"spec": a.spec, "test": a.test, "server": a.server, "cells": cells,
                                            "frames": frames, "failures": failures}))

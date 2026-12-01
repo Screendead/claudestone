@@ -14,10 +14,13 @@ driver-level schedule (stack.schedule) asks for, shifted by one constant per inp
 """
 
 from dataclasses import dataclass, field
+import json
 from itertools import product
+from pathlib import Path
 
 from redstone.build import Build
 from redstone.fileformat import Spec
+from redstone.rotate import rotate_pos, rotate_state
 from scripts.extender import stack
 
 Y_B = -10   # board: trunks, taps, staircase feet
@@ -350,43 +353,122 @@ class Layout:
         return b
 
 
-def full_spec(p: Params, lever: bool, name: str, cycles: int = 3, hold: int = 200) -> tuple[Spec, "Layout"]:
-    """The whole build, input on a lever (clicked like a player) or behind a fixture repeater."""
+
+TIMELINE = Path(__file__).with_name("timeline.json")
+CODE = {"M": "moving_piston", "E": "sticky_piston[facing=up,extended=true]",
+        "p": "sticky_piston[facing=up,extended=false]", "h": "piston_head[facing=up,type=sticky]",
+        "H": "honey_block", "Q": "quartz_block", "O": "obsidian", ".": "air"}
+COLUMN_Y0 = -9  # the timeline's columns start at the obsidian under P1
+
+
+def chunks(conds, limit=900):
+    out, cur = [], ""
+    for c in conds:
+        if cur and len(cur) + len(c) + 1 > limit:
+            out.append(cur)
+            cur = ""
+        cur = f"{cur} {c}".strip()
+    return out + ([cur] if cur else [])
+
+
+def full_spec(p: Params, lever: bool, name: str, turns: int = 0, cycles: int = 3) -> tuple[Spec, "Layout"]:
+    """The whole build, its input a lever (clicked as a player does) or a fixture repeater, turned
+    `turns` quarter turns. Its test runs `cycles` full cycles and checks, at every tick where the column
+    changes and the tick before, every column cell against the timeline the game gave (timeline.json);
+    at rest it checks every repeater's state, that nothing stands above the floor outside the column,
+    and that nothing has moved 100 ticks later."""
     lay = Layout(p).build().solve()
-    blocks = lay.states() | stack.column(True)
-    xs = [q[0] for q in blocks]
-    zs = [q[2] for q in blocks]
+    design = lay.states() | stack.column(True)
+    xs = [q[0] for q in design]
+    zs = [q[2] for q in design]
     floor = {}
     for x in range(min(xs), max(xs) + 1):
         for z in range(min(zs), max(zs) + 1):
             if (x, z) != (0, 0):
                 floor[(x, stack.FLOOR, z)] = "obsidian" if abs(x) + abs(z) == 1 else "quartz_block"
-    blocks |= floor
     zi = lay.z_in
-    extra = {(0, Y_D, zi + 1): "lever[face=wall,facing=south]"} if lever else {
-        (0, Y_D, zi + 1): "repeater[facing=south,delay=1]", (0, Y_D - 1, zi + 1): "stone"}
-    blocks |= extra
-    allc = list(blocks) + [(0, Y_D, zi + 2)]
+    lever_cell, in_cell = (0, Y_D, zi + 1), (0, Y_D, zi + 2)
+    extra = {lever_cell: "lever[face=wall,facing=south]"} if lever else {
+        lever_cell: "repeater[facing=south,delay=1]", (0, Y_D - 1, zi + 1): "stone"}
+    R = lambda q: rotate_pos(q, turns)
+    blocks = {R(q): rotate_state(st, turns) for q, st in (design | floor | extra).items()}
+    allc = list(blocks) + [R(in_cell)]
     lo = [min(c[i] for c in allc) for i in range(3)]
-    at = lambda q: (q[0] - lo[0], q[1] - lo[1], q[2] - lo[2])
+    at = lambda q: (lambda r: (r[0] - lo[0], r[1] - lo[1], r[2] - lo[2]))(R(q))
     spec = Spec(name, Build(), description=(
-        "A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every "
-        "piston and wire stays below the floor; " + ("a lever" if lever else "a repeater") + " is the input."))
-    for q, st in blocks.items():
-        spec.build.place(at(q), st)
+        "A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every piston "
+        f"and wire stays below the floor. Retraction 174 gt, extension 58 gt after the {'lever click' if lever else 'input repeater'}."
+        + (f" Turned {90 * turns} degrees." if turns else "")))
+    for q, st in (design | floor | extra).items():
+        spec.build.place(at(q), rotate_state(st, turns))
     spec.fixtures |= {at(q) for q in floor}
     if lever:
-        spec.named["lever"] = at((0, Y_D, zi + 1))
+        spec.named["lever"] = at(lever_cell)
     else:
         spec.fixtures |= {at(q) for q in extra}
-        spec.named["rep"] = at((0, Y_D, zi + 1))
-        spec.inputs["in"] = at((0, Y_D, zi + 2))
+        spec.named["rep"] = at(lever_cell)
+        spec.inputs["in"] = at(in_cell)
     for n, (rep, _, _) in stack.DRIVERS.items():
         spec.named[f"t_{n}"] = at(rep)
-    spec.origin_offset = lo
-    toggle = (lambda on: {"use": "lever"}) if lever else (lambda on: {"drive": {"in": int(on)}})
-    steps = []
-    for _ in range(cycles):
-        steps += [toggle(True), {"wait": hold}, toggle(False), {"wait": hold}]
-    spec.tests = [{"name": f"{cycles} cycles", "settle": 20, "steps": steps}]
+    spec.tests = [{"name": f"{cycles} cycles", "settle": 20,
+                   "steps": [{"repeat": {"times": cycles, "steps": cycle_steps(spec, lay, lever, at, design)}}]}]
     return spec, lay
+
+
+def cycle_steps(spec, lay, lever, at, design) -> list:
+    tl = json.loads(TIMELINE.read_text())["lever" if lever else "repeater"]
+    cell = lambda y: "~{} ~{} ~{}".format(*at((0, y, 0)))
+    column = lambda col: chunks([f"if block {cell(COLUMN_Y0 + i)} {CODE[c]}" for i, c in enumerate(col)])
+    # every repeater and the comparator at rest: on along the input's chains when the input is on
+    on_segs = {"iline", "row_up", "row_dn", "gen_rear", "gen_side"} | {
+        sg for sg in lay.seg if sg.startswith(("gap_up", "gap_dn", "ex_u", "ex_d"))}
+    on_reps = {q for sg in on_segs for q in lay.seg[sg]} | {
+        stack.DRIVERS[n][0] for n in stack.DRIVERS if n[0] in "ud"}
+    reps = [q for q, st in design.items() if st.startswith("repeater")]
+
+    def rest(rising):
+        conds = [f"if block ~{a} ~{b} ~{c} repeater[powered={'true' if rising and q in on_reps else 'false'}]"
+                 for q in reps for a, b, c in [at(q)]]
+        conds.append("if block ~{} ~{} ~{} comparator[powered=false]".format(*at((0, Y_D, 0))))
+        return [{"check": c} for c in chunks(conds)]
+
+    def above_floor():
+        # every cell above the floor except the column's own: air (compared with the empty sky 40 above)
+        xs = [q[0] for q in design]
+        zs = [q[2] for q in design]
+        y0, y1 = stack.FLOOR + 1, stack.FLOOR + 5
+        boxes = [((min(xs), y0, min(zs)), (-1, y1, max(zs))), ((1, y0, min(zs)), (max(xs), y1, max(zs))),
+                 ((0, y0, min(zs)), (0, y1, -1)), ((0, y0, 1), (0, y1, max(zs)))]
+        out = []
+        for a, b in boxes:
+            pa, pb = at(a), at(b)
+            lo = [min(u, v) for u, v in zip(pa, pb)]
+            hi = [max(u, v) for u, v in zip(pa, pb)]
+            out.append({"check": "if blocks ~{} ~{} ~{} ~{} ~{} ~{} ".format(*lo, *hi)
+                        + "~{} ~{} ~{} all".format(lo[0], lo[1] + 40, lo[2])})
+        return out
+
+    steps = []
+    for rising, hold in ((True, 200), (False, 300)):
+        changes = tl["rise" if rising else "fall"]
+        steps.append({"use": "lever"} if lever else {"drive": {"in": int(rising)}})
+        now = 0
+        if not lever:
+            steps.append({"wave": {"rep": "001" if rising else "110"}})
+            now = 3
+        state = dict((t, col) for t, col in changes)
+        ticks = sorted({t for t, _ in changes[1:]} | {t - 1 for t, _ in changes[1:]})
+        end = changes[-1][0]
+        ticks = sorted(set(ticks) | set(range(end, end + 6)) | {end + 100})
+        col = changes[0][1]
+        for t in ticks:
+            col = max(((tt, c) for tt, c in changes if tt <= t), default=(0, changes[0][1]))[1]
+            if t < now:
+                continue
+            if t > now:
+                steps.append({"wait": t - now})
+                now = t
+            steps += [{"check": c} for c in column(col)]
+        steps += rest(rising) + above_floor()
+        steps.append({"wait": hold - now})
+    return steps
