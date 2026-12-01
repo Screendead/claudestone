@@ -193,6 +193,17 @@ impl Sim {
         crate::blocks::piston::fire(&mut self.level, pos(p), extend)
     }
 
+    /// Queue a piston event at `p` for when a piston lands there during the next tick, as power
+    /// would fire it from its placement check. Events still waiting after that tick are dropped.
+    fn fire_on_landing(&mut self, p: (i32, i32, i32), extend: bool) {
+        self.level.on_landing.push((pos(p), extend));
+    }
+
+    /// The fire_on_landing events no piston took up, cleared: [(pos, extend)].
+    fn take_unlanded(&mut self) -> Vec<((i32, i32, i32), bool)> {
+        std::mem::take(&mut self.level.on_landing).into_iter().map(|(p, e)| ((p.x, p.y, p.z), e)).collect()
+    }
+
     #[getter]
     fn game_time(&self) -> i64 {
         self.level.game_time
