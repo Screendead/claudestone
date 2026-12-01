@@ -434,25 +434,31 @@ STOPS = [5, 12, 20, 33, 47]
 
 
 def microscope_gate(sats: list[str], count: int) -> int:
-    """The same cases on a server with the agent listing every tick and on one without it: the
-    frames must be the same in every cell and the saved worlds the same at each checkpoint, and
-    there the agent's pending block ticks must be the region files', in their order."""
+    """The same cases on a server with the agent listing and logging every tick and on one
+    without it: the frames must be the same in every cell and the saved worlds the same at
+    each checkpoint, there the agent's pending block ticks must be the region files', in their
+    order, and the scheduled ticks its log shows run must be the ones it listed, in their order."""
     with_agent, without = sats[:2]
     if not microscope.loaded(with_agent) or microscope.loaded(without):
         print(f"{with_agent} must run with the agent and {without} without it")
         return 1
     began = time.time()
     summary = {"cases": 0, "frames_differ": 0, "escaped": 0, "checkpoints": 0, "saved_worlds_differ": 0, "checkpoints_with_ticks": 0,
-               "pending_ticks": 0, "agent_ticks_differ": 0, "first": []}
+               "pending_ticks": 0, "agent_ticks_differ": 0, "ticks_checked": 0, "ticks_skipped": 0, "ticks_out_of_order": 0,
+               "scheduled_ticks_run": 0, "events": 0, "first": []}
     for seed in range(900, 900 + -(-count // 1000)):
         cases = generate.batch(seed, min(1000, count - summary["cases"]))
         groups = [list(range(i, min(i + 250, len(cases)))) for i in range(0, len(cases), 250)]
-        jobs = {sat: {"cases": cases, "runs": [{"cases": group, "microscope": sat == with_agent, "checkpoints": STOPS}
+        jobs = {sat: {"cases": cases, "runs": [{"cases": group, "microscope": sat == with_agent and "check", "checkpoints": STOPS}
                                                for group in groups]}
                 for sat in (with_agent, without)}
         reports = client.fan(jobs)
         for n, group in enumerate(groups):
             a, b = (reports[sat]["runs"][n] for sat in (with_agent, without))
+            for key, value in a["agent"].items():
+                summary[key] += value
+            if a["agent"]["ticks_out_of_order"]:
+                summary["first"].append(["run order", seed, n])
             for i in group:
                 summary["cases"] += 1
                 summary["escaped"] += a["traces"][str(i)]["escaped"] is not None
@@ -472,7 +478,8 @@ def microscope_gate(sats: list[str], count: int) -> int:
         print(f"seed {seed}: {summary}", flush=True)
     summary |= {"first": summary["first"][:10], "seconds": round(time.time() - began, 1),
                 "pass": summary["cases"] == count and not summary["frames_differ"] and not summary["saved_worlds_differ"]
-                        and not summary["agent_ticks_differ"] and summary["checkpoints_with_ticks"] > 0}
+                        and not summary["agent_ticks_differ"] and summary["checkpoints_with_ticks"] > 0
+                        and not summary["ticks_out_of_order"] and summary["scheduled_ticks_run"] > 0}
     save(DATA / "results" / "microscope.json", summary)
     print(json.dumps(summary, indent=1))
     return 0 if summary["pass"] else 1
