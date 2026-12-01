@@ -289,9 +289,9 @@ gate0 reads d through one dust at its back and subtracts s on its side |
 | door16_quart_slice4 | 74x22x46 | 74888 | 4829 | - | piston_based, entityless | QUART-seamless in-plane piston door slice: 4 row pairs (rows 4-11), 5 columns per half, both halves, one input |
 | door16_shuttle_band | 9x4x6 | 216 | 22 | - | piston_based, entityless | One shuttle band for an in-plane 16x16 door |
 | door_2x2_flush_harness_check | 12x4x4 | 192 | 56 | - |  | Harness check for door tests |
-| extender_up4_plain_drivers | 3x8x3 | 72 | 32 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block on the top piston): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 8 gt) |
+| extender_up4_plain_drivers | 3x8x3 | 72 | 32 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block on the top piston): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 12 gt) |
 | extender_up4_rod | 38x14x39 | 20748 | 711 | - |  | A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every piston and wire stays below the floor |
-| extender_up4_rod_drivers | 3x10x3 | 90 | 36 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block carried on a 4-block honey rod): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 8 gt) |
+| extender_up4_rod_drivers | 3x10x3 | 90 | 36 | - |  | Driver level of a fast upward 4-block sticky-piston extender (block carried on a 4-block honey rod): 13 repeaters into the column, each fed by a harness input on its own schedule (spacing 12 gt) |
 | extender_up4_rod_lever | 38x14x40 | 21280 | 712 | - |  | A fast upward 4-block sticky-piston extender: the block rides a 4-block honey rod, so every piston and wire stays below the floor |
 | ref_legden_fastest_10x10 | 44x22x14 | 13552 | 8616 | - | piston_based, observer_based, entityless | Our rebuild of a published door: LegDen's fastest 10x10 seamless piston door (video https://youtu.be/bZtwoJV967k, finished 02.06.2026; layout inspiration credited by LegDen to JensundLars, parkertoo and FPSL), block for block from LegDen's downloadable world (Java 1.21.11), saved open: 8,516 blocks in 44x22x14, of which 1843 observers, 1055 sticky pistons, 629 pistons |
 

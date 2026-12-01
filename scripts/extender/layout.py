@@ -481,7 +481,8 @@ def cycle_steps(spec, lay, lever, at, design, reload: bool = False) -> list:
             steps += [{"check": c} for c in column(col)]
         steps += rest(rising) + above_floor()
         if reload:
-            # unload every chunk (a satellite has no players), check one is gone, load the build back and
+            # Satellites only: `forceload remove all` on main would drop every plot's forceload, so this test
+            # stays out of the library. Unload every chunk (a satellite has no players), check one is gone, load the build back and
             # check the column and every repeater again a tick and 100 ticks later
             hi = [max(q[i] for q in spec.build.blocks) for i in range(3)]
             probe = "~{} ~{} ~{}".format(*at((0, -8, 0)))
