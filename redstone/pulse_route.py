@@ -125,6 +125,7 @@ class Problem:
     free: set = field(default_factory=set)
     env_updates: dict = field(default_factory=dict)  # tick -> cells updated by the motion
     notes: list = field(default_factory=list)
+    seeds: list = field(default_factory=list)        # wiring kept from the spec
 
     def state(self, p: Pos, t: int) -> str:
         if p in self.static:
@@ -165,12 +166,67 @@ def _region_box(spec, region_arg, grow):
     return lo, hi
 
 
-def load_problem(spec_path, schedule, region=None, grow=1) -> Problem:
+WIRING = ("observer", "note_block", "repeater", "comparator", "redstone_wire", "redstone_torch",
+          "redstone_wall_torch", "redstone_block", "target")
+
+
+def strip(spec) -> tuple[fileformat.Spec, list]:
+    """The spec without its wiring (pistons, the doorway, the hallway's surface, fixtures, and
+    non-wiring blocks on a piston's line stay), and the wiring taken out as router elements
+    (blocks of a kind the router does not place are left out of both and named in the second
+    list as strings)."""
+    import copy
+    out = copy.deepcopy(spec)
+    frame, hallway, surface = geometry(spec.door)
+    material = {m.removeprefix("minecraft:") for m in spec.door.get("surface") or []}
+    keep = set(frame) | set(spec.fixtures) | {p for p in surface if bare(spec.build.blocks.get(p, "air")) in material}
+    lines = set()
+    for p, s in spec.build.blocks.items():
+        name, props = parse_state(s)
+        if name.removeprefix("minecraft:") in PISTONS:
+            keep.add(p)
+            lines.update(add(p, STEP[props.get("facing", "north")], k) for k in range(1, 14))
+    for p, s in spec.build.blocks.items():
+        b = bare(s)
+        if p in lines and b not in WIRING and not b.endswith("trapdoor"):
+            keep.add(p)
+    out.build = Build()
+    seeds = []
+    for p, s in spec.build.blocks.items():
+        if p in keep:
+            out.build.place(p, s)
+            continue
+        b, props = parse_state(s)
+        b = b.removeprefix("minecraft:")
+        if b == "observer":
+            seeds.append(El("obs", p, STEP[props.get("facing", "south")]))
+        elif b == "repeater":
+            seeds.append(El("rep", p, STEP[props["facing"]], int(props.get("delay", 1))))
+        elif b == "note_block":
+            seeds.append(El("note", p))
+        elif b == "iron_trapdoor":
+            seeds.append(El("trap", p))
+        elif is_conductor(s):
+            seeds.append(El("stone", p))
+        else:
+            seeds.append(f"{s} @{p}")
+    return out, seeds
+
+
+def load_problem(spec_path, schedule, region=None, grow=1, seeded=False) -> Problem:
     """Replay `schedule` (timing's {"events": [...]}, absolute ticks of a door_cycle) on the spec
-    with every piston scripted, and read the targets, the motion and the free cells from it."""
+    with every piston scripted, and read the targets, the motion and the free cells from it.
+    With `seeded`, wiring already in the spec is taken out first and kept in `prob.seeds`, for
+    the router to build on."""
     from scripts import timing
 
     spec = fileformat.load(spec_path)
+    seeds = []
+    if seeded:
+        spec, seeds = strip(spec)
+        bad = [x for x in seeds if isinstance(x, str)]
+        if bad:
+            raise SystemExit("the router cannot keep these wiring blocks: " + ", ".join(bad))
     if not spec.door or not spec.door.get("repeater"):
         raise SystemExit(f"{spec.name}: the router needs a door spec with an input behind a fixture repeater")
     src = spec.named[spec.door["repeater"]]
@@ -198,6 +254,8 @@ def load_problem(spec_path, schedule, region=None, grow=1) -> Problem:
     prob.events = [(e.tick, e.pos, e.kind == 0) for e in run.events]
     _targets(prob)
     _free(prob)
+    prob.seeds = [e for e in seeds if e.pos in prob.free]
+    prob.free -= {e.pos for e in seeds}
     return prob
 
 
@@ -302,6 +360,7 @@ class Model:
             for t in tg.ticks:
                 self.target_at[(t, tg.pos)] = (i, tg.extend)
         self.event_at = {(t, p): ext for t, p, ext in prob.events}
+        self._emit = {}
         self.windows = []
         for kind, a, b, zero in prob.ops:
             self.windows.append((zero, b))
@@ -315,6 +374,35 @@ class Model:
         if key not in self.cond:
             self.cond[key] = bare(s) != "air" and is_conductor(s)
         return self.cond[key]
+
+    def emit_fault(self, src: Pos, o: Pos, rel: int, cond=None, length=2) -> bool:
+        """Whether `src` powering cell o from rel to rel+length in every operation would power a
+        resting piston that should not move then (o conductive per the replay, or `cond`)."""
+        key = (src, o, rel, cond, length)
+        if key in self._emit:
+            return self._emit[key]
+        bad = False
+        for kind, a, b, zero in self.p.ops:
+            for tick in range(zero + rel, zero + rel + length):
+                c = self.conductive(o, tick, {}) if cond is None else cond
+                cells = {o, add(o, DOWN)}
+                if c:
+                    cells |= {q for n in nbrs(o) for q in (n, add(n, DOWN))}
+                for x in cells:
+                    pa = self.p.piston_at(x, tick - 1)
+                    if pa is None or pa[1]:
+                        continue
+                    facing = pa[0]
+                    direct = (o == x and src != add(x, facing)) or (c and o in nbrs(x) and o != add(x, facing))
+                    qc = (o == add(x, UP)) or (c and o in nbrs(add(x, UP)) and o != x)
+                    if not (direct or qc):
+                        continue
+                    want = self.target_at.get((tick, x))
+                    if want is not None and want[1] or (tick, x) in self.event_at or self.blocked(x, facing, tick):
+                        continue
+                    bad = True
+        self._emit[key] = bad
+        return bad
 
     def blocked(self, p: Pos, facing: Pos, t: int) -> bool:
         """Whether an extension at p would fail to push (an immovable block in the line, as it stands after tick t)."""
@@ -434,7 +522,7 @@ class Model:
                         want = self.target_at.get((t + 1, x))
                         if want is not None and pw == want[1]:
                             hits[want[0]].add(t + 1)
-                        elif pw and (t + 1, x) not in self.event_at:
+                        elif pw and (t + 1, x) not in self.event_at and not self.blocked(x, facing, t + 1):
                             faults.append((t, x, "powered as it lands"))
                         continue
                     want = self.target_at.get((t, x))
@@ -451,6 +539,13 @@ class Model:
                         faults.append((t, x, f"{'powered' if pw else 'unpowered'} while "
                                              f"{'extended' if extended else 'retracted'}"))
         served = {i for i, ts in hits.items() if set(prob.targets[i].ticks) <= ts}
+        # a retraction counts only once the extension before it is served
+        last_ext = {}
+        for i, tg in enumerate(prob.targets):
+            if tg.extend:
+                last_ext[tg.pos] = i
+            elif i in served and last_ext.get(tg.pos) not in served:
+                served.discard(i)
         missing = {i: "no update with the right power" for i in range(len(prob.targets)) if i not in served}
         return Outcome(served, faults, dict(changes), missing)
 
@@ -460,8 +555,9 @@ class Model:
 @dataclass(order=True)
 class _Node:
     cost: float
-    tick: int
+    tie: float
     seq: int
+    tick: int = field(compare=False)
     pos: Pos = field(compare=False)
     el: El | None = field(compare=False)
     parent: "_Node | None" = field(compare=False)
@@ -484,13 +580,23 @@ class Router:
         self.rng = random.Random(seed)
         self.banned: set = set()
         self.out_cost = out_cost  # extra cost for a cell outside the fixed parts' box
+        self.group_tries = 12
+        self.reserved, self.reserve_cost = set(), 3.0
         fixed = [q for q in prob.spec.build.blocks if q not in prob.spec.fixtures]
         self.box = (tuple(min(q[i] for q in fixed) for i in range(3)), tuple(max(q[i] for q in fixed) for i in range(3)))
 
     def cell_cost(self, q: Pos) -> float:
         lo, hi = self.box
         inside = all(lo[i] <= q[i] <= hi[i] for i in range(3))
-        return 1.0 + (0 if inside else self.out_cost)
+        return 1.0 + (0 if inside else self.out_cost) + (self.reserve_cost if q in self.reserved else 0)
+
+    def reserve(self, served, current):
+        """Charge for the cells beside the pistons of targets still unserved (their only feeds)."""
+        self.reserved = set()
+        mine = {self.p.targets[current].pos} | {self.p.targets[j].pos for j in self.siblings(current)}
+        for j, tg in enumerate(self.p.targets):
+            if tg.extend and j not in served and tg.pos not in mine:
+                self.reserved |= {q for z in (tg.pos, add(tg.pos, UP)) for q in nbrs(z)} & self.p.free
 
     def sturdy(self, q: Pos, used: dict) -> bool:
         el = used.get(q)
@@ -509,44 +615,78 @@ class Router:
         for e in els:
             if e.kind == "stone":
                 continue
-            ts = outcome.changes.get(e, [])
+            ts = outcome.changes.get(e, [])[0::2]  # every element starts off: these are its rises
             first = self.p.ops[0]
             for t in ts:
                 if first[1] <= t <= first[2]:
                     out.append((e.pos, t - zero, e))
         return out
 
-    def route_target(self, els, base, i, max_expand=40000):
-        """Cheapest new elements that make target i served without new faults, or None."""
+    def route_target(self, els, base, i, max_expand=30000, accept=None, require=None):
+        """Cheapest new elements that make target i served without new faults, or None. A* over
+        (cell, tick, element) from every tap; the heuristic is the cells still needed to reach the
+        piston's neighbourhood and to spend the remaining ticks (8 a cell at most, a repeater)."""
         prob, tg = self.p, self.p.targets[i]
         used = {e.pos: e for e in els}
         T = tg.rel
+        partner = next((j for j, o in enumerate(prob.targets) if j > i and o.pos == tg.pos and not o.extend), None)
+        goal_ticks = {T, T - 1}
+        zone = {tg.pos, add(tg.pos, UP)}
+        near = {q for z in zone for q in nbrs(z)} | zone
+
+        def h(pos, t):
+            d = min(sum(abs(a - b) for a, b in zip(pos, q)) for q in near)
+            return max(d, (T - 1 - t + 7) // 8)
         heap, seq = [], 0
         best = {}
         for pos, t, e in self.taps(els, base):
             if t <= T - 2:
-                heapq.heappush(heap, _Node(0.0, t, seq, pos, e, None))
+                heapq.heappush(heap, _Node(h(pos, t), self.rng.random(), seq, t, pos, e, None))
                 seq += 1
         n_base_faults = len(base.faults)
-        tried = 0
+        merges = {x.pos: ds for x in els if x.kind in ("note", "trap")
+                  if (ds := downstream(els, x).get(tg.pos))}
+        # observers already placed that watch an empty cell: whatever changes there sets them off
+        dangling = {}
+        for w in els:
+            if w.kind == "obs" and w.watch not in used and w.watch in prob.free:
+                ds = downstream(els + [El("trap", w.watch)], El("trap", w.watch)).get(tg.pos)
+                if ds:
+                    dangling[w.watch] = dangling.get(w.watch, set()) | ds
+        tried = accepts = 0
         while heap and tried < max_expand:
             node = heapq.heappop(heap)
             tried += 1
+            g = node.cost - h(node.pos, node.tick)
             path = _path(node)
             on_path = {q.pos for q in path}
-            for nxt in self._expand(node, used, on_path, T):
-                key = (nxt.pos, nxt.tick, nxt.added)
+            for nxt in self._expand(node, used, on_path, T, g):
+                key = (nxt.pos, nxt.tick, nxt.el, node.pos)
                 if best.get(key, 1e9) <= nxt.cost:
                     continue
                 best[key] = nxt.cost
                 nxt.seq = seq
                 seq += 1
                 cand = _path(nxt)
-                if nxt.tick == T and self._may_serve(cand, tg, used):
+                merge = (nxt.el.kind == "obs" and nxt.el.out in merges and (T - nxt.tick in merges[nxt.el.out]
+                                                                             or T - 1 - nxt.tick in merges[nxt.el.out])
+                         or nxt.pos in dangling and (T - nxt.tick in dangling[nxt.pos] or T - 1 - nxt.tick in dangling[nxt.pos]))
+                if (merge or nxt.tick in goal_ticks and self._may_serve(cand, tg, used)) :
                     out = self.model.run(els + cand)
-                    if i in out.served and base.served <= out.served and len(out.faults) <= n_base_faults:
-                        return cand, out
+                    if (i in out.served and (partner is None or partner in out.served) and base.served <= out.served
+                            and len(out.faults) <= n_base_faults):
+                        if require is not None and not require(els + cand, out):
+                            continue
+                        if accept is None:
+                            return cand, out
+                        more = accept(els + cand, out)
+                        if more is not None:
+                            return cand + more[0], more[1]
+                        accepts += 1
+                        if accepts >= self.group_tries:
+                            return None
                 if nxt.tick < T:
+                    nxt.cost += h(nxt.pos, nxt.tick)
                     heapq.heappush(heap, nxt)
         return None
 
@@ -569,7 +709,7 @@ class Router:
     def _ok_cell(self, q, used, on_path):
         return q in self.p.free and q not in used and q not in on_path
 
-    def _expand(self, node, used, on_path, T):
+    def _expand(self, node, used, on_path, T, g):
         c, t = node.pos, node.tick
         out = []
         cand_kind = node.el.kind if node.el is not None else "source"
@@ -581,10 +721,10 @@ class Router:
             if obs in self.banned:
                 continue
             o = obs.out
-            if o in on_path:
+            if o in on_path or self.model.emit_fault(n, o, t + 2):
                 continue
-            base_cost = node.cost + self.cell_cost(n)
-            out.append(_Node(base_cost, t + 2, 0, n, obs, node, (obs,)))
+            base_cost = g + self.cell_cost(n)
+            out.append(_Node(base_cost, self.rng.random(), 0, t + 2, n, obs, node, (obs,)))
             if o in used and used[o].kind in ("note", "trap"):
                 continue  # feeding an existing note block: the observer alone, above
             if not self._ok_cell(o, used, on_path | {n}):
@@ -593,10 +733,11 @@ class Router:
                 if kind not in self.kinds:
                     continue
                 el = El(kind, o)
-                if el in self.banned or kind == "note" and add(o, DOWN) in self.p.states:
+                if el in self.banned or kind == "note" and (add(o, DOWN) in self.p.states
+                                                            or self.model.emit_fault(n, o, t + 2, cond=True)):
                     continue
-                out.append(_Node(base_cost + self.cell_cost(o), t + 2, 0, o, el, node, (el, obs)))
-            if "rep" in self.kinds:
+                out.append(_Node(base_cost + self.cell_cost(o), self.rng.random(), 0, t + 2, o, el, node, (el, obs)))
+            if "rep" in self.kinds and d[1] == 0:
                 below = add(o, DOWN)
                 support = self.sturdy(below, used) or below == n
                 extra = ()
@@ -608,16 +749,87 @@ class Router:
                         if t + 2 + 2 * dl > T:
                             break
                         rep = El("rep", o, neg(d), dl)
-                        if rep in self.banned:
+                        if rep in self.banned or self.model.emit_fault(o, rep.out, t + 2 + 2 * dl, length=max(2, 2 * dl)):
                             continue
                         cost = base_cost + self.cell_cost(o) + sum(self.cell_cost(x.pos) for x in extra)
-                        out.append(_Node(cost, t + 2 + 2 * dl, 0, o, rep, node, (rep, *extra, obs)))
-        # a note block powered by a strongly powered note block beside it: no delay, no strength
+                        out.append(_Node(cost, self.rng.random(), 0, t + 2 + 2 * dl, o, rep, node, (rep, *extra, obs)))
+        if node.parent is None and node.el is not None and node.el.kind == "obs":
+            # a note block or trapdoor on the output of an observer already placed
+            o = node.el.out
+            for kind in ("note", "trap"):
+                el = El(kind, o)
+                if (kind in self.kinds and self._ok_cell(o, used, on_path) and el not in self.banned
+                        and not (kind == "note" and (add(o, DOWN) in self.p.states
+                                                     or self.model.emit_fault(c, o, t, cond=True)))):
+                    out.append(_Node(g + self.cell_cost(o), self.rng.random(), 0, t, o, el, node, (el,)))
+        if node.el is not None and node.el.kind == "note" and "trap" in self.kinds:
+            # an iron trapdoor beside a strongly powered note block: no delay, conducts nothing
+            for d in DIRS:
+                n = add(c, d)
+                el = El("trap", n)
+                if self._ok_cell(n, used, on_path) and el not in self.banned:
+                    out.append(_Node(g + self.cell_cost(n), self.rng.random(), 0, t, n, el, node, (el,)))
         return out
+
+    def siblings(self, i):
+        """Later extend targets of the same piston (the same cell, or a cell it moves to along its
+        facing). Its pulses are best fed through one merge point, so they are routed together."""
+        tg = self.p.targets[i]
+        same = self.piston_cells(tg.pos)
+        return [j for j, o in enumerate(self.p.targets) if o.extend and o.rel > tg.rel and o.pos in same]
+
+    def piston_cells(self, p):
+        """Cells along p's piston's axis that a piston of the same facing stands in, never at the same
+        tick as p's: where that piston goes."""
+        prob = self.p
+        ticks = range(prob.ticks + 1)
+        mine = {t: prob.piston_at(p, t) for t in ticks}
+        face = next((v[0] for v in mine.values() if v), None)
+        out = {p}
+        if face is None:
+            return out
+        for k in (-2, -1, 1, 2):
+            q = add(p, face, k)
+            theirs = {t: prob.piston_at(q, t) for t in ticks}
+            if any(v and v[0] == face for v in theirs.values()) and not any(mine[t] and theirs[t] for t in ticks):
+                out.add(q)
+        return out
+
+    def route_one(self, els, out, i, depth=0):
+        """Route target i; if its piston fires again later, through a note block or trapdoor whose
+        downstream reaches the piston, and only if its later pulses then route too (each merging
+        into that point or tapping anywhere)."""
+        sib = [j for j in self.siblings(i) if j not in out.served]
+        if sib and depth < 3:
+            cells = self.piston_cells(self.p.targets[i].pos)
+
+            T = self.p.targets[i].rel
+            zero = self.p.ops[0][3]
+
+            def require(all_els, out2):
+                for x in all_els:
+                    if x.kind in ("note", "trap"):
+                        ds = downstream(all_els, x)
+                        for r in out2.changes.get(x, [])[0::2]:
+                            if any(r - zero + d in (T, T - 1) for c in cells for d in ds.get(c, ())):
+                                return True
+                return False
+
+            def accept(els2, out2):
+                j = next((j for j in sib if j not in out2.served), None)
+                if j is None:
+                    return [], out2
+                return self.route_one(els2, out2, j, depth + 1)
+            tries, self.group_tries = self.group_tries, (6, 3, 2)[depth]
+            got = self.route_target(els, out, i, accept=accept, require=require, max_expand=(30000, 6000, 3000)[depth])
+            self.group_tries = tries
+            if got is not None:
+                return got
+        return self.route_target(els, out, i, max_expand=30000 if depth == 0 else 4000)
 
     def route(self, order=None, els=None, log=None):
         prob = self.p
-        els = list(els or [])
+        els = list(els if els is not None else prob.seeds)
         out = self.model.run(els)
         todo = [i for i, tg in enumerate(prob.targets) if tg.extend]
         if order is not None:
@@ -626,7 +838,8 @@ class Router:
         for i in todo:
             if i in out.served:
                 continue
-            got = self.route_target(els, out, i)
+            self.reserve(out.served, i)
+            got = self.route_one(els, out, i)
             if got is None:
                 failed[i] = "no path"
                 if log:
@@ -637,6 +850,39 @@ class Router:
             if log:
                 log(f"  {prob.targets[i].label()}: +{len(cand)} " + " ".join(e.label() for e in reversed(cand)))
         return els, out, failed
+
+
+def downstream(els, start: El) -> dict:
+    """Piston cell -> ticks after `start` changes that the wiring downstream of it powers that cell
+    (directly, through a strongly powered conductor, or by quasi-connectivity on the cell above)."""
+    watchers = defaultdict(list)
+    at = {e.pos: e for e in els}
+    for e in els:
+        if e.kind == "obs":
+            watchers[e.watch].append(e)
+    out = defaultdict(set)
+
+    def deliver(cells, d):
+        for q in cells:
+            out[q].add(d)
+            out[add(q, DOWN)].add(d)
+    seen = set()
+    todo = [(start, 0)]
+    while todo:
+        e, d = todo.pop()
+        if (e, d) in seen or d > 80:
+            continue
+        seen.add((e, d))
+        if e.kind == "note":
+            deliver(nbrs(e.pos), d)
+        for w in watchers.get(e.pos, ()):
+            o = w.out
+            deliver([o], d + 2)
+            x = at.get(o)
+            if x is not None and x.kind in ("note", "trap"):
+                todo.append((x, d + 2))
+            todo.append((w, d + 2))
+    return out
 
 
 # ---- verification on redsim ------------------------------------------------------------------------
@@ -652,12 +898,63 @@ def with_wiring(prob: Problem, els, name=None) -> fileformat.Spec:
 
 
 def verify(prob: Problem, els):
-    """Run the wired build unscripted on redsim. (events by target, extra events, run, test errors)."""
+    """Run the wired build unscripted on redsim, as timing's door_cycle drives it. The run, with
+    `powered` (element -> ticks its powered property changed) and `sources` (tick, piston cell)
+    -> what powered it, for the piston events."""
     from scripts import timing
+    from redstone.plots import MAIN
     spec = with_wiring(prob, els)
-    test = next(t for t in spec.tests if "door_cycle" in t)
-    run = timing.simulate(spec, test)
-    return run, spec
+    watch = [e for e in els if e.kind != "stone"]
+
+    class Rig(timing.TimingRig):
+        def tick1(self):
+            super().tick1()
+            r, t = self.run_, self.run_.ticks
+            for e in watch:
+                v = "powered=true" in self.sim.get(self._at(e.pos))
+                if v != self.last.get(e, False):
+                    r.powered.setdefault(e, []).append(t)
+                self.last[e] = v
+            for ev in r.events:
+                if ev.tick == t:
+                    for q in (ev.pos, add(ev.pos, UP)):
+                        r.sources[(t, ev.pos)] = r.sources.get((t, ev.pos), []) + [
+                            tuple(a - o for a, o in zip(src, self.origin)) for src, via, path, n in self.sim.power_sources(self._at(q))]
+
+    size = tuple(max(a, b + 8) for a, b in zip(MAIN.size, spec.build.bounds()[1]))
+    rig = Rig(spec, size=size)
+    rig.last = {}
+    rig.run_.powered, rig.run_.sources = {}, {}
+    try:
+        timing.door_cycle(rig, spec)
+    except Exception as e:  # noqa: BLE001
+        rig.run_.error = f"redsim: {e}"
+    return rig.run_, spec
+
+
+def blame(prob: Problem, els, model_out: Outcome, run) -> list[El]:
+    """The elements to ban after a mismatch: the first element whose powered changes differ from
+    the model's, else the elements that powered the first wrong piston event."""
+    first = []
+    for e in els:
+        if e.kind == "stone":
+            continue
+        want = model_out.changes.get(e, [])
+        got = run.powered.get(e, [])
+        if want != got:
+            diff = next((a for a, b in zip(want + [10**9], got + [10**9]) if a != b), 10**9)
+            first.append((min(diff, 10**9), e))
+    if first:
+        first.sort(key=lambda x: x[0])
+        return [first[0][1]]
+    rows, extra = compare(prob, run)
+    by_pos = {e.pos: e for e in els}
+    for e in sorted(extra, key=lambda e: e.tick):
+        srcs = run.sources.get((e.tick, e.pos), [])
+        hit = [by_pos[q] for q in srcs if q in by_pos]
+        if hit:
+            return hit
+    return []
 
 
 def compare(prob: Problem, run):
@@ -683,3 +980,44 @@ def compare(prob: Problem, run):
         rows.append((tg, arr))
     extra = [e for e in run.events if (e.tick, e.pos) not in used]
     return rows, extra
+
+
+def solve(prob: Problem, kinds=("obs", "note", "trap", "rep"), tries=8, seconds=60.0, seed=0, log=None, out_cost=0.0):
+    """Route with restarts: targets that failed go first next time; every complete routing is run
+    on redsim and a mismatch bans the element at fault. The best (fewest unserved, then fewest
+    cells) routing, its model outcome and its redsim run."""
+    import time
+    t0 = time.time()
+    router = Router(prob, kinds, seed, out_cost)
+    prio = defaultdict(int)
+    heads = defaultdict(list)  # a target -> the earlier pulses of its piston, routed with it
+    for i, tg in enumerate(prob.targets):
+        if tg.extend:
+            for j in router.siblings(i):
+                heads[j].append(i)
+    best = None
+    for k in range(tries * 4):
+        if time.time() - t0 > seconds or k >= tries and best and best[0][0] == 0:
+            break
+        order = sorted((i for i, tg in enumerate(prob.targets) if tg.extend),
+                       key=lambda i: (-prio[i], prob.targets[i].rel, router.rng.random()))
+        els, out, failed = router.route(order)
+        for i in failed:
+            prio[i] += 1
+            for h in heads.get(i, ()):
+                prio[h] += 1
+        run, _ = verify(prob, els)
+        rows, extra = compare(prob, run)
+        off = sum(1 for tg, arr in rows if any(a != tg.rel for a in arr)) + len(extra)
+        score = (off, len(els))
+        if log:
+            log(f"try {k + 1}: {len(els)} cells, model serves {len(out.served)}/{len(prob.targets)}, "
+                f"redsim: {off} off" + (f", banned {len(router.banned)}" if router.banned else ""))
+        if best is None or score < best[0]:
+            best = (score, els, out, run)
+        if off and not failed:
+            for e in blame(prob, els, out, run):
+                router.banned.add(e)
+                if log:
+                    log(f"  ban {e.label()}")
+    return best[1], best[2], best[3]

@@ -28,32 +28,8 @@ from redstone import pulse_route as pr  # noqa: E402
 from redstone.door import geometry  # noqa: E402
 from redstone.harness import parse_state  # noqa: E402
 
-WIRING = ("observer", "note_block", "repeater", "comparator", "redstone_wire", "redstone_torch",
-          "redstone_wall_torch", "redstone_block", "target")
-
-
 def strip(spec) -> fileformat.Spec:
-    """Pistons, the doorway, the hallway's surface, fixtures, and non-wiring blocks on a piston's line."""
-    import copy
-    out = copy.deepcopy(spec)
-    frame, hallway, surface = geometry(spec.door)
-    material = {m.removeprefix("minecraft:") for m in spec.door.get("surface") or []}
-    keep = set(frame) | set(spec.fixtures) | {p for p in surface if pr.bare(spec.build.blocks.get(p, "air")) in material}
-    lines = set()
-    for p, s in spec.build.blocks.items():
-        name, props = parse_state(s)
-        if name.removeprefix("minecraft:") in pr.PISTONS:
-            keep.add(p)
-            f = pr.STEP[props.get("facing", "north")]
-            lines.update(pr.add(p, f, k) for k in range(1, 14))
-    for p, s in spec.build.blocks.items():
-        b = pr.bare(s)
-        if p in lines and b not in WIRING and not b.endswith("trapdoor"):
-            keep.add(p)
-    out.build = type(spec.build)()
-    for p, s in spec.build.blocks.items():
-        if p in keep:
-            out.build.place(p, s)
+    out, _ = pr.strip(spec)
     out.name = spec.name + "_stripped"
     out.description = (f"{spec.name} with its wiring taken out (python -m scripts.route --strip): the pistons, door, "
                        "hallway and input fixture, for scripts.route to wire again.")
