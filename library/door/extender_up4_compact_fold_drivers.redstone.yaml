@@ -80,128 +80,128 @@ tests:
   settle: 20
   steps:
   - drive: {u7: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u5: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u3: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u1: 1}
   - {wait: 60}
   - {check: 'if block ~2 ~1 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~2 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~3 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~4 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~5 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~6 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~7 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~8 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~9 ~1 honey_block if block ~2 ~10 ~1 honey_block if block ~2 ~11 ~1 honey_block if block ~2 ~12 ~1 quartz_block'}
   - drive: {u1: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {u3: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {p2: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p2: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 0}
-  - {wait: 8}
-  - drive: {p4: 1}
   - {wait: 4}
+  - drive: {p4: 1}
+  - {wait: 2}
   - drive: {p4: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u3: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u3: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u7: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {p6: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p6: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p4: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p4: 0}
   - {wait: 60}
   - {check: 'if block ~2 ~0 ~1 air if block ~2 ~1 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~2 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~3 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~4 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~5 ~1 honey_block if block ~2 ~6 ~1 honey_block if block ~2 ~7 ~1 honey_block if block ~2 ~8 ~1 quartz_block if block ~2 ~9 ~1 air if block ~2 ~10 ~1 air if block ~2 ~11 ~1 air if block ~2 ~12 ~1 air'}
   - drive: {u7: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u5: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u3: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u1: 1}
   - {wait: 60}
   - {check: 'if block ~2 ~1 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~2 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~3 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~4 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~5 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~6 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~7 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~8 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~9 ~1 honey_block if block ~2 ~10 ~1 honey_block if block ~2 ~11 ~1 honey_block if block ~2 ~12 ~1 quartz_block'}
   - drive: {u1: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {u3: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {p2: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p2: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 0}
-  - {wait: 8}
-  - drive: {p4: 1}
   - {wait: 4}
+  - drive: {p4: 1}
+  - {wait: 2}
   - drive: {p4: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u3: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u3: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u7: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {p6: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p6: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p4: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p4: 0}
   - {wait: 60}
   - {check: 'if block ~2 ~0 ~1 air if block ~2 ~1 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~2 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~3 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~4 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~5 ~1 honey_block if block ~2 ~6 ~1 honey_block if block ~2 ~7 ~1 honey_block if block ~2 ~8 ~1 quartz_block if block ~2 ~9 ~1 air if block ~2 ~10 ~1 air if block ~2 ~11 ~1 air if block ~2 ~12 ~1 air'}
   - drive: {u7: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u5: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u3: 1}
-  - {wait: 4}
+  - {wait: 3}
   - drive: {u1: 1}
   - {wait: 60}
   - {check: 'if block ~2 ~1 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~2 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~3 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~4 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~5 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~6 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~7 ~1 sticky_piston[facing=up,extended=true] if block ~2 ~8 ~1 piston_head[facing=up,type=sticky,short=false] if block ~2 ~9 ~1 honey_block if block ~2 ~10 ~1 honey_block if block ~2 ~11 ~1 honey_block if block ~2 ~12 ~1 quartz_block'}
   - drive: {u1: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {u3: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {p2: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p2: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 0}
-  - {wait: 8}
-  - drive: {p4: 1}
   - {wait: 4}
+  - drive: {p4: 1}
+  - {wait: 2}
   - drive: {p4: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u3: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u3: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u7: 0}
-  - {wait: 8}
+  - {wait: 4}
   - drive: {p6: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p6: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {u5: 0}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p4: 1}
-  - {wait: 4}
+  - {wait: 2}
   - drive: {p4: 0}
   - {wait: 60}
   - {check: 'if block ~2 ~0 ~1 air if block ~2 ~1 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~2 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~3 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~4 ~1 sticky_piston[facing=up,extended=false] if block ~2 ~5 ~1 honey_block if block ~2 ~6 ~1 honey_block if block ~2 ~7 ~1 honey_block if block ~2 ~8 ~1 quartz_block if block ~2 ~9 ~1 air if block ~2 ~10 ~1 air if block ~2 ~11 ~1 air if block ~2 ~12 ~1 air'}

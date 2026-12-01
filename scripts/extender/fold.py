@@ -67,7 +67,7 @@ def rest_check(cells: dict, at) -> str:
     return " ".join(f"if block ~{x} ~{y} ~{z} {s}" for (x, y, z), s in sorted((at(p), s) for p, s in cells.items()))
 
 
-def driver_spec(G: int = 8, plen: int = 4, s: int = 4, cycles: int = 3) -> Spec:
+def driver_spec(G: int = 4, plen: int = 2, s: int = 3, cycles: int = 3) -> Spec:
     at = lambda p: (p[0] + 2, p[1] + 8, p[2] + 1)
     spec = Spec("extender_up4_compact_fold_drivers", Build(), description=(
         "Driver level of a one-block-deep upward 4-block extender: four sticky pistons under a 3-block honey "
