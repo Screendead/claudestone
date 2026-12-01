@@ -34,6 +34,8 @@ REMOTE_BIN = REDSIM / "target" / MUSL / "release" / "fill"
 FLOOR, FLOOR_Y = "sandstone", 55  # as SimRig builds the world under a plot
 # A space whose local screen would take longer than this goes to the desktop when it answers.
 REMOTE_AFTER = 60.0
+# Near misses kept for the report: the fills that passed the most checks before failing.
+NEAR = 8
 
 
 # Tick 0 of door_cycle is the fixture repeater's output change, DOOR_LEAD ticks after its drive
@@ -57,8 +59,33 @@ class Screened:
     refused: dict[str, int] = field(default_factory=dict)
     seconds: float = 0.0
     where: str = "local"
-    near: list = field(default_factory=list)  # (what it failed, fill) for the latest checks any fill failed, latest first
+    near: list = field(default_factory=list)  # Near misses, the most checks passed first
     door: bool = False  # a door_cycle was screened: its rejections are not a proof
+    wants: int = 0  # the checks a fill must pass
+    levels: dict = field(default_factory=dict)  # cells added -> (fills walked, passes)
+
+
+@dataclass
+class Score:
+    """How far one fill got through the screen's checks: `passed` of `wants` (run to the end,
+    past the first failure), and the first check it failed (`what`) at `tick`."""
+    passed: int
+    wants: int
+    what: str | None = None
+    tick: int | None = None
+    refused: bool = False
+
+    @property
+    def value(self) -> float:
+        return 1.0 if self.what is None and not self.refused else self.passed / max(self.wants, 1)
+
+    def __str__(self) -> str:
+        if self.refused:
+            return "refused by the simulator (behaviour not ported)"
+        if self.what is None:
+            return f"score 1.000: passes all {self.wants} checks"
+        at = "" if "(tick " in self.what else f" at tick {self.tick}"
+        return f"score {self.value:.3f}: {self.passed} of {self.wants} checks hold; first failure{at}: {self.what}"
 
 
 CHECK_BLOCK = re.compile(r"if block ~(-?\d+) ~(-?\d+) ~(-?\d+) ([a-z0-9_:]+(?:\[[a-z0-9_=,]*\])?)")
@@ -70,9 +97,12 @@ class Case:
         self.what: list[str] = []  # op id -> what its check wants, for the failure report
         self.wants = 0
         self.door = False
+        self.tick = 0  # ticks since the test's build, for labels
 
     def op(self, kind: str, *words, what: str = "") -> None:
         self.lines.append(f"{kind} {len(self.what)} " + " ".join(map(str, words)))
+        if kind == "tick":
+            self.tick += int(words[0])
         self.what.append(what)
         self.wants += kind == "want"
 
@@ -108,13 +138,13 @@ def _steps(case: Case, spec, steps: list, label: str) -> bool:
             case.op("tick", arg)
         elif kind == "expect":
             for name, v in arg.items():
-                _on(case, spec, name, bool(v), f"{label}: expect {name}={int(bool(v))}")
+                _on(case, spec, name, bool(v), f"{label}: expect {name}={int(bool(v))} (tick {case.tick})")
         elif kind == "level":
             if any(signal(spec.build.blocks[spec.named[n]]) is None
                    or signal(spec.build.blocks[spec.named[n]])[1] != "analog" for n in arg):
                 return False  # a comparator's level is its block entity's, which the screen can't read
             for name, v in arg.items():
-                _want(case, spec, name, int(v), int(v), f"{label}: level {name}={v}")
+                _want(case, spec, name, int(v), int(v), f"{label}: level {name}={v} (tick {case.tick})")
         elif kind == "wave":
             n = max(map(len, arg.values()))
             for i in range(n):
@@ -133,15 +163,11 @@ def _steps(case: Case, spec, steps: list, label: str) -> bool:
                 return False
         elif kind == "check" and (m := CHECK_BLOCK.fullmatch(arg.strip())):
             # the one check the screen can read: a block (or block state) at a cell of the spec
-            case.op("want", *map(int, m.group(1, 2, 3)), 1, 1, namespaced(m.group(4)) + ":1", what=f"{label}: check {arg}")
+            case.op("want", *map(int, m.group(1, 2, 3)), 1, 1, namespaced(m.group(4)) + ":1",
+                    what=f"{label}: check {arg} (tick {case.tick})")
         else:
             return False
     return True
-
-
-def _doorway(spec) -> list:
-    from scripts.probe.case import doorway_cells
-    return doorway_cells(spec)
 
 
 def compile_case(spec, vs, plot) -> tuple[Case, list[str]]:
@@ -150,6 +176,8 @@ def compile_case(spec, vs, plot) -> tuple[Case, list[str]]:
     case.lines.append(f"var {len(vs)}")
     for j, v in enumerate(vs):
         case.lines += [f"state {j} {namespaced(s)}" for s in v.states]
+    for limit, idx in holes.grow_groups(vs).values():
+        case.lines.append(f"grow {limit} " + " ".join(map(str, idx)))
     var_of = {c: j for j, v in enumerate(vs) for c in v.cells}
     for test in spec.tests:
         label = test["name"]
@@ -164,6 +192,7 @@ def compile_case(spec, vs, plot) -> tuple[Case, list[str]]:
                 for p in spec_module._cells(s, name, "tile" in test):
                     blocks[p] = "minecraft:redstone_block"
         start = len(case.lines)
+        case.tick = 0
         ox, oy, oz = plot.origin
         cells = list(blocks) + list(hole_cells)
         lo = [min(c[k] for c in cells) for k in range(3)]
@@ -215,7 +244,7 @@ def _table(case, spec, test, label):
 
 def _door(case, spec, test, label, hole_cells):
     d, dc = spec.door, test["door_cycle"]
-    doorway = _doorway(spec)
+    doorway = holes.doorway(spec)
     if hole_cells & set(doorway):
         raise SystemExit("a hole in the doorway: the screen needs the door's own blocks fixed")
     material = d.get("blocks", "closed")
@@ -258,22 +287,46 @@ def _build(target: str | None = None) -> Path:
     return REMOTE_BIN if target else LOCAL_BIN
 
 
-def _merge(lines: list[dict], what: list[str]) -> Screened:
+def _merge(lines: list[dict], what: list[str], keep_near: int = NEAR) -> Screened:
     hits = sorted({tuple(h) for d in lines for h in d["hits"]})
     fails: dict[str, int] = {}
     for d in lines:
         for k, n in d["fails"].items():
             fails[what[int(k)]] = fails.get(what[int(k)], 0) + n
     refused = sum(d["refused"] for d in lines)
-    near: dict[int, list] = {}
+    wants = lines[0]["wants"]
+    near = sorted((n for d in lines for n in d["near"]), key=lambda n: -n["passed"])
+    near = [(Score(n["passed"], wants, what[n["first"]], n["tick"]), tuple(n["fill"])) for n in near[:keep_near]]
+    levels: dict[int, list[int]] = {}
     for d in lines:
-        for k, fills in d.get("near", {}).items():
-            near.setdefault(int(k), []).extend(tuple(f) for f in fills)
-    latest = [(what[k], f) for k in sorted(near, reverse=True)[:3] for f in near[k][:3]]
+        for k, walked, passed in d["levels"]:
+            levels.setdefault(k, [0, 0])
+            levels[k][0] += walked
+            levels[k][1] += passed
     return Screened(hits, sum(d["evaluated"] for d in lines), all(d["complete"] for d in lines),
                     all(d["hits_all"] for d in lines), fails,
                     {"the simulator panicked (behaviour not ported)": refused} if refused else {},
-                    max(d["seconds"] for d in lines), near=latest)
+                    max(d["seconds"] for d in lines), near=near, wants=wants,
+                    levels={k: tuple(v) for k, v in sorted(levels.items())})
+
+
+def score(spec, vs, plot, choices: list[tuple[int, ...]]) -> list[Score]:
+    """Each fill's Score, every test run to its end: a partial credit to anneal on."""
+    case, _ = compile_case(spec, vs, plot)
+    if not any(ln == "end" for ln in case.lines):
+        raise SystemExit("the screen has nothing to check in any test")
+    binary = _build()
+    with tempfile.TemporaryDirectory() as tmp:
+        cf, ch = Path(tmp) / "case.txt", Path(tmp) / "choices.txt"
+        cf.write_text("\n".join(case.lines) + "\n")
+        ch.write_text("".join(",".join(map(str, c)) + "\n" for c in choices) if vs else "0\n" * len(choices))
+        out = subprocess.run([str(binary), str(cf), "--choices", str(ch)], capture_output=True, text=True)
+    if out.returncode:
+        raise SystemExit("the screen failed:\n" + out.stderr[-2000:])
+    d = json.loads(out.stdout)
+    return [Score(0, d["wants"], refused=True) if r.get("refused") else
+            Score(r["passed"], d["wants"], None if r["pass"] else case.what[r["first"]], r.get("tick"))
+            for r in d["scores"]]
 
 
 def _remote_ok() -> bool:
@@ -304,7 +357,8 @@ def free_cpus() -> int:
     return free
 
 
-def run(path: Path, spec, vs, plot, budget: int | None, remote: bool, local: bool, jobs: int) -> Screened:
+def run(path: Path, spec, vs, plot, budget: int | None, remote: bool, local: bool, jobs: int,
+        grow_all: bool = False) -> Screened:
     remote_asked = remote
     case, left_out = compile_case(spec, vs, plot)
     for why in left_out:
@@ -332,19 +386,20 @@ def run(path: Path, spec, vs, plot, budget: int | None, remote: bool, local: boo
                                                  else "the desktop does not answer") + "); --budget cuts it short"))
             jobs_remote = min(jobs, free) if remote else jobs
         if not remote:
-            args = [str(binary), str(cf), "--threads", str(jobs)] + (["--budget", str(budget)] if budget else [])
+            args = [str(binary), str(cf), "--threads", str(jobs), "--near", str(NEAR)] + (["--budget", str(budget)] if budget else [])
+            args += ["--grow-all"] if grow_all else []
             out = subprocess.run(["nice", "-n", "10", *args], capture_output=True, text=True)
             if out.returncode:
                 raise SystemExit("the screen failed:\n" + out.stderr[-2000:])
             s = _merge([json.loads(out.stdout)], case.what)
             s.door = case.door
             return s
-    s = _run_remote(text, case.what, budget, jobs_remote if not remote_asked else jobs, spec.name)
+    s = _run_remote(text, case.what, budget, jobs_remote if not remote_asked else jobs, spec.name, grow_all)
     s.door = case.door
     return s
 
 
-def _run_remote(text: str, what: list[str], budget: int | None, jobs: int, name: str) -> Screened:
+def _run_remote(text: str, what: list[str], budget: int | None, jobs: int, name: str, grow_all: bool) -> Screened:
     """One single-threaded process per CPU on the desktop (musl's allocator serialises
     threads), merged here. With a budget every shard walks the same first fills and runs its
     share of them."""
@@ -355,7 +410,7 @@ def _run_remote(text: str, what: list[str], budget: int | None, jobs: int, name:
     job.mkdir(parents=True, exist_ok=True)
     shutil.copy2(binary, job / "fill")
     (job / "case.txt").write_text(text)
-    per = f" --budget {budget}" if budget else ""
+    per = (f" --budget {budget}" if budget else "") + f" --near {NEAR}" + (" --grow-all" if grow_all else "")
     (job / "run.sh").write_text(
         "#!/bin/sh\nN=$1\ni=0\nwhile [ $i -lt $N ]; do ./fill case.txt --shard $i/$N" + per
         + " > out.$i & i=$((i+1)); done\nwait\ncat out.*\n")

@@ -115,6 +115,10 @@
         same: true               # optional: every cell of the hole takes one state
         cost: {air: 0, '@torch': 2, default: 1}   # optional: weights for --minimise blocks
                                  # (default: air 0, anything else 1)
+        grow: 2                  # optional: the search may also turn up to 2 air cells of
+        region: {box: [[0, 1, 0], [4, 2, 0]]}   # the region (a box or a list of cells; not
+                                 # hole, reserved, input or doorway cells) into the hole's
+                                 # non-air states; a hole with grow needs no glyph cells
 
     entities:                    # optional, summoned after the blocks are placed
       - {type: minecart, pos: [2.0, 1.0, 0.0], nbt: '{Invulnerable:1b}'}

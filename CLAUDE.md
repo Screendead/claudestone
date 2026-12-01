@@ -57,7 +57,8 @@ python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subje
 python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
 python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
-python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--write [PATH]]   # fill a sketch's holes: every fill against its tests (redsim), best first; docs/AUTHORING.md
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--grow-all] [--write [PATH]]   # fill a sketch's holes (grow: N adds up to N cells in a region): every fill against its tests (redsim), best first, else the nearest misses with a score; docs/AUTHORING.md
+python -m scripts.fill <spec> --score     # share of the screen's checks a concrete spec holds (partial credit to anneal on)
 python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat

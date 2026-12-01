@@ -1,7 +1,9 @@
 """Fill a sketch's holes: every assignment of the holes' alphabets that passes the spec's tests.
 
     python -m scripts.fill <spec> [--max N] [--minimise blocks|volume] [--budget B] [--jobs N]
-                           [--write [PATH]] [--engine auto|python|screen] [--remote|--local]
+                           [--near N] [--grow-all] [--write [PATH]] [--engine auto|python|screen]
+                           [--remote|--local]
+    python -m scripts.fill <spec> --score     how far a concrete spec gets through the screen
 
 <spec> is a path or a spec name (library/, $REDSTONE_SPEC_PATH, then sketches/). Its `holes:`
 section names the unknown cells and what may go in them (redstone/holes.py; the format is in
@@ -19,10 +21,19 @@ passing fill, and how the others failed (the test and row they failed first). A 
 ran every fill and found none says the holes are proved empty for those alphabets; one cut
 short by --budget says how many it tried. --write puts the best fill in a concrete spec
 (the sketch's own palette and tests) for scripts.try to prove on a satellite.
+
+A hole with `grow: N` and a `region` may also add up to N blocks in the region's air cells:
+fills with no added cell are tried first, then one, and so on; the first count that gives a
+passing fill ends the search (--grow-all goes on). When nothing passes, the --near fills (3
+by default) that held the most of the screen's checks are printed with their score (checks
+held of all, every test run to its end) and the check each failed first; --score prints the
+same score for a concrete spec, and fill_screen.score gives it to other tools.
 """
 
 import argparse
 import collections
+import contextlib
+import io
 import multiprocessing
 import os
 import sys
@@ -116,8 +127,32 @@ def _batch(args):
 
 # ---- output -----------------------------------------------------------------------------
 
+def _layers(raw: dict, at: dict, air: str) -> dict:
+    """The raw layers with the cells in `at` set to their glyphs, the grid widened (with air)
+    to take any that lie outside it."""
+    grids = {int(y): [list(r) for r in g.rstrip("\n").split("\n")] for y, g in raw["layers"].items()}
+    rows = max([len(g) for g in grids.values()] + [c[2] + 1 for c in at])
+    cols = max([len(r) for g in grids.values() for r in g] + [c[0] + 1 for c in at])
+    for y in {c[1] for c in at} - set(grids):
+        grids[y] = []
+    out = {}
+    for y in sorted(grids):
+        g = grids[y] + [[] for _ in range(rows - len(grids[y]))]
+        g = [r + [air] * (cols - len(r)) for r in g]
+        for (x, cy, z), ch in at.items():
+            if cy == y:
+                g[z][x] = ch
+        out[y] = ["".join(r) for r in g]
+    return out
+
+
+def _air_glyph(palette: dict) -> str | None:
+    return next((k for k, v in palette.items() if isinstance(v, str) and namespaced(v) == "minecraft:air"), None)
+
+
 def render(path: Path, spec, vs, choice) -> list[str]:
-    """The sketch's layers with each hole's glyph replaced by its fill's, and a key to those."""
+    """The sketch's layers with each hole's glyph replaced by its fill's, and a key to those
+    (grown cells left air are not listed)."""
     raw = yaml.safe_load(path.read_text())
     palette = {str(k): v for k, v in raw["palette"].items()}
     glyph_of = {namespaced(v): k for k, v in palette.items() if isinstance(v, str)}
@@ -126,6 +161,8 @@ def render(path: Path, spec, vs, choice) -> list[str]:
                  if c not in used and c not in fileformat.GLYPHS.values())
     at, key = {}, []
     for v, i in zip(vs, choice):
+        if v.limit is not None and not i:
+            continue
         s = namespaced(v.states[i])
         if s not in glyph_of:
             g = fileformat.GLYPHS.get(s)
@@ -133,12 +170,8 @@ def render(path: Path, spec, vs, choice) -> list[str]:
             used.add(glyph_of[s])
         for c in v.cells:
             at[c] = glyph_of[s]
-        key.append(f"{v.label} = {glyph_of[s]} {holes.short(v.states[i])}")
-    blocks = []
-    for y, grid in raw["layers"].items():
-        rows = grid.rstrip("\n").split("\n")
-        rows = ["".join(at.get((x, int(y), z), ch) for x, ch in enumerate(row)) for z, row in enumerate(rows)]
-        blocks.append([f"y={y}"] + rows)
+        key.append(f"{v.label}{' (added)' if v.limit is not None else ''} = {glyph_of[s]} {holes.short(v.states[i])}")
+    blocks = [[f"y={y}"] + rows for y, rows in _layers(raw, at, _air_glyph(palette) or ".").items()]
     width = [max(map(len, b)) for b in blocks]
     lines = ["  " + "   ".join(b[r].ljust(w) if r < len(b) else " " * w for b, w in zip(blocks, width))
              for r in range(max(map(len, blocks)))]
@@ -164,11 +197,11 @@ def write(path: Path, out: Path, name: str, spec, vs, choice) -> None:
             at[c] = glyph_of[s]
     for g in hole_glyph:
         del palette[g]
-    layers = {}
-    for y, grid in raw["layers"].items():
-        rows = grid.rstrip("\n").split("\n")
-        layers[y] = "\n".join("".join(at.get((x, int(y), z), ch) for x, ch in enumerate(row))
-                              for z, row in enumerate(rows)) + "\n"
+    air = _air_glyph(palette)
+    if air is None:
+        air = "." if "." not in palette else next(spare)
+        palette[air] = "air"
+    layers = {y: "\n".join(rows) + "\n" for y, rows in _layers(raw, at, air).items()}
     doc = {}
     for k, v in raw.items():
         if k == "holes":
@@ -241,27 +274,48 @@ def main(argv=None) -> int:
     where = ap.add_mutually_exclusive_group()
     where.add_argument("--remote", action="store_true", help="screen on the desktop (remote_run)")
     where.add_argument("--local", action="store_true", help="never use the desktop")
-    ap.add_argument("--near", type=int, default=0, metavar="N",
-                    help="when the screen ran, also print N fills that got furthest before failing")
+    ap.add_argument("--near", type=int, metavar="N",
+                    help="print the N fills that held the most checks before failing (default 3, when none passes)")
+    ap.add_argument("--grow-all", action="store_true",
+                    help="with growing holes, go on past the first number of added cells that passes")
+    ap.add_argument("--score", action="store_true",
+                    help="print how far this concrete spec gets through the screen's checks")
     ap.add_argument("--write", nargs="?", const="", metavar="PATH",
                     help="write the best fill as a concrete spec (default: <name>_filled beside the sketch)")
     a = ap.parse_args(argv)
 
     path = find(a.spec)
     spec = fileformat.load(path)
-    if not spec.holes:
-        raise SystemExit(f"{spec.name}: no holes: section, nothing to fill")
     sys.path.insert(0, str(REPO / "redsim" / "py"))
     import simrig
-    vs = holes.variables(spec)
+    from scripts import fill_screen
     plot = plot_of(path)
+    if a.score:
+        if spec.holes:
+            raise SystemExit(f"{spec.name} has holes: --score takes a concrete spec (fill it with --write first)")
+        sc = fill_screen.score(spec, [], plot, [()])[0]
+        print(f"{spec.name}: {sc}")
+        return 0 if sc.value == 1 else 1
+    if not spec.holes:
+        raise SystemExit(f"{spec.name}: no holes: section, nothing to fill")
+    vs = holes.variables(spec)
     n = holes.space(vs)
     budget = int(a.budget) if a.budget else None
-    print(f"{spec.name}: {len(vs)} unknown{'' if len(vs) == 1 else 's'}, {n:,} fills ({' x '.join(str(len(v.states)) for v in vs)}), "
-          f"simulated at the {plot.name} plot's origin")
-    for v in vs:
+    groups = holes.grow_groups(vs)
+    fixed = [v for v in vs if v.limit is None]
+    sizes = " x ".join(str(len(v.states)) for v in fixed)
+    sizes = " x ".join(([sizes] if sizes else []) + [f"up to {lim} of {len(idx)} region cells, {len(vs[idx[0]].states) - 1} states each"
+                                                    for lim, idx in groups.values()])
+    print(f"{spec.name}: {len(fixed)} unknown{'' if len(fixed) == 1 else 's'}"
+          + "".join(f" + {len(idx)} region cells for {vs[idx[0]].hole}" for _, idx in groups.values())
+          + f", {n:,} fills ({sizes}), simulated at the {plot.name} plot's origin")
+    for v in fixed:
         dropped = f"; not simulated, left out: {', '.join(v.dropped)}" if v.dropped else ""
         print(f"  {v.label}: {len(v.states)} states{dropped}")
+    for lim, idx in groups.values():
+        v = vs[idx[0]]
+        cells = " ".join("({},{},{})".format(*vs[j].cells[0]) for j in idx)
+        print(f"  {v.hole} grows up to {lim}: {', '.join(holes.short(x) for x in v.states[1:])} into {cells}")
 
     tests, skipped = _tests_simulated(spec, vs, plot, simrig)
     for name, why in skipped.items():
@@ -276,8 +330,8 @@ def main(argv=None) -> int:
     jobs = a.jobs or jobs_default()
     screened = None
     if engine == "screen":
-        from scripts import fill_screen
-        screened = fill_screen.run(path, spec, vs, plot, budget=budget, remote=a.remote, local=a.local, jobs=jobs)
+        screened = fill_screen.run(path, spec, vs, plot, budget=budget, remote=a.remote, local=a.local, jobs=jobs,
+                                   grow_all=a.grow_all)
         choices = screened.hits
         tried = screened.evaluated
         if tests:
@@ -288,6 +342,25 @@ def main(argv=None) -> int:
         refused.update(screened.refused)
     else:
         passed, fails, refused, tried = search_python(path, spec, vs, tests, budget, jobs)
+    near = a.near if a.near is not None else (0 if passed else 3)
+    nearest = []
+    if near:
+        if screened is None:
+            # Small spaces run spec.run only; the screen gives the near misses and their scores.
+            try:
+                quiet = io.StringIO()
+                with contextlib.redirect_stdout(quiet):
+                    nearest = fill_screen.run(path, spec, vs, plot, budget=budget, remote=False, local=True,
+                                              jobs=jobs, grow_all=a.grow_all).near
+            except SystemExit:
+                nearest = []
+        else:
+            nearest = screened.near
+        # Rescore with every test run to its end: the screen's own count stops at the first failure.
+        if nearest:
+            nearest = nearest[:near]
+            full = fill_screen.score(spec, vs, plot, [c for _, c in nearest])
+            nearest = sorted(((sc, c) for sc, (_, c) in zip(full, nearest)), key=lambda e: -e[0].value)
     took = time.monotonic() - started
     complete = tried == n
 
@@ -298,13 +371,30 @@ def main(argv=None) -> int:
           + (f", {sum(refused.values()):,} refused by the simulator" if refused else ""))
     if screened and not tests:
         print("  screened only: no test here runs on SimRig, so these fills are unproved; run scripts.try")
+    if groups:
+        if screened:
+            per = screened.levels
+        else:
+            per = {}
+            for c in holes.cheapest_first(vs) if budget is None else []:
+                k = holes.added(vs, c)
+                per[k] = (per.get(k, (0, 0))[0] + 1, 0)
+            for c in passed:
+                k = holes.added(vs, c)
+                per[k] = (per[k][0], per[k][1] + 1)
+        for k, (w, h) in per.items():
+            print(f"  {k} added cell{'' if k == 1 else 's'}: {w:,} fills, {h:,} pass")
+        top = sum(min(lim, len(idx)) for lim, idx in groups.values())
+        if per and max(per) < top and not complete:
+            print(f"  stopped after {max(per)} added: " + ("--grow-all searches on" if passed else "--budget"))
 
     if a.minimise == "volume":
         rank = sorted(passed, key=lambda c: (holes.volume(spec, vs, c), holes.block_cost(vs, c), c))
     else:
         rank = sorted(passed, key=lambda c: (holes.block_cost(vs, c), holes.volume(spec, vs, c), c))
     for k, c in enumerate(rank[:a.max], 1):
-        print(f"\n#{k}  blocks {holes.block_cost(vs, c):g}  volume {holes.volume(spec, vs, c)}")
+        grown = f"  added {holes.added(vs, c)}" if groups else ""
+        print(f"\n#{k}  blocks {holes.block_cost(vs, c):g}  volume {holes.volume(spec, vs, c)}{grown}")
         print("\n".join(render(path, spec, vs, c)))
 
     if screened and not screened.all_hits:
@@ -326,19 +416,25 @@ def main(argv=None) -> int:
     else:
         print(f"\nper unknown, states in passing fills ({'every' if complete else 'the'} {len(passed):,}"
               f"{'' if complete else ' found so far'}):")
+        never = 0
         for j, v in enumerate(vs):
             seen = collections.Counter(c[j] for c in passed)
+            if v.limit is not None and set(seen) == {0}:
+                never += 1
+                continue
             print(f"  {v.label}: " + ", ".join(f"{holes.short(v.states[i])} {m}" for i, m in seen.most_common()))
+        if never:
+            print(f"  ({never} region cell{'' if never == 1 else 's'} never added in a passing fill)")
     if fails:
         print(f"\nfirst failures of the other {sum(fails.values()):,}:")
         for why, m in fails.most_common(8):
             print(f"  {m:8,}  {why}")
         if len(fails) > 8:
             print(f"  {sum(m for _, m in fails.most_common()[8:]):8,}  ({len(fails) - 8} other reasons)")
-    if a.near and screened and screened.near:
-        print("\nnearest misses (the latest checks any fill reached, latest first):")
-        for why, c in screened.near[:a.near]:
-            print(f"\nfailed at: {why}")
+    if nearest:
+        print(f"\nnear misses (the fills that held the most checks; --near N for more, --near 0 for none):")
+        for sc, c in nearest:
+            print(f"\n{sc}")
             print("\n".join(render(path, spec, vs, c)))
     if refused:
         print("refused:")

@@ -316,7 +316,8 @@ holes:
   feed:  {states: ['repeater[facing=*,delay=1]', '@dust'], cost: {'@dust': 0.5}}
 ```
 
-Without `same`, each cell of a hole is its own unknown over the hole's states. `cost` weighs
+Without `same`, each cell of a hole is its own unknown over the hole's states. A `grow` hole adds region cells
+(below). `cost` weighs
 states for `--minimise blocks` (default: air 0, anything else 1; `default:` changes the rest).
 Groups (`redstone/holes.py` GROUPS): `@air @solid @glass @dust @air_or_dust @air_or_solid
 @repeater @repeater1 @comparator @diode @torch @observer @piston @sticky_piston
@@ -329,7 +330,8 @@ named cell, an input or in a door's doorway. States redsim does not simulate are
 and the run says so.
 
 ```sh
-python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--write [PATH]]
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--grow-all] [--write [PATH]]
+python -m scripts.fill <spec> --score     # how far a concrete spec gets through the same checks
 ```
 
 It prints the space (the product of the alphabets), the best `--max` fills as your layers with
@@ -352,10 +354,49 @@ first failures of the other 2,351:
        588  logic: row 3 (a=1 b=1) wants out=1
 ```
 
-When nothing passes, `--near N` prints the N fills that got furthest through the screen's checks
-before failing, with the check each failed. Chart one with `scripts.timing` and ask `scripts.why`
-about the piston that misbehaves: a fill that passes one cycle and fails the next shows what the
+When nothing passes it prints the 3 fills that held the most of the screen's checks (`--near N`
+for more, or for some beside passing fills; `--near 0` for none), each with its score and the
+first check it failed:
+
+```
+score 0.889: 128 of 144 checks hold; first failure: toggles: check if block ~3 ~6 ~1 air (tick 120)
+```
+
+The score is the share of the screen's checks (truth-table outputs, expect, level, wave and
+block checks, a door's doorway cells) that hold with every test run to its end, so a fill that
+fails early but recovers scores above one that breaks for good. It is a partial credit to anneal
+on: `python -m scripts.fill <spec> --score` prints it for a concrete spec (exit 0 only at 1.000),
+and `scripts.fill_screen.score(spec, vs, plot, fills)` gives it to a tool for a batch of fills
+(about 4,000 a second). Chart a near miss with `scripts.timing` and ask `scripts.why` about the
+piston that misbehaves: a fill that passes one cycle and fails the next shows what the
 architecture is missing.
+
+### Growing holes: cells the search may add
+
+When the architecture needs a block you can't place yet (a relay cell that changes once per
+stroke, say), give a hole `grow: N` and a `region`. The search may then turn up to N air cells
+of the region into the hole's non-air states, besides the hole's own cells (a growing hole
+needs none):
+
+```yaml
+holes:
+  relay: {states: [air, '@observer', note_block, stone], grow: 2,
+          region: {box: [[1, 1, 1], [8, 9, 1]]}}     # or region: [[x, y, z], ...]
+```
+
+Region cells already taken (blocks, other holes, reserved cells, inputs, the doorway) are left
+out. Fills come by the number of added cells: every fill with none, then one, then two; the
+first count with a passing fill ends the search (`--grow-all` goes on), and within a count the
+cheapest come first, so the ranking is by total cost, added cells included. The header gives
+the space (it grows as C(cells, k) x states^k, so keep N and the region small: 19 cells, 6
+states and N = 4 is 5.2 million fills) and a line per count:
+
+```
+  0 added cells: 1 fills, 0 pass
+  1 added cell: 114 fills, 0 pass
+```
+
+Keep the region inside the box you want: the screen does not check `max_volume`.
 
 Read it like this. "Proved empty" means every fill was run and none passes, so the holes
 can't be filled from those alphabets: widen an alphabet, add a hole or change the
