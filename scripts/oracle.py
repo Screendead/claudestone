@@ -355,6 +355,22 @@ def c7(sats):
             "predicted_right": sum(1 for o in winners if predicted.get(o) == winners[o]) if predicted else None, "origins": len(origins)}
 
 
+def ground_escapes(sats) -> dict:
+    """On the surface: a block pushed out of a box sideways and a ground block pulled up into
+    one must each trip the wire, and an empty box over both, run after them, must find
+    nothing left and the ground whole."""
+    home = {"origin": [128, 56, 128], "place": "strict"}
+    pushed = {**home, "ticks": 10, "box": [[-2, 0, -2], [3, 2, 2]],
+              "blocks": [[2, 0, 0, "piston[facing=east,extended=false]"], [3, 0, 0, "stone"]],
+              "inputs": [[2, 2, 1, 0, "redstone_block", False]]}
+    pulled = {**home, "ticks": 20, "box": [[-2, 0, -2], [2, 3, 2]], "blocks": [[0, 1, 0, "sticky_piston[facing=down,extended=false]"]],
+              "inputs": [[2, 0, 2, 0, "redstone_block", False], [8, 0, 2, 0, "air", False]]}
+    empty = {**home, "ticks": 2, "box": [[-6, 0, -6], [8, 6, 6]], "blocks": [], "inputs": []}
+    out, up, after = (r["trace"] for r in solo([pushed, pulled, empty], sats[:1], None, traces=True))
+    return {"pushed_out_at_tick": out["escaped"], "pulled_up_at_tick": up["escaped"],
+            "left_whole": after["escaped"] is None and not after["changes"] and all(diff.cell(v)[0] == "air" for v in after["first"])}
+
+
 def c8(sats):
     """1,000 cases alone against the same cases packed 250 to a world, at the same coordinates."""
     cases = generate.batch(8, 1000)
@@ -363,6 +379,7 @@ def c8(sats):
            "blocks": [[2, 0, 0, "piston[facing=east,extended=false]"], [3, 0, 0, "stone"]],
            "inputs": [[2, 1, 0, 0, "redstone_block", False]]}
     tripped = solo([out], sats[:1], None, traces=True)[0]["trace"]["escaped"]
+    ground = ground_escapes(sats)
     began = time.time()
     together = packed(cases, sats)
     middle = time.time()
@@ -371,7 +388,8 @@ def c8(sats):
     escaped = {i for i, r in enumerate(together) if r["trace"]["escaped"] is not None}
     differ = [i for i in range(len(cases)) if i not in escaped and not diff.same_traces(together[i]["trace"], alone[i]["trace"])]
     changing = sum(1 for r in together if r["trace"]["changes"])
-    return {"pass": not differ and len(cases) == 1000 and tripped is not None, "tripwire_fired_at_tick": tripped,
+    return {"pass": not differ and len(cases) == 1000 and tripped is not None and None not in ground.values() and ground["left_whole"],
+            "tripwire_fired_at_tick": tripped, "on_the_ground": ground,
             "cases": len(cases), "compared": len(cases) - len(escaped),
             "escaped": len(escaped), "escaped_alone_too": sum(1 for i in escaped if alone[i]["trace"]["escaped"] is not None),
             "mismatches": len(differ), "first_mismatches": differ[:10], "cases_that_change": changing,
