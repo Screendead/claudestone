@@ -2,6 +2,7 @@
 //! Blocks without an entry behave as BlockBehaviour's defaults; `supported` lists the blocks
 //! whose behaviour is fully ported, so a build using anything else can be refused.
 
+pub mod leaves;
 pub mod observer;
 pub mod piston;
 pub mod repeater;
@@ -24,6 +25,10 @@ pub enum Kind {
     PistonHead,
     Repeater,
     Observer,
+    Leaves,
+    Trapdoor,
+    /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
+    Log,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -74,6 +79,17 @@ pub fn kinds() -> &'static Kinds {
         kind[b("piston_head").0 as usize] = Kind::PistonHead;
         kind[b("repeater").0 as usize] = Kind::Repeater;
         kind[b("observer").0 as usize] = Kind::Observer;
+        for n in leaves::LEAF_DECAY_PREVENTERS {
+            kind[b(n).0 as usize] = Kind::Log;
+        }
+        for x in 0..crate::state::BLOCK_COUNT {
+            let name = Block(x as u16).name();
+            if name.ends_with("_leaves") {
+                kind[x] = Kind::Leaves;
+            } else if name.ends_with("_trapdoor") {
+                kind[x] = Kind::Trapdoor;
+            }
+        }
         let trapdoors = (0..crate::state::BLOCK_COUNT as u16)
             .map(Block)
             .filter(|x| x.name().ends_with("_trapdoor"))
@@ -103,9 +119,10 @@ pub fn kind(state: BlockState) -> Kind {
 }
 
 /// Whether the simulator ports this block's behaviour completely. Randomly ticking states are
-/// refused: the harness runs random_tick_speed 3, and random ticks are not modelled.
+/// refused: the harness runs random_tick_speed 3, and random ticks are not modelled. So are
+/// waterlogged ones: fluids are not modelled.
 pub fn supported(state: BlockState) -> bool {
-    kind(state) != Kind::Unported && !state.is_randomly_ticking()
+    kind(state) != Kind::Unported && !state.is_randomly_ticking() && state.get("waterlogged") != Some("true")
 }
 
 pub fn is_redstone_conductor(_level: &Level, state: BlockState, _pos: BlockPos) -> bool {
@@ -152,6 +169,7 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::Piston | Kind::StickyPiston => piston::neighbor_changed(level, state, pos),
         Kind::PistonHead => piston::head_neighbor_changed(level, state, pos, block),
         Kind::Repeater => repeater::neighbor_changed(level, state, pos),
+        Kind::Trapdoor => leaves::trapdoor_neighbor_changed(level, state, pos),
         _ => {}
     }
 }
@@ -162,6 +180,7 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::PistonHead => piston::head_update_shape(level, state, pos, d),
         Kind::Repeater => repeater::update_shape(level, state, pos, d, neighbor_state),
         Kind::Observer => observer::update_shape(level, state, pos, d),
+        Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
         _ => state,
     }
 }
@@ -197,7 +216,8 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     match kind(state) {
         Kind::Repeater => repeater::tick(level, state, pos),
         Kind::Observer => observer::tick(level, state, pos),
-        Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead => {}
+        Kind::Leaves => leaves::leaves_tick(level, state, pos),
+        Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
 }
