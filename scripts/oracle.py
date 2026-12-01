@@ -43,12 +43,11 @@ def spread(items: list, sats: list[str]) -> dict[str, list[int]]:
     return {sat: list(range(n, len(items), len(sats))) for n, sat in enumerate(sats) if n < len(items)}
 
 
-def solo(cases: list[dict], sats: list[str], subject: str | None = SUBJECT, traces: bool = False, anchor: dict | None = None,
-         **run) -> list[dict]:
+def solo(cases: list[dict], sats: list[str], subject: str | None = SUBJECT, traces: bool = False, **run) -> list[dict]:
     """Each case run alone at its own coordinates, shared over the satellites: its run's result,
     with the case's own `verdict` and `trace`."""
     share = spread(cases, sats)
-    reports = client.fan({sat: {"cases": [cases[i] for i in mine], "subject": subject, "anchor": anchor,
+    reports = client.fan({sat: {"cases": [cases[i] for i in mine], "subject": subject,
                                 "runs": [{"cases": [n], "traces": traces, **run} for n in range(len(mine))]}
                           for sat, mine in share.items()})
     out: list = [None] * len(cases)
@@ -59,8 +58,8 @@ def solo(cases: list[dict], sats: list[str], subject: str | None = SUBJECT, trac
     return out
 
 
-def judge(sats: list[str], subject: str = SUBJECT, anchor: dict | None = None):
-    return lambda cases: [r["verdict"] for r in solo(cases, sats, subject, anchor=anchor)]
+def judge(sats: list[str], subject: str = SUBJECT):
+    return lambda cases: [r["verdict"] for r in solo(cases, sats, subject)]
 
 
 # ---- directed cases ---------------------------------------------------------------------------
@@ -81,7 +80,7 @@ def directed() -> dict[str, dict]:
     floor = [[x, 0, 0, "stone"] for x in range(5)]
     # A 1-tick repeater turns on for 2 ticks into a comparator that faces another repeater: the
     # comparator and the repeater's turning off are due in the same tick.
-    pulse = {"origin": [140, 72, 140], "place": "strict", "ticks": 16, "tripwire": True,
+    pulse = {"origin": [140, 72, 140], "place": "strict", "ticks": 16,
              "blocks": sorted(floor + [[1, 1, 0, "repeater[facing=west,delay=1]"], [2, 1, 0, "comparator[facing=west]"],
                                        [3, 1, 0, "repeater[facing=west,delay=1]"]]),
              "inputs": [[2, 0, 1, 0, "redstone_block", False], [3, 0, 1, 0, "air", False]], "box": [[-2, -2, -2], [6, 3, 2]]}
@@ -91,7 +90,7 @@ def directed() -> dict[str, dict]:
 
 def controls() -> dict[str, dict]:
     """Cases the simulator is known to get right: a subject that differs here is misread, not wrong."""
-    push = {"origin": [140, 72, 140], "place": "strict", "ticks": 24, "tripwire": True,
+    push = {"origin": [140, 72, 140], "place": "strict", "ticks": 24,
             "blocks": [[1, 0, 0, "sticky_piston[facing=east,extended=false]"], [2, 0, 0, "stone"], [3, 0, 0, "cobblestone"]],
             "inputs": [[2, 0, 0, 0, "redstone_block", False], [12, 0, 0, 0, "air", False]], "box": [[-2, -2, -2], [7, 2, 2]]}
     line = {"origin": [128, 56, 128], "place": "all", "ticks": 50,
@@ -113,24 +112,15 @@ def write_directed() -> int:
 
 def shrunk(case: dict, verdict: dict, sats: list[str], budget: float, subject: str = SUBJECT, log=lambda text: None):
     """A finished Shrinker for the case. The subject alone makes the first cut, off the laptop.
-    What it needs may not stand on a server (a diode's floor) or may leave out the other side of
-    a race, so the cut is tried with the case's blocks around it too, the fewest first. The
-    servers judge the rest: from the smallest cut whose first difference has the signature, else,
-    anchored, from the smallest whose starting cell still differs with it, else from the whole case."""
-    began = time.time()
-    anchor = {"cell": verdict["cell"], "signature": verdict["signature"]}
+    What it needs may leave out the other side of a race, so the cut is tried with the case's
+    blocks around it too, the fewest first. The servers judge the rest, from the smallest cut
+    that stands and whose first difference has the signature, else from the whole case."""
+    s = shrink.Shrinker(case, verdict, judge(sats, subject), budget, log)
     first = client.run(sats[0], {"subject": subject, "offline": {"case": case, "verdict": verdict, "budget": budget / 3}})["case"]
     cuts = [first] + [shrink.grown(case, first, r) for r in shrink.RADII]
-    again = judge(sats, subject, anchor)(cuts)
-    smaller = [(c, v) for c, v in zip(cuts, again) if len(c["blocks"]) < len(case["blocks"])]
-    start = next(((c, v) for c, v in smaller if v.get("signature") == verdict["signature"]),
-                 next(((c, v) for c, v in smaller if v.get("anchored") is not None), (case, verdict)))
-    anchored = start[1].get("signature") != verdict["signature"]
-    log(f"the subject alone leaves {len(first['blocks'])} blocks; the server confirms a cut of {len(start[0]['blocks'])}"
-        + (", anchored" if anchored else ""))
-    s = shrink.Shrinker(*start, judge(sats, subject, anchor), budget - (time.time() - began), log, verdict["signature"], anchored)
+    if s.take([c for c in cuts if len(c["blocks"]) < len(case["blocks"])]):
+        log(f"the subject alone leaves {len(first['blocks'])} blocks; the server confirms a cut of {len(s.case['blocks'])}")
     s.run()
-    s.tested += len(cuts)
     return s
 
 
@@ -163,31 +153,25 @@ def seeded(sats: list[str], budget: float, only: list[str]) -> int:
         began = time.time()
         s = shrunk(case, verdicts[name], sats, budget, log=lambda text, name=name: print(f"  {name}: {text}", flush=True))
         small = s.case
-        confirmed = solo([small], sats[:1], traces=True, anchor={"cell": verdicts[name]["cell"], "signature": s.signature})[0]
+        confirmed = solo([small], sats[:1], traces=True)[0]
         again = confirmed["verdict"]
         ok = s.keeps(again) and len(small["blocks"]) < len(case["blocks"])
         save(DATA / "shrunk" / f"{name}.json", {"case": small, "verdict": again, "of": diff.digest(case),
                                                 "server": confirmed["trace"]})
         summary["cases"][name] = {"signature": verdicts[name]["signature"], "blocks": [len(case["blocks"]), len(small["blocks"])],
                                   "inputs": [len(case["inputs"]), len(small["inputs"])], "ticks": [case["ticks"], small["ticks"]],
-                                  "candidates": s.tested, "seconds": round(time.time() - began, 1), "confirmed": ok,
-                                  "first_difference": again.get("signature") == s.signature}
+                                  "tick": [verdicts[name]["tick"], again.get("tick")], "cell": [verdicts[name]["cell"], again.get("cell")],
+                                  "candidates": s.tested, "seconds": round(time.time() - began, 1), "confirmed": ok}
         print(f"shrunk {name}: {summary['cases'][name]}")
         if not ok:
             failed.append(f"{name}: the shrunk case was not confirmed")
-    # Once more in a world swept clean around the cases' home, on two satellites: a ground case
-    # clears only its box, and what an earlier candidate left beside it must not be what differs.
-    sweep = {"origin": [128, 56, 128], "place": "strict", "ticks": 1, "tripwire": False, "blocks": [], "inputs": [],
-             "box": [[-8, 0, -8], [40, 24, 40]]}
+    # Once more from the file, each alone in its own job, which starts by sweeping everything
+    # the case can reach, on two satellites: the world a shrink leaves must not be what differs.
     for name, entry in summary["cases"].items():
-        kept = load(DATA / "shrunk" / f"{name}.json")
-        anchor = {"cell": kept["verdict"]["cell"], "signature": entry["signature"]}
-        again = [client.run(sat, {"cases": [sweep, kept["case"]], "subject": SUBJECT, "anchor": anchor,
-                                  "runs": [{"cases": [0], "traces": False}, {"cases": [1], "traces": False}]})["runs"][1]["verdicts"]["1"]
-                 for sat in sats[:2]]
-        entry["reconfirmed"] = all((v.get("signature") == entry["signature"]) if entry["first_difference"]
-                                   else v.get("anchored") is not None for v in again)
-        print(f"reconfirmed {name}: {entry['reconfirmed']}")
+        kept = load(DATA / "shrunk" / f"{name}.json")["case"]
+        again = [solo([kept], [sat])[0]["verdict"] for sat in sats[:2]]
+        entry["reconfirmed"] = all(v.get("signature") == entry["signature"] and not v.get("fell") for v in again)
+        print(f"reconfirmed {name}: {entry['reconfirmed']} {[(v.get('tick'), v.get('cell')) for v in again]}")
         if not entry["reconfirmed"]:
             failed.append(f"{name}: the shrunk case does not differ in a swept world")
     save(path, summary)
@@ -375,7 +359,7 @@ def c8(sats):
     """1,000 cases alone against the same cases packed 250 to a world, at the same coordinates."""
     cases = generate.batch(8, 1000)
     # The tripwire itself: a piston at the edge of a box pushes a block out of it.
-    out = {"origin": [140, 72, 140], "place": "strict", "ticks": 10, "tripwire": True, "box": [[-2, -2, -2], [3, 2, 2]],
+    out = {"origin": [140, 72, 140], "place": "strict", "ticks": 10, "box": [[-2, -2, -2], [3, 2, 2]],
            "blocks": [[2, 0, 0, "piston[facing=east,extended=false]"], [3, 0, 0, "stone"]],
            "inputs": [[2, 1, 0, 0, "redstone_block", False]]}
     tripped = solo([out], sats[:1], None, traces=True)[0]["trace"]["escaped"]
@@ -396,7 +380,7 @@ def c8(sats):
 
 def c9(sats):
     """A repeater's pending tick, read from the region file in the middle of its delay."""
-    case = {"origin": [140, 72, 140], "place": "strict", "ticks": 14, "tripwire": True,
+    case = {"origin": [140, 72, 140], "place": "strict", "ticks": 14,
             "blocks": [[0, 0, 0, "stone"], [1, 0, 0, "stone"], [1, 1, 0, "repeater[facing=west,delay=4]"]],
             "inputs": [[2, 0, 1, 0, "redstone_block", False]], "box": [[-2, -2, -2], [4, 3, 2]]}
     run = client.run(sats[0], {"cases": [case], "runs": [{"cases": [0], "checkpoints": [5, 8]}]})["runs"][0]

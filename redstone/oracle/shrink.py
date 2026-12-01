@@ -1,12 +1,13 @@
 """Shrinks a case that diverges from a subject to a smaller one that diverges the same way.
 
 `judge(cases)` gives a verdict per case (diff.judge, on a server); a candidate is kept only
-if its first difference has the starting signature. An anchored shrink keeps a candidate
-whose starting cell differs with that signature at any tick instead: it gets through a cut
-that differs somewhere else first, at the price that another fault of the same cell and
-signature can take the place of the first. Candidates keep the case's origin: they are the
-same blocks at the same coordinates, fewer of them. Each round's candidates go to `judge`
-together, and the first that is kept, in a fixed order, is taken, so a shrink is repeatable.
+if its first difference has the starting signature. A candidate has to stand: a cut that
+takes the floor from under a dust makes the server drop the dust as it is placed, and a
+subject that knows no support rule then differs in frame 0 over blocks the case was never
+about. Such a candidate is replaced by what the server left of it and judged again
+(`standing`). Candidates keep the case's origin: they are the same blocks at the same
+coordinates, fewer of them. Each round's candidates go to `judge` together, and the first
+that is kept, in a fixed order, is taken, so a shrink is repeatable.
 """
 
 import time
@@ -26,42 +27,55 @@ def grown(case: dict, cut: dict, r: int) -> dict:
     core = [b[:3] for b in cut["blocks"]] + [e[1:4] for e in cut["inputs"]]
     near = [b for b in case["blocks"] if any(max(abs(b[0] - x), abs(b[1] - y), abs(b[2] - z)) <= r for x, y, z in core)]
     inputs = [e for e in case["inputs"] if e[0] < cut["ticks"]]
-    return cases_module.boxed({**cut, "blocks": near, "inputs": inputs}, 2, not case.get("tripwire", True))
+    return cases_module.boxed({**cut, "blocks": near, "inputs": inputs}, 2)
+
+
+def standing(judge, candidates: list[dict]) -> list[tuple[dict, dict]]:
+    """Each candidate with its verdict; one of which the server dropped blocks in frame 0 is
+    replaced by the candidate without those blocks, with that one's verdict."""
+    candidates, verdicts = list(candidates), judge(candidates)
+    fell = [i for i, verdict in enumerate(verdicts) if verdict.get("fell")]
+    for i in fell:
+        candidates[i] = {**candidates[i], "blocks": [b for b in candidates[i]["blocks"] if b[:3] not in verdicts[i]["fell"]]}
+    if fell:
+        for i, verdict in zip(fell, judge([candidates[i] for i in fell])):
+            verdicts[i] = verdict
+    return list(zip(candidates, verdicts))
 
 
 class Shrinker:
-    def __init__(self, case: dict, verdict: dict, judge, budget: float = 600, log=lambda text: None,
-                 signature: str | None = None, anchored: bool = False):
-        self.case, self.verdict, self.judge, self.log = case, verdict, judge, log
-        self.signature, self.anchored = signature or verdict["signature"], anchored
+    def __init__(self, case: dict, verdict: dict, judge, budget: float = 600, log=lambda text: None):
+        self.case, self.verdict, self.log = case, verdict, log
+        self.signature = verdict["signature"]
         self.deadline = time.time() + budget
         self.tested = 0
-        self.ground = not case.get("tripwire", True)
+
+        def counted(cases: list[dict]) -> list[dict]:
+            self.tested += len(cases)
+            return judge(cases)
+
+        self.judge = counted
 
     def take(self, candidates: list[dict]) -> bool:
-        """Replace the case with the first candidate whose verdict has the signature."""
+        """Replace the case with the first candidate, as it stands, whose verdict is kept."""
         if not candidates or time.time() > self.deadline:
             return False
-        verdicts = self.judge(candidates)
-        self.tested += len(candidates)
-        for candidate, verdict in zip(candidates, verdicts):
+        for candidate, verdict in standing(self.judge, candidates):
             if self.keeps(verdict):
                 self.case, self.verdict = candidate, verdict
                 return True
         return False
 
     def keeps(self, verdict: dict) -> bool:
-        """Whether a verdict is the difference being shrunk: the first one has the signature, or,
-        for an anchored shrink, the starting cell differs with it at some tick."""
-        if self.anchored:
-            return verdict.get("anchored") is not None
-        return verdict.get("signature") == self.signature
+        """Whether a verdict is the difference being shrunk: its first difference has the
+        signature, in a case the server left standing."""
+        return verdict.get("signature") == self.signature and not verdict.get("fell")
 
     def with_blocks(self, blocks: list) -> dict:
         return {**self.case, "blocks": blocks}
 
     def truncate(self) -> None:
-        ticks = min(self.case["ticks"], (self.verdict.get("anchored") or self.verdict["tick"]) + 2)
+        ticks = min(self.case["ticks"], self.verdict["tick"] + 2)
         candidate = {**self.case, "ticks": ticks, "inputs": [e for e in self.case["inputs"] if e[0] < ticks]}
         if self.take([candidate]):
             self.log(f"truncated to {ticks} ticks")
@@ -114,7 +128,7 @@ class Shrinker:
             self.log("simplified one block")
 
     def crop(self) -> None:
-        candidate = cases_module.boxed(self.case, 2, self.ground)
+        candidate = cases_module.boxed(self.case, 2)
         if candidate["box"] != self.case["box"] and self.take([candidate]):
             self.log(f"box cropped to {candidate['box']}")
 

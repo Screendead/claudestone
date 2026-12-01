@@ -126,7 +126,7 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
 
     # One cell thick: nothing in it moves across the plane, and the shell on either side would show it.
     lo, hi = pos(-MARGIN, -MARGIN), pos(CORE[0] - 1 + MARGIN, CORE[1] - 1 + MARGIN)
-    return {"origin": list(origin), "place": place, "ticks": ticks, "tripwire": True, "seed": seed, "wall": wall,
+    return {"origin": list(origin), "place": place, "ticks": ticks, "seed": seed, "wall": wall,
             "blocks": sorted([*pos(a, b), state] for (a, b), state in plane.cells.items()),
             "inputs": sorted([t, *pos(*cell), state, False] for t, cell, state in events), "box": [lo, hi]}
 

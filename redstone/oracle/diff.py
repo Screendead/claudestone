@@ -41,11 +41,11 @@ def signature(server, subject) -> str:
     return f"{server[0]}." + "+".join(sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k)))
 
 
-def judge(case: dict, trace: dict, subject, anchor: dict | None = None) -> dict:
+def judge(case: dict, trace: dict, subject) -> dict:
     """{"same": True}, {"skip": why}, or the first cell in the first frame that differs:
-    {"tick", "cell" (local), "server", "subject", "signature"}. With an `anchor`
-    {"cell", "signature"}, "anchored" is the first tick at which that cell differs with that
-    signature, whatever differs elsewhere before it, or None."""
+    {"tick", "cell" (local), "server", "subject", "signature"}, and under "fell" the cells
+    whose block the server no longer holds in frame 0, if any: it drops a dust or a diode
+    placed with nothing under it."""
     if trace["escaped"] is not None:
         return {"skip": f"escaped at tick {trace['escaped']}"}
     try:
@@ -64,18 +64,12 @@ def judge(case: dict, trace: dict, subject, anchor: dict | None = None) -> dict:
         return None if mine == other else {"tick": k, "cell": list(where[i]), "server": repr(mine), "subject": repr(other),
                                            "signature": signature(mine, other)}
 
-    at = where.index(tuple(anchor["cell"])) if anchor and tuple(anchor["cell"]) in where else None
-    first, anchored = None, None
-    for k, values in frames(trace):
-        if first is None:
-            first = next((d for i, value in enumerate(values) if (d := differs(k, i, value))), None)
-        if at is not None and anchored is None and (d := differs(k, at, values[at])) and d["signature"] == anchor["signature"]:
-            anchored = k
-        if first is not None and (at is None or anchored is not None):
-            break
+    first = next((d for k, values in frames(trace) for i, value in enumerate(values) if (d := differs(k, i, value))), None)
     if first is None:
         return {"same": True}
-    return {**first, "anchored": anchored} if anchor else first
+    placed, air = {tuple(b[:3]) for b in case["blocks"]}, states.encode("air")
+    fell = [list(p) for p, value in zip(where, trace["first"]) if value == air and p in placed]
+    return {**first, "fell": fell} if fell else first
 
 
 def digest(case: dict) -> str:

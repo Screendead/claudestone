@@ -1,1 +1,1 @@
-{"blocks":[[1,0,0,"sticky_piston[facing=east,extended=false]"],[2,0,0,"stone"],[3,0,0,"cobblestone"]],"box":[[-2,-2,-2],[7,2,2]],"inputs":[[2,0,0,0,"redstone_block",false],[12,0,0,0,"air",false]],"origin":[140,72,140],"place":"strict","ticks":24,"tripwire":true}
+{"blocks":[[1,0,0,"sticky_piston[facing=east,extended=false]"],[2,0,0,"stone"],[3,0,0,"cobblestone"]],"box":[[-2,-2,-2],[7,2,2]],"inputs":[[2,0,0,0,"redstone_block",false],[12,0,0,0,"air",false]],"origin":[140,72,140],"place":"strict","ticks":24}

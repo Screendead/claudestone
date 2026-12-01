@@ -4,7 +4,7 @@ steps as the input schedule, at the spec's place in its plot."""
 import re
 
 from ..fileformat import Spec
-from ..plots import MAIN, plot_for
+from ..plots import MAIN, SURFACE, plot_for
 from ..spec import _settle
 from .diff import Unsupported
 
@@ -46,15 +46,14 @@ def schedule(spec: Spec, test: dict) -> tuple[list[list], int]:
     return inputs, t + AFTER
 
 
-def boxed(case: dict, margin: int = 1, ground: bool = True) -> dict:
-    """Set the case's box to its blocks and input cells grown by `margin`; `ground` keeps the
-    floor of a case that stands on the world's surface and turns the tripwire off."""
+def boxed(case: dict, margin: int = 1) -> dict:
+    """Set the case's box to its blocks and input cells grown by `margin`, down to the world's
+    surface at most: the ground is not the case's to capture or clear."""
     points = [b[:3] for b in case["blocks"]] + [e[1:4] for e in case["inputs"]]
     lo = [min(p[a] for p in points) - margin for a in range(3)]
     hi = [max(p[a] for p in points) + margin for a in range(3)]
-    if ground:
-        lo[1] += margin
-    return {**case, "box": [lo, hi], "tripwire": not ground}
+    lo[1] = max(lo[1], SURFACE - case["origin"][1])
+    return {**case, "box": [lo, hi]}
 
 
 def from_spec(spec: Spec, test: dict, margin: int = 1) -> dict:

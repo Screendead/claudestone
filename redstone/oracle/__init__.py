@@ -11,6 +11,6 @@ A case is a dict, kept as canonical JSON:
     inputs   [[tick, x, y, z, state, strict], ...]: a setblock issued by the tick function
              before the level tick with that number
     ticks    level ticks to run; frames 0..ticks, frame k taken before level tick k and its inputs
-    box      [[x0, y0, z0], [x1, y1, z1]], inclusive: the cells captured
-    tripwire whether a block in the one-cell shell around the box marks the case escaped
+    box      [[x0, y0, z0], [x1, y1, z1]], inclusive: the cells captured, none below the world's
+             surface. A block in the one-cell shell around it marks the case escaped.
 """

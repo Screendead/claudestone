@@ -7,7 +7,7 @@ import pytest
 
 from redstone.oracle import cases, diff, generate, pack, region, shrink, snbt, states
 
-CASE = {"origin": [140, 72, 140], "place": "strict", "ticks": 4, "tripwire": True,
+CASE = {"origin": [140, 72, 140], "place": "strict", "ticks": 4,
         "blocks": [[0, 0, 0, "stone"], [1, 0, 0, "sticky_piston[facing=east,extended=false]"]],
         "inputs": [[2, 0, 1, 0, "redstone_block", False]], "box": [[-1, -1, 0], [3, 2, 0]]}
 
@@ -48,6 +48,34 @@ def test_pack_captures_every_cell_once_and_decodes_what_a_case_can_hold():
 def test_pack_refuses_a_block_outside_its_box():
     with pytest.raises(ValueError, match="outside its box"):
         pack.functions([{**CASE, "blocks": [[9, 0, 0, "stone"]]}], [[0]])
+    with pytest.raises(ValueError, match="below the surface"):
+        pack.functions([{**CASE, "origin": [140, 56, 140]}], [[0]])
+
+
+def volume(command: str) -> int:
+    x0, y0, z0, x1, y1, z1 = map(int, command.split()[1:7])
+    return (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1)
+
+
+def test_a_case_on_the_ground_trips_on_it_and_leaves_it_whole():
+    case = cases.boxed({"origin": [128, 56, 128], "place": "all", "ticks": 9, "inputs": [],
+                        "blocks": [[x, 0, z, "stone"] for x in range(40) for z in range(40)]})
+    assert case["box"] == [[-1, 0, -1], [40, 1, 40]]
+    fns = pack.functions([case], [[0]])
+    wires = [line.split()[3:13] for line in fns["c0_cap"].splitlines() if "unless blocks" in line]
+    # The slab under the box against the ground 16 down, the other five against the air 128 up.
+    assert sorted(int(w[7]) - int(w[1]) for w in wires) == [-16, 128, 128, 128, 128, 128]
+    assert [w for w in wires if w[7] == "39"] == [["127", "55", "127", "168", "55", "168", "127", "39", "127", "all"]]
+    assert all(int(line.split()[2]) >= 56 for line in fns["c0_clear"].splitlines())
+    for name in ("sweep", "r0_sweep"):
+        fills = [line for line in fns[name].splitlines() if line.startswith("fill")]
+        clones = [line for line in fns[name].splitlines() if line.startswith("clone")]
+        assert len(fills) + len(clones) == len(fns[name].splitlines()) and all(volume(line) <= 32768 for line in fills + clones)
+        # 13 cells beyond the box on every side and above it, from the surface up, and the ground under all of it.
+        assert sum(map(volume, fills)) == 68 * 68 * 15 and min(int(line.split()[2]) for line in fills) == 56
+        assert sum(map(volume, clones)) == 68 * 68 and {(line.split()[2], line.split()[8]) for line in clones} == {("39", "55")}
+    high = pack.functions([CASE], [[0]])
+    assert "clone" not in high["sweep"] and sum(map(volume, high["sweep"].splitlines())) == 31 * 30 * 27
 
 
 class Subject:
@@ -84,12 +112,16 @@ def test_judge_names_the_first_cell_that_differs():
     assert verdict["signature"] == "sticky_piston.extended"
     assert "escaped" in diff.judge(case, {**trace_of(case), "escaped": 1}, Subject)["skip"]
     assert "unsupported" in diff.judge({**case, "blocks": [[0, 0, 0, "tnt"]]}, trace_of(case), Subject)["skip"]
+    # A block the server dropped as it placed it.
+    dusty = {**case, "blocks": [*case["blocks"], [0, 1, 0, "redstone_wire[east=none,north=none,power=0,south=none,west=none]"]]}
+    fallen = diff.judge(dusty, trace_of(case), Subject)
+    assert (fallen["tick"], fallen["signature"], fallen["fell"]) == (0, "air/redstone_wire", [[0, 1, 0]])
     assert diff.buckets({"a": verdict, "b": {"same": True}, "c": verdict}) == {"sticky_piston.extended": ["a", "c"]}
 
 
 def test_shrinker_keeps_only_what_the_difference_needs():
     blocks = [[x, 0, z, "stone"] for x in range(6) for z in range(6)] + [[2, 1, 2, "sticky_piston[facing=up,extended=false]"]]
-    case = {"origin": [0, 64, 0], "place": "strict", "ticks": 30, "tripwire": True, "blocks": sorted(blocks),
+    case = {"origin": [0, 64, 0], "place": "strict", "ticks": 30, "blocks": sorted(blocks),
             "inputs": [[1, 0, 1, 0, "redstone_block", False], [5, 4, 1, 4, "redstone_block", False], [20, 4, 1, 4, "air", False]],
             "box": [[-2, -2, -2], [8, 4, 8]]}
     asked = []
@@ -107,6 +139,31 @@ def test_shrinker_keeps_only_what_the_difference_needs():
     assert small["inputs"] == [[5, 4, 1, 4, "redstone_block", False]] and small["ticks"] == 8
     assert small["origin"] == case["origin"] and small["box"] == [[0, -2, 0], [6, 3, 6]]
     assert s.tested == sum(asked)
+
+
+def test_shrinker_takes_what_the_server_left_of_a_candidate_that_did_not_stand():
+    blocks = sorted([[x, 0, 0, "stone"] for x in range(4)] + [[x, 1, 0, "redstone_wire"] for x in range(4)])
+    case = {"origin": [0, 64, 0], "place": "all", "ticks": 5, "blocks": blocks, "inputs": [], "box": [[-1, -1, -1], [4, 2, 1]]}
+    asked = []
+
+    def judge(candidates):
+        """The server drops a dust with no stone under it; the case differs while the dust at x = 2 stands."""
+        asked.append(candidates)
+        out = []
+        for c in candidates:
+            held = {tuple(b[:3]) for b in c["blocks"]}
+            fell = [[x, 1, 0] for x in range(4) if (x, 1, 0) in held and (x, 0, 0) not in held]
+            verdict = ({"signature": "air/redstone_wire", "tick": 0, "cell": fell[0]} if fell else
+                       {"signature": "x", "tick": 3, "cell": [2, 1, 0]} if (2, 1, 0) in held else {"same": True})
+            out.append({**verdict, "fell": fell} if fell else verdict)
+        return out
+
+    s = shrink.Shrinker(case, {"signature": "x", "tick": 3, "cell": [2, 1, 0]}, judge)
+    small, verdict = s.run()
+    assert [b[:3] for b in small["blocks"]] == [[2, 0, 0], [2, 1, 0]] and "fell" not in verdict
+    assert any(len(batch) == 1 for batch in asked[1:]) and s.tested == sum(map(len, asked))
+    # A candidate that still does not stand after the server's cut is not kept.
+    assert not s.keeps({"signature": "x", "tick": 3, "cell": [2, 1, 0], "fell": [[0, 1, 0]]})
 
 
 def test_grown_cut_holds_its_blocks_in_its_box():

@@ -83,7 +83,9 @@ class Driver:
         boxes = [pack.world_box(c, 2) for c in self.cases]
         lo = [min(b[0][a] for b in boxes) for a in range(3)]
         hi = [max(b[1][a] for b in boxes) for a in range(3)]
-        self.rig = Rig(rcon, tuple(lo), tuple(h - l + 1 for l, h in zip(lo, hi)), "oracle",
+        # Loaded as far as a sweep fills: a fill into a chunk that is not loaded does nothing.
+        reach = pack.REACH - 2
+        self.rig = Rig(rcon, tuple(v - reach for v in lo), tuple(h - l + 1 + 2 * reach for l, h in zip(lo, hi)), "oracle",
                        server=Server("oracle", root, 25565, 25575, "1G"))
         self.level = self.rig.datapacks.parent
         self.chunks = [(x, z) for x in range(lo[0] >> 4, (hi[0] >> 4) + 1) for z in range(lo[2] >> 4, (hi[2] >> 4) + 1)]
@@ -126,7 +128,7 @@ class Driver:
     def setup(self) -> None:
         for rule, (value, _) in GAMERULES.items():
             self.cmd(f"gamerule {rule} {value}")
-        self.cmd(f"tick rate {WARP_RATE}")
+        self.rig._rate(WARP_RATE)
         pack.write(self.rig.datapacks, pack.functions(self.cases, [run["cases"] for run in self.runs]))
         self.cmd("reload")
         if f"file/{pack.NAME}" not in self.cmd("datapack list enabled"):
@@ -134,8 +136,12 @@ class Driver:
         self.r.cmd(f"scoreboard objectives add {NS} dummy")
         self.score(on=0, c1=0, cap=1, last=-1, k=-1, end=0)
         self.cmd(f"data modify storage {STORE} fr set value []")
-        self.clear(range(len(self.cases)))
+        self.sweep("sweep")
         self.advance(FLUSH_TICKS)
+
+    def sweep(self, name: str) -> None:
+        self.call(name)
+        self.r.cmd("kill @e[type=item]")
 
     def clear(self, members) -> None:
         for j in members:
@@ -144,8 +150,7 @@ class Driver:
 
     def teardown(self) -> None:
         self.r.cmd(f"scoreboard players set #on {NS} 0")
-        for j in range(len(self.cases)):
-            self.r.cmd(f"function {NS}:c{j}_clear")
+        self.r.cmd(f"function {NS}:sweep")
         self.r.cmd(f'datapack disable "file/{pack.NAME}"')
         shutil.rmtree(self.rig.datapacks / pack.NAME, ignore_errors=True)
         self.r.cmd(f"data remove storage {STORE} fr")
@@ -257,6 +262,8 @@ class Driver:
             points[ticks + 1] = self.checkpoint()
         self.score(on=0)
         self.clear(members)
+        if any(traces.out[j]["escaped"] is not None for j in members):
+            self.sweep(f"r{i}_sweep")
         out = {"timing": {"place_s": placed - began, "sprint_s": sprint_s, "read_s": read_s, "ticks": ticks + 1,
                           "cells": sum(len(traces.index[j]) for j in members)},
                "checkpoints": points}
@@ -267,7 +274,7 @@ class Driver:
             if short:
                 raise RuntimeError(f"run {i}: cases {short[:5]} have fewer than {ticks + 1} frames")
             if self.subject is not None:
-                out["verdicts"] = {j: diff.judge(self.cases[j], traces.out[j], self.subject, self.job.get("anchor")) for j in members}
+                out["verdicts"] = {j: diff.judge(self.cases[j], traces.out[j], self.subject) for j in members}
             if run.get("traces", True):
                 out["traces"] = traces.out
         return out
