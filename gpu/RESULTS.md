@@ -192,9 +192,11 @@ lives in `g1.py`'s `PLANES`: names, and cell to (x, y, z). The kernel and the tw
 - Flat cases never raise `F_QC`. The flat results are unchanged: 10^6 schedules give sha256
   `79d35359...` and checksum `c4db5ec34abfc263` on the GPU and the laptop twin. The new flag sits
   in the result's third byte.
-- **Evidence the flag is needed.** 200 wall cases with the flag and the generator's check taken out
-  had 85 that differ from the server, all unflagged. The first differences are pistons the server
-  extends and the model does not. With them in, the same 200 cases had 0 differences.
+- **Evidence the flag is needed.** 200 wall cases (seed 1, ids 0..199) with the flag and the
+  generator's check taken out had 85 that differ from the server, all unflagged. The first
+  differences are pistons the server extends and the model does not. With them in, the cases of the
+  same seed and ids (different schedules, since the generator's check changes the draws) had 0
+  differences.
 - **Coverage hole.** A driven piston stacked on another piston is not judged against the server.
 
 **Load ("wall"):** the door load standing up. Even ids are walls along x and odd ids walls along z, so both
@@ -229,8 +231,8 @@ neighbour-update orders are run.
 - **Ratio:** 3.39e6 / 2.295e5 = **14.8x** its best 12-thread run. The bar is 3x.
 - dsat1 to dsat4 were busy with other work, using about 8 CPUs.
 - A bound that does not rest on the contended run: 12 times the one-thread rate gives 8.1x.
-- The wall kernel is about 20% slower than the flat one (4.2e6), because of the quasi-power scan
-  over the board twice a tick.
+- The wall kernel is about 20% slower than the flat one (4.2e6). That is probably the quasi-power
+  scan over the board twice a tick; not measured, and the wall load also runs fewer commands.
 
 ## Firing schedules
 - `g1_fire_run` replays piston events (tick, cell, extend or retract) in a given order instead of

@@ -383,8 +383,11 @@ trace → `package` data pack.
 - `gpu/`: GPU kernels for the 3090, each with a CPU twin compiled from the same C header (NVRTC
   through CuPy on the GPU, zig cc on the desktop's CPUs, cc on the laptop); the twin is the
   acceptance test and every result is compared by `cmp`. `g1.h` is G1, the schedule evaluator:
-  pistons, slime and honey on a horizontal plane, tick by tick, driven by redstone blocks set
-  under the pistons; anything it does not follow sets a flag and ends the run, never a guess.
+  pistons, slime and honey on a plane, flat or a wall along x or z (`g1.py`'s `PLANES`; the
+  kernel and twins take a `door` or `wall` profile), tick by tick, driven by redstone blocks set
+  under or behind the pistons, or by a firing schedule of piston events (`g1_fire_run`); anything
+  it does not follow sets a flag and ends the run, never a guess (on a wall, a piston under a live
+  driver is quasi-powered and flagged).
   `g1.py` runs the twin from Python and is G1 as a differential-harness subject;
   `g1_authority.py` runs its random layouts on a Docker satellite through the harness
   (`redstone/oracle`) and compares every cell of every tick. `make_twin.sh` stages `twin/`
