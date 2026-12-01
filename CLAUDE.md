@@ -319,19 +319,23 @@ trace → `package` data pack.
 - `redstone/oracle/`: the differential harness, which compares a simulator (a subject) with the real server
   cell by cell, tick by tick, on Docker satellites only (`docs/ORACLE.md`). A case is JSON: blocks at a fixed
   absolute origin (never moved: dust order depends on position), `strict` or update-pass placement, setblock
-  inputs by tick, and a box of captured cells. `pack.py` writes one data pack per job (namespace `o`, storage
+  inputs by tick, and a box of captured cells, down to the surface at most. `pack.py` writes one data pack per job (namespace `o`, storage
   `o:f`): a `#minecraft:tick` function, gated on game time, appends every box cell's state code (`states.py`,
   from `blocks.json`) and block-entity NBT to storage on every tick of a `tick sprint`, sets the inputs, and
-  trips a wire when a block enters the shell around a box; decoders are shared by all cells. `driver.py` runs
+  trips a wire when a block enters the shell around a box (under a box on the surface the shell is ground,
+  compared with the ground 16 down); decoders are shared by all cells. `driver.py` runs
   the job in the container (`client.py` sends it as `remote.py` sends a test, holding the dsat's rig.lock),
   reads the frames every 25 ticks (a save and the storage's file for many, `data get` for few), and at
   checkpoints reads pending scheduled ticks from the region files (`region.py`; a chunk is touched first, or
   its file keeps old delays). `generate.py` makes seeded planar cases in both wall orientations and their
   slots; `diff.py` finds the first cell that differs and its signature (the bucket); `shrink.py` is batched
-  delta debugging at the case's own coordinates, after a first cut judged by the subject alone;
-  `cases.py` turns a spec test of drive, wait and `run: setblock` steps into a case. The job disables and
-  deletes its pack and restores the gamerules it set (`random_tick_speed 0`, `block_drops false`, a raised
-  `max_command_sequence_length`) when it ends. `scripts/door2/subject.py` is the old Python simulator as a
+  delta debugging at the case's own coordinates, after a first cut judged by the subject alone; a candidate
+  of which the server dropped blocks as it placed them (a dust with no floor) is judged again without them;
+  `cases.py` turns a spec test of drive, wait and `run: setblock` steps into a case. A job sweeps everything
+  its cases can reach (their boxes grown by 13 cells, air from the surface up, the ground copied back from 16
+  down) when it starts, when it ends and after a run that tripped a wire. It disables and deletes its pack
+  and restores the gamerules it set (`random_tick_speed 0`, `block_drops false`, a raised
+  `max_command_sequence_length`) and the tick rate when it ends. `scripts/door2/subject.py` is the old Python simulator as a
   subject; `oracle/` holds the directed and control cases, shrunk cases and results.
 - `redstone/rcon.py`: the server writes every RCON client's output into one shared buffer
   (`DedicatedServer.runCommand`), so two clients' commands at once get each other's replies.
