@@ -1,10 +1,11 @@
-//! PistonBaseBlock (world/level/block/piston/PistonBaseBlock.java) and PistonStructureResolver.
-//! So far: power, checkIfExtend and the resolver. triggerEvent, moveBlocks and the moving
-//! piston arrive with the piston tier.
+//! PistonBaseBlock, PistonHeadBlock, MovingPistonBlock, PistonMovingBlockEntity and
+//! PistonStructureResolver (world/level/block/piston/). Entities are out of scope, so the
+//! entity pushing in the moving block's tick is left out; drops are entities too.
 
 use super::kinds;
 use crate::core::{BlockPos, Direction};
-use crate::level::{Level, MAX_Y, MIN_Y};
+use crate::javahash::JavaHashMap;
+use crate::level::{flags, BlockEntity, Level, PistonData, MAX_Y, MIN_Y};
 use crate::state::{BlockState, PushReaction};
 
 pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos) {
@@ -12,7 +13,7 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos) {
 }
 
 pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockState) {
-    if !old.is(state.block()) && !level.block_entities.contains_key(&pos) {
+    if !old.is(state.block()) && level.get_block_entity(pos).is_none() {
         check_if_extend(level, pos, state);
     }
 }
@@ -25,8 +26,42 @@ fn check_if_extend(level: &mut Level, pos: BlockPos, state: BlockState) {
             level.block_event(pos, state.block(), 0, direction.data3d() as i32);
         }
     } else if !extend && state.get_bool("extended") {
-        unimplemented!("piston retraction (piston tier)");
+        let pushed_pos = pos.relative_n(direction, 2);
+        let pushed = level.get_block_state(pushed_pos);
+        let mut event = 1;
+        if pushed.is(kinds().moving_piston) && pushed.get_dir("facing") == direction {
+            if let Some(d) = moving_data(level, pushed_pos) {
+                if d.extending && (d.progress_o < 0.5 || level.game_time == d.last_ticked || level.handling_tick) {
+                    event = 2;
+                }
+            }
+        }
+        level.block_event(pos, state.block(), event, direction.data3d() as i32);
     }
+}
+
+/// Level.getBlockEntity(pos) as a PistonMovingBlockEntity.
+fn moving_entity(level: &mut Level, pos: BlockPos) -> Option<usize> {
+    let id = level.get_block_entity(pos)?;
+    level.be_arena[id].piston.is_some().then_some(id)
+}
+
+fn moving_data(level: &mut Level, pos: BlockPos) -> Option<PistonData> {
+    let id = moving_entity(level, pos)?;
+    level.be_arena[id].piston
+}
+
+fn is_sticky_piston(state: BlockState) -> bool {
+    state.is(kinds().sticky_piston)
+}
+
+fn moving_piston_state(direction: Direction, sticky: bool) -> BlockState {
+    kinds().moving_piston.default_state().set("facing", direction.name()).set("type", if sticky { "sticky" } else { "normal" })
+}
+
+fn new_moving_entity(level: &mut Level, pos: BlockPos, state: BlockState, moved_state: BlockState, direction: Direction, extending: bool, source: bool) {
+    let piston = PistonData { moved_state, direction, extending, source, progress: 0.0, progress_o: 0.0, last_ticked: 0 };
+    level.add_block_entity(BlockEntity { pos, state, removed: false, piston: Some(piston) });
 }
 
 fn get_neighbor_signal(level: &Level, pos: BlockPos, push_direction: Direction) -> bool {
@@ -47,8 +82,214 @@ fn get_neighbor_signal(level: &Level, pos: BlockPos, push_direction: Direction) 
     false
 }
 
-pub fn trigger_event(_level: &mut Level, _state: BlockState, _pos: BlockPos, _a: i32, _b: i32) {
-    unimplemented!("piston block events (piston tier)");
+pub fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, b0: i32, b1: i32) {
+    let direction = state.get_dir("facing");
+    let sticky = is_sticky_piston(state);
+    let extended_state = state.set_bool("extended", true);
+    let extend = get_neighbor_signal(level, pos, direction);
+    if extend && (b0 == 1 || b0 == 2) {
+        level.set_block_flags(pos, extended_state, 2);
+        return;
+    }
+    if !extend && b0 == 0 {
+        return;
+    }
+    if b0 == 0 {
+        if !move_blocks(level, pos, direction, true, sticky) {
+            return;
+        }
+        level.set_block_flags(pos, extended_state, 67);
+    } else if b0 == 1 || b0 == 2 {
+        if let Some(id) = moving_entity(level, pos.relative(direction)) {
+            final_tick(level, id);
+        }
+        let moving = moving_piston_state(direction, sticky);
+        level.set_block_flags(pos, moving, 276);
+        let base = state.block().default_state().set("facing", Direction::from_3d((b1 & 7) as u8).name());
+        new_moving_entity(level, pos, moving, base, direction, false, true);
+        level.update_neighbors_at(pos, moving.block());
+        level.update_neighbour_shapes(moving, pos, 2, flags::UPDATE_LIMIT);
+        if sticky {
+            let two = pos.relative_n(direction, 2);
+            let moving_state = level.get_block_state(two);
+            let mut piston_piece = false;
+            if moving_state.is(kinds().moving_piston) {
+                if let Some(id) = moving_entity(level, two) {
+                    let d = level.be_arena[id].piston.unwrap();
+                    if d.direction == direction && d.extending {
+                        final_tick(level, id);
+                        piston_piece = true;
+                    }
+                }
+            }
+            if !piston_piece {
+                let k = kinds();
+                if b0 != 1
+                    || moving_state.is_air()
+                    || !is_pushable(moving_state, two, direction.opposite(), false, direction)
+                    || (moving_state.push_reaction() != PushReaction::PushPull && !moving_state.is(k.piston) && !moving_state.is(k.sticky_piston))
+                {
+                    level.remove_block(pos.relative(direction), false);
+                } else {
+                    move_blocks(level, pos, direction, false, sticky);
+                }
+            }
+        } else {
+            level.remove_block(pos.relative(direction), false);
+        }
+    }
+}
+
+fn move_blocks(level: &mut Level, piston_pos: BlockPos, direction: Direction, extending: bool, sticky: bool) -> bool {
+    let k = kinds();
+    let arm_pos = piston_pos.relative(direction);
+    if !extending && level.get_block_state(arm_pos).is(k.piston_head) {
+        level.set_block_flags(arm_pos, BlockState::AIR, 276);
+    }
+    let mut resolver = Resolver::new(level, piston_pos, direction, extending);
+    if !resolver.resolve(level) {
+        return false;
+    }
+    let mut delete_after_move: JavaHashMap<BlockPos, BlockState> = JavaHashMap::new();
+    let to_push = resolver.to_push.clone();
+    let mut to_push_shapes = Vec::with_capacity(to_push.len());
+    for &p in &to_push {
+        let s = level.get_block_state(p);
+        to_push_shapes.push(s);
+        delete_after_move.insert(p, s);
+    }
+    let to_destroy = resolver.to_destroy.clone();
+    let mut to_update = Vec::with_capacity(to_push.len() + to_destroy.len());
+    let push_direction = if extending { direction } else { direction.opposite() };
+    for &p in to_destroy.iter().rev() {
+        let s = level.get_block_state(p);
+        level.set_block_flags(p, BlockState::AIR, 18);
+        to_update.push(s);
+    }
+    for i in (0..to_push.len()).rev() {
+        let from = to_push[i];
+        let s = level.get_block_state(from);
+        let p = from.relative(push_direction);
+        delete_after_move.remove(&p);
+        let actual = k.moving_piston.default_state().set("facing", direction.name());
+        level.set_block_flags(p, actual, 324);
+        new_moving_entity(level, p, actual, to_push_shapes[i], direction, extending, false);
+        to_update.push(s);
+    }
+    if extending {
+        let head = k.piston_head.default_state().set("facing", direction.name()).set("type", if sticky { "sticky" } else { "normal" });
+        let moving = moving_piston_state(direction, sticky);
+        delete_after_move.remove(&arm_pos);
+        level.set_block_flags(arm_pos, moving, 324);
+        new_moving_entity(level, arm_pos, moving, head, direction, true, true);
+    }
+    let air = BlockState::AIR;
+    let vacated: Vec<(BlockPos, BlockState)> = delete_after_move.iter().map(|(p, s)| (*p, *s)).collect();
+    for &(p, _) in &vacated {
+        level.set_block_flags(p, air, 82);
+    }
+    for &(p, old) in &vacated {
+        super::update_indirect_neighbour_shapes(level, old, p, 2, flags::UPDATE_LIMIT);
+        level.update_neighbour_shapes(air, p, 2, flags::UPDATE_LIMIT);
+        super::update_indirect_neighbour_shapes(level, air, p, 2, flags::UPDATE_LIMIT);
+    }
+    let mut idx = 0;
+    for &p in to_destroy.iter().rev() {
+        let s = to_update[idx];
+        idx += 1;
+        super::affect_neighbors_after_removal(level, s, p, false);
+        super::update_indirect_neighbour_shapes(level, s, p, 2, flags::UPDATE_LIMIT);
+        level.update_neighbors_at(p, s.block());
+    }
+    for &p in to_push.iter().rev() {
+        let b = to_update[idx].block();
+        idx += 1;
+        level.update_neighbors_at(p, b);
+    }
+    if extending {
+        level.update_neighbors_at(arm_pos, k.piston_head);
+    }
+    true
+}
+
+/// PistonMovingBlockEntity.finalTick.
+pub fn final_tick(level: &mut Level, id: usize) {
+    let mut d = level.be_arena[id].piston.unwrap();
+    if d.progress_o >= 1.0 {
+        return;
+    }
+    d.progress = 1.0;
+    d.progress_o = 1.0;
+    level.be_arena[id].piston = Some(d);
+    let pos = level.be_arena[id].pos;
+    level.remove_block_entity(pos);
+    level.be_arena[id].removed = true;
+    if level.get_block_state(pos).is(kinds().moving_piston) {
+        let new_state = if d.source { BlockState::AIR } else { super::update_from_neighbour_shapes(level, d.moved_state, pos) };
+        level.set_block_and_update(pos, new_state);
+        level.neighbor_changed(pos, new_state.block());
+    }
+}
+
+/// PistonMovingBlockEntity.tick, without entities.
+pub fn tick_moving(level: &mut Level, id: usize, pos: BlockPos) {
+    let mut d = level.be_arena[id].piston.unwrap();
+    d.last_ticked = level.game_time;
+    d.progress_o = d.progress;
+    if d.progress_o >= 1.0 {
+        level.be_arena[id].piston = Some(d);
+        level.remove_block_entity(pos);
+        level.be_arena[id].removed = true;
+        if level.get_block_state(pos).is(kinds().moving_piston) {
+            let new_state = super::update_from_neighbour_shapes(level, d.moved_state, pos);
+            if new_state.is_air() {
+                level.set_block_flags(pos, d.moved_state, 340);
+                super::update_or_destroy(level, d.moved_state, new_state, pos, 3, flags::UPDATE_LIMIT);
+            } else {
+                let new_state = if new_state.has("waterlogged") { new_state.set_bool("waterlogged", false) } else { new_state };
+                level.set_block_flags(pos, new_state, 67);
+                level.neighbor_changed(pos, new_state.block());
+            }
+        }
+    } else {
+        d.progress = (d.progress + 0.5).min(1.0);
+        level.be_arena[id].piston = Some(d);
+    }
+}
+
+// --- PistonHeadBlock ---
+
+fn is_fitting_base(arm: BlockState, base: BlockState) -> bool {
+    let k = kinds();
+    let base_block = if arm.get("type") == Some("normal") { k.piston } else { k.sticky_piston };
+    base.is(base_block) && base.get_bool("extended") && base.get_dir("facing") == arm.get_dir("facing")
+}
+
+fn head_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+    let facing = state.get_dir("facing");
+    let base = level.get_block_state(pos.relative(facing.opposite()));
+    is_fitting_base(state, base) || (base.is(kinds().moving_piston) && base.get_dir("facing") == facing)
+}
+
+pub fn head_affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos: BlockPos) {
+    let base_pos = pos.relative(state.get_dir("facing").opposite());
+    if is_fitting_base(state, level.get_block_state(base_pos)) {
+        level.destroy_block(base_pos, true, flags::UPDATE_LIMIT);
+    }
+}
+
+pub fn head_update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction) -> BlockState {
+    if d.opposite() == state.get_dir("facing") && !head_can_survive(level, state, pos) {
+        BlockState::AIR
+    } else {
+        state
+    }
+}
+
+pub fn head_neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, block: crate::state::Block) {
+    if head_can_survive(level, state, pos) {
+        level.neighbor_changed(pos.relative(state.get_dir("facing").opposite()), block);
+    }
 }
 
 /// PistonBaseBlock.isPushable. The world border is the vanilla default, far outside any build.

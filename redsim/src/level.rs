@@ -48,13 +48,25 @@ pub struct BlockEventData {
     pub b: i32,
 }
 
-/// A block entity. Only identity, state and removal matter to the skeleton; the moving
-/// piston's fields arrive with the piston tier.
+/// A block entity: identity, state and removal, plus the moving piston's fields.
 #[derive(Clone, Debug)]
 pub struct BlockEntity {
     pub pos: BlockPos,
     pub state: BlockState,
     pub removed: bool,
+    pub piston: Option<PistonData>,
+}
+
+/// PistonMovingBlockEntity's fields.
+#[derive(Clone, Copy, Debug)]
+pub struct PistonData {
+    pub moved_state: BlockState,
+    pub direction: Direction,
+    pub extending: bool,
+    pub source: bool,
+    pub progress: f32,
+    pub progress_o: f32,
+    pub last_ticked: i64,
 }
 
 /// LevelChunk.RebindableTickingBlockEntityWrapper: bound to a block entity, or to NULL_TICKER
@@ -226,6 +238,17 @@ impl Level {
             return None;
         }
         Some(id)
+    }
+
+    /// Level.setBlockEntity with a new block entity: its arena id.
+    pub fn add_block_entity(&mut self, be: BlockEntity) -> usize {
+        let pos = be.pos;
+        self.be_arena.push(be);
+        let id = self.be_arena.len() - 1;
+        if self.is_in_valid_bounds(pos) {
+            self.add_and_register_block_entity(id);
+        }
+        id
     }
 
     /// LevelChunk.addAndRegisterBlockEntity (the chunk is loaded).
