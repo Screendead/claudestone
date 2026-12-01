@@ -339,26 +339,29 @@ G1_FN int g1_run(g1_board *b, const g1_params *p, unsigned long long *s, const g
 // push is still moving, as checkIfExtend decides. An event on a cell that is not a piston in the
 // state it needs raises the flag its command would have. Frames as g1_run writes them.
 typedef struct { unsigned short tick; unsigned char cell, kind; } g1_fire;
+// One piston event of a firing schedule (0 extend, 1 retract); returns 0 once a flag is raised.
+G1_FN int g1_fire_one(g1_board *b, int cell, int kind) {
+  unsigned short v = b->c[cell];
+  if (!g1_is_piston(v)) { g1_flag(b, F_PENDING_MOVED); return 0; }
+  if (!kind) {
+    if (v & C_EXT) { g1_flag(b, F_ON_NOT_IDLE); return 0; }
+    g1_event(b, cell, 0, v);
+    return !b->flags;
+  }
+  if (!(v & C_EXT)) { g1_flag(b, F_OFF_NOT_EXT); return 0; }
+  int d = C_FACE(v);
+  unsigned short two = b->c[cell + 2 * g1_step(d)];
+  g1_event(b, cell, ((two & C_MOV) && M_FACE(two) == d && M_EXTENDING(two)) ? 2 : 1, v);
+  return !b->flags;
+}
 G1_FN void g1_fire_run(g1_board *b, int ticks, const g1_fire *ev, int nev, unsigned short *frames, unsigned char *fdrv) {
   int at = 0;
   for (b->t = 0; b->t < ticks && !b->flags; b->t++) {
     int t = b->t;
     if (frames) for (int i = 0; i < G1_CELLS; i++) { frames[t * G1_CELLS + i] = b->c[i]; fdrv[t * G1_CELLS + i] = 0; }
     while (at < nev && ev[at].tick < t) at++;
-    for (; at < nev && ev[at].tick == t && !b->flags; at++) {
-      int cell = ev[at].cell;
-      unsigned short v = b->c[cell];
-      if (!g1_is_piston(v)) { g1_flag(b, F_PENDING_MOVED); break; }
-      if (!ev[at].kind) {
-        if (v & C_EXT) { g1_flag(b, F_ON_NOT_IDLE); break; }
-        g1_event(b, cell, 0, v);
-        continue;
-      }
-      if (!(v & C_EXT)) { g1_flag(b, F_OFF_NOT_EXT); break; }
-      int d = C_FACE(v);
-      unsigned short two = b->c[cell + 2 * g1_step(d)];
-      g1_event(b, cell, ((two & C_MOV) && M_FACE(two) == d && M_EXTENDING(two)) ? 2 : 1, v);
-    }
+    for (; at < nev && ev[at].tick == t && !b->flags; at++)
+      if (!g1_fire_one(b, ev[at].cell, ev[at].kind)) break;
     if (!b->flags) g1_land(b);
   }
   if (frames && !b->flags)

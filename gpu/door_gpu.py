@@ -7,6 +7,10 @@
       every chain anneals; each hit that enters the frontier is printed as a HIT line (its JSON),
       progress as RATE lines; door_frontier_<W>x<H>_<seed>.json is rewritten as it goes.
       --miss 0 --hit 0 restarts every iteration: independent random candidates.
+  --phase P --settle S: phases of P ticks, toggles and events in the first P - S (default 16 and 4).
+  --from CAND.json [--perturb K]: every restart starts from this candidate (door.py's JSON, its geo
+      used in place of --geo and --phase) after K random moves; a firing candidate then mutates by
+      compaction moves. Output names gain _seeded.
 
 A candidate is one evaluation, annealing steps and restarts included. Launches are sized to stay
 near --launch-ms (the card drives the desktop's display)."""
@@ -29,8 +33,20 @@ ap.add_argument('--block', type=int, default=128)
 ap.add_argument('--chains', type=int, default=0, help='chains in a search (0: 16 blocks per SM); fewer chains go deeper')
 ap.add_argument('--launch-ms', type=float, default=50)
 ap.add_argument('--every', type=float, default=30, help='seconds between RATE lines and frontier writes')
+ap.add_argument('--phase', type=int, default=16)
+ap.add_argument('--settle', type=int, default=4)
+ap.add_argument('--from', dest='seed_cand')
+ap.add_argument('--perturb', type=int, default=0)
+ap.add_argument('--out', default='.', help='directory for the .bin and frontier files')
 a = ap.parse_args()
+import door  # noqa: E402  (the candidate layout and its JSON; the twin's library is not built here)
+seed_json = json.load(open(a.seed_cand)) if a.seed_cand else None
+if seed_json:
+    a.geo, a.phase = seed_json['geo'][:3], door.full(seed_json['geo'])[3]
+    a.settle = a.phase - door.full(seed_json['geo'])[4]
 W, H, M = a.geo
+GEO = (W, H, M, a.phase, a.phase - a.settle)
+TAG = f'{W}x{H}' + ('_seeded' if seed_json else '')
 CAP = 1 << 15
 NMET = 10  # energy, box, r0, c0, r1, c1, pistons, open_t, close_t, chain
 
@@ -40,18 +56,19 @@ extern "C" __global__ void init(unsigned long long seed, unsigned long long id0,
   long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) door_chain_init(&ch[i], seed, id0 + i);
 }
-extern "C" __global__ void step(int w, int h, int m, int miss, int hitlim, door_chain *chains, long long i0, long long n, int iters,
+extern "C" __global__ void step(int w, int h, int m, int phase, int cmdt, int miss, int hitlim, int perturb, const door_cand *seed,
+                                int has_seed, door_chain *chains, long long i0, long long n, int iters,
                                 door_cand *rec, int *met, unsigned int *nrec, unsigned int cap, unsigned long long *acc) {
   long long i = i0 + (long long)blockIdx.x * blockDim.x + threadIdx.x;  // chains i0..n-1
   unsigned long long ev = 0, hits = 0, found = 0, rs = 0;
   if (i < n) {
-    const door_geo g = {w, h, m};
-    const door_lim L = {miss, hitlim};
+    const door_geo g = {w, h, m, phase, cmdt};
+    const door_lim L = {miss, hitlim, perturb};
     door_chain ch = chains[i];
     unsigned int e0 = ch.evals, h0 = ch.hits, f0 = ch.found, r0 = ch.restarts;
     for (int k = 0; k < iters; k++) {
       door_res r;
-      if (door_chain_step(&g, &L, &ch, &r)) {
+      if (door_chain_step(&g, &L, has_seed ? seed : 0, &ch, &r)) {
         unsigned int at = atomicAdd(nrec, 1u);
         if (at < cap) {
           rec[at] = ch.cur;
@@ -62,6 +79,7 @@ extern "C" __global__ void step(int w, int h, int m, int miss, int hitlim, door_
     }
     chains[i] = ch;
     ev = ch.evals - e0; hits = ch.hits - h0; found = ch.found - f0; rs = ch.restarts - r0;
+    atomicMin(acc + 4, (unsigned long long)ch.best);  // the lowest energy any chain has reached
   }
   for (int s = 16; s; s >>= 1) {
     ev += __shfl_xor_sync(0xffffffffu, ev, s); hits += __shfl_xor_sync(0xffffffffu, hits, s);
@@ -93,12 +111,15 @@ class Chains:
         self.rec = cp.zeros(CAP * CAND, cp.uint8)
         self.met = cp.zeros(CAP * NMET, cp.int32)
         self.nrec = cp.zeros(1, cp.uint32)
-        self.acc = cp.zeros(4, cp.uint64)
+        self.acc = cp.zeros(5, cp.uint64)
+        self.acc[4] = 1 << 40
+        self.seed = cp.asarray(np.frombuffer(bytes(door.from_json(seed_json)[1]), np.uint8)) if seed_json else cp.zeros(CAND, cp.uint8)
 
     def step(self, iters, lim, lo=0, hi=None):
         hi = self.n if hi is None else hi
         self.nrec.fill(0)
-        k_step(blocks(hi - lo), (a.block,), (np.int32(W), np.int32(H), np.int32(M), np.int32(lim[0]), np.int32(lim[1]), self.ch,
+        k_step(blocks(hi - lo), (a.block,), (np.int32(W), np.int32(H), np.int32(M), np.int32(GEO[3]), np.int32(GEO[4]), np.int32(lim[0]),
+                                             np.int32(lim[1]), np.int32(a.perturb), self.seed, np.int32(seed_json is not None), self.ch,
                                              np.int64(lo), np.int64(hi), np.int32(iters), self.rec, self.met, self.nrec, np.uint32(CAP), self.acc))
         cp.cuda.Device().synchronize()
         k = min(int(self.nrec.get()[0]), CAP)
@@ -113,29 +134,30 @@ if a.mode == 'verify':
         k = min(per, a.iters - done); c.step(k, (a.miss, a.hit)); done += k
     o = cp.zeros(n * OUT, cp.uint8)
     k_out(blocks(n), (a.block,), (c.ch, np.int64(n), o))
-    o.get().tofile(f'door_gpu_{W}x{H}.bin')
+    o.get().tofile(f'{a.out}/door_gpu_{TAG}.bin')
     acc = [int(x) for x in c.acc.get()]
-    print(f'verify {W}x{H} m{M}: {n} chains x {a.iters} iterations; hit evaluations {acc[1]}, chains that hit {acc[2]}')
+    print(f'verify {TAG} m{M} phase {GEO[3]}: {n} chains x {a.iters} iterations; hit evaluations {acc[1]}, chains that hit {acc[2]}')
     sys.exit(0)
 
 # ---- search -------------------------------------------------------------------------------------
-import door  # noqa: E402  (the candidate layout and its JSON; the twin's library is not built here)
 
 n = a.chains or props['multiProcessorCount'] * 16 * a.block
 c = Chains(n, a.seed)
 lim = (a.miss, a.hit)
 frontier = {}  # key -> entry; Pareto over (box, pistons, open_t + close_t)
 seen = set()
-geo = (W, H, M)
+geo = GEO
 began = last = time.time()
 iters, parts, part, longest, overflow = 1, 8, 0, 0.0, 0  # a launch steps one of `parts` slices of the chains
 
 
 def key_of(d, r0, c0, r1, c1):
     rows = bytes(d.cell[r * 16 + col] for r in range(r0, r1 + 1) for col in range(c0, c1 + 1))
+    rel = lambda x: (x // 16 - r0) * 64 + x % 16 - c0  # noqa: E731
+    if d.fire:
+        return (r1 - r0, c1 - c0, rows, tuple((d.ft[k], rel(d.fc[k]), d.fk[k]) for k in range(d.nf)))
     op, cl = door.schedules(d)
-    rel = lambda s: tuple((t, (x // 16 - r0) * 64 + x % 16 - c0) for t, x in s)  # noqa: E731
-    return (r1 - r0, c1 - c0, rows, rel(op), rel(cl))
+    return (r1 - r0, c1 - c0, rows, tuple((t, rel(x)) for t, x in op), tuple((t, rel(x)) for t, x in cl))
 
 
 def dominated(p, q):  # q dominates p
@@ -154,7 +176,7 @@ def consider(cand_bytes, met):
         return
     entry = {'point': pt, 'box': box, 'bbox': [r0, c0, r1, c1], 'pistons': pistons, 'open_t': ot, 'close_t': ct,
              'found_s': round(time.time() - began, 1), 'seed': a.seed, 'chain': chain,
-             'cand': door.to_json(geo, d), 'picture': door.picture(geo, d, (r0, c0, r1, c1)), 'commands': door.commands(d)}
+             'cand': door.to_json(geo, d), 'picture': door.picture(geo, d, (r0, c0, r1, c1)), 'commands': door.commands(d, geo)}
     for kk in [kk for kk, f in frontier.items() if dominated(f['point'], pt)]:
         del frontier[kk]
     frontier[k] = entry
@@ -163,11 +185,12 @@ def consider(cand_bytes, met):
 
 def write():
     acc = [int(x) for x in c.acc.get()]
-    out = {'geo': list(geo), 'seed': a.seed, 'lim': list(lim), 'chains': n, 'seconds': round(time.time() - began, 1),
-           'evaluations': acc[0], 'hit_evaluations': acc[1], 'chains_hit': acc[2], 'restarts': acc[3], 'overflow': overflow,
+    out = {'geo': list(geo), 'seed': a.seed, 'lim': list(lim), 'from': a.seed_cand, 'perturb': a.perturb, 'chains': n, 'seconds': round(time.time() - began, 1),
+           'evaluations': acc[0], 'hit_evaluations': acc[1], 'chains_hit': acc[2], 'restarts': acc[3], 'best_energy': acc[4],
+           'overflow': overflow,
            'longest_launch_ms': round(longest * 1e3, 1),
            'frontier': sorted(frontier.values(), key=lambda f: f['point'])}
-    with open(f'door_frontier_{W}x{H}_{a.seed:x}.json', 'w') as f:
+    with open(f'{a.out}/door_frontier_{TAG}_{a.seed:x}.json', 'w') as f:
         json.dump(out, f, indent=1)
     return acc
 
@@ -195,9 +218,9 @@ while time.time() - began < a.seconds:
         el = last - began
         print(f'RATE {el:.0f}s: {acc[0]:.4g} candidates, {acc[0] / el:.4g}/s; hit evaluations {acc[1]} '
               f'({acc[1] / max(acc[0], 1) * 1e9:.4g} per 1e9); chains that hit {acc[2]} ({acc[2] / max(acc[0], 1) * 1e9:.4g} per 1e9);'
-              f' restarts {acc[3]}; frontier {len(frontier)}; iters/launch {iters}, slices {parts}; longest launch {longest * 1e3:.1f} ms')
+              f' restarts {acc[3]}; best energy {acc[4]}; frontier {len(frontier)}; iters/launch {iters}, slices {parts}; longest launch {longest * 1e3:.1f} ms')
 acc = write()
 el = time.time() - began
-print(f'DONE {W}x{H} m{M} seed {a.seed:#x}: {el:.0f}s, {acc[0]:.4g} candidates ({acc[0] / el:.4g}/s); hit evaluations {acc[1]} '
+print(f'DONE {TAG} m{M} seed {a.seed:#x}: {el:.0f}s, {acc[0]:.4g} candidates ({acc[0] / el:.4g}/s); hit evaluations {acc[1]} '
       f'({acc[1] / max(acc[0], 1) * 1e9:.4g} per 1e9); chains that hit {acc[2]} ({acc[2] / max(acc[0], 1) * 1e9:.4g} per 1e9);'
       f' frontier {[f["point"] for f in sorted(frontier.values(), key=lambda f: f["point"])]}; longest launch {longest * 1e3:.1f} ms')
