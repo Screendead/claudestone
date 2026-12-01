@@ -551,6 +551,8 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
 - **Server check of a firing candidate.** `door.case` places its events as driver commands (extend sets the redstone block, retract clears it). `door.as_drivers` runs those commands on the twin and compares every frame with the firing run; `door_authority.py` places a candidate only on the planes (`--planes`, now also `flat`) where they agree with no flag. On a standing wall a driver quasi-powers the piston under the one it drives, so a mechanism with stacked pistons is placeable only flat. G1's flat and wall models are the same apart from that check (both were checked against the server on 10^4 cases each).
 - `door_gpu.py search` reports the lowest energy a chain has reached at a launch's end (`best energy`), which shows progress while nothing hits.
 
+- **Drive mode** (`--drive`, geo's sixth number). A firing search can be scored on events that no fixed wiring could give: an event at a cell fires whatever piston stands there, and a piston pushed into a cell whose driver is still on is not fired. A first seeded 4x4 search did this. Its frontier points flagged as driver commands, so none could be placed. With `--drive`, a firing candidate is scored as the driver commands a flat harness case places (`door_eval`'s how 3). The search still mutates events, but every hit can be checked on the server.
+
 ## Proof chain (COMPUTED)
 - **Kernel equals twin**, 16,384 chains × 256 iterations each, `cmp` byte-identical, GPU against the laptop's `door_twin`:
 
