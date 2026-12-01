@@ -20,6 +20,14 @@ python -m scripts.retest <plot> [--failed] [-k word]   # every spec of a plot (m
 python -m scripts.try <spec> --trace   # every cell on every tick; on failure prints the table
 python -m scripts.look trace <spec> "<test>" [--cells a,out] [--from T --to T] [--levels]
 python -m scripts.look world <plot> [--y N]   # the live blocks as layers, after a run
+python -m scripts.render <spec> [--layers] [--iso] [--y A-B]   # PNGs to Read: a top-down grid per layer
+                                       # (axes in the spec's x/z, arrows = signal flow or facing, legend)
+                                       # and an isometric view; renders/<spec>/, offline, under a second
+python -m scripts.render <spec> --frames "<test>" [--sim] [--iso] [--ticks A:B]   # GIF + contact sheet of key
+                                       # ticks: dust strength, lit parts, changed cells in orange; --sim runs
+                                       # redsim (moving pistons; the only source for door_cycle), else a trace
+python -m scripts.render <spec> --colour duty --duty jobs.json   # blocks coloured by jobs ({"x,y,z": n})
+python -m scripts.render --side-by-side <specA> <specB>   # two builds at one scale
 ```
 
 `try` builds in your family's plot (it prints `plot: <name>`; folders such as nand or
