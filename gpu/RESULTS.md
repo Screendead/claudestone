@@ -547,9 +547,9 @@ python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
 |---|---|
 | 2x2, random, phase 16 | `4e87be96dbf96d92` |
 | 2x2 firing seed `seeds/door_2x2.json`, perturb 3 | `17e3e44ca3964562` |
-| 3x3, random, phase 24 (settle 4) | see below |
+| 3x3, random, phase 24 (settle 4) | `460c7adce39a4cda` |
 
-  The same check passed on a private 4x4 firing seed (phase 32, 138 events) at perturb 0 and 2.
+  The same check passed on a 4x4 firing seed kept out of the repo (phase 32, 138 events) at perturb 0 and 2; at perturb 0 all 16,384 chains hit on their first evaluation, so the seed reproduces.
 - **The 2x2 seed** (`seeds/door_2x2.json`: the 2x2 door above as four pulls and four pushes) scores box 12, 4 pistons, 1 + 3 ticks, as the toggle version does. As driver commands it is placeable on all three planes, and on dsat6 the server agreed with the twin on every cell of both layers on every frame, flat and on both walls (`results/door_authority_firing_seed_2x2.json`, 3 of 3).
 
 ## How to rerun
