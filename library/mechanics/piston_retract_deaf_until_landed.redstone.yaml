@@ -1,0 +1,80 @@
+name: piston_retract_deaf_until_landed
+description: 'A sticky piston''s retraction cannot be interrupted: power returned 1, 2 or 3 gt after it was removed still lets the base land at +3 (R+2, the retract event R being +1 for a command-driven depower), and the piston extends again at +4 (R+3), no earlier. Power returned at +4 extends it at +5. Control: without power returned it stays retracted.'
+traits: [piston_based, flat, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  P: {name: pist, block: 'sticky_piston[facing=east]'}
+  S: stone
+layers:
+  0: |
+    =====
+  1: |
+    aPS..
+tests:
+- name: power back at +1, extends at +4
+  initial: {a: 1}
+  steps:
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]
+  - check: if block ~3 ~1 ~0 stone
+  - drive: {a: 0}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 moving_piston
+  - check: if block ~2 ~1 ~0 moving_piston
+  - check: if block ~3 ~1 ~0 air
+  - drive: {a: 1}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 moving_piston
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - check: if block ~2 ~1 ~0 stone
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]
+  - check: if block ~2 ~1 ~0 moving_piston
+  - check: if block ~3 ~1 ~0 moving_piston
+  - wait: 2
+  - check: if block ~3 ~1 ~0 stone
+- name: power back at +2, extends at +4
+  initial: {a: 1}
+  steps:
+  - drive: {a: 0}
+  - wait: 2
+  - check: if block ~1 ~1 ~0 moving_piston
+  - drive: {a: 1}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]
+  - check: if block ~3 ~1 ~0 moving_piston
+- name: power back at +3, extends at +4
+  initial: {a: 1}
+  steps:
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - drive: {a: 1}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]
+  - check: if block ~3 ~1 ~0 moving_piston
+- name: power back at +4, extends at +5
+  initial: {a: 1}
+  steps:
+  - drive: {a: 0}
+  - wait: 4
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - drive: {a: 1}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]
+  - check: if block ~3 ~1 ~0 moving_piston
+- name: no power back, it stays retracted (control)
+  initial: {a: 1}
+  steps:
+  - drive: {a: 0}
+  - wait: 4
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - check: if block ~2 ~1 ~0 stone
+  - wait: 10
+  - expect: {pist: 0}
+  - check: if block ~2 ~1 ~0 stone
+  - check: if block ~3 ~1 ~0 air

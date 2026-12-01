@@ -1,0 +1,62 @@
+name: observer_sees_piston_start_and_land
+description: 'Observers on a pushed block''s origin and destination each pulse once, 2 gt after the push event (E+2..E+3); the landing at E+2 falls inside that pulse and gives no second one. On retraction the origin observer pulses again at R+2 and the destination one stays quiet. Control: a blocked push changes nothing and no observer fires.'
+traits: [piston_based, observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  r: {block: 'repeater[facing=west]', fixture: true}
+  P: {name: pist, block: 'piston[facing=east]'}
+  S: stone
+  D: {name: dst, block: 'observer[facing=west]'}
+  G: {name: org, block: 'observer[facing=down]'}
+  X: obsidian
+  p: {name: pist2, block: 'piston[facing=east]'}
+  d: {name: dst2, block: 'observer[facing=west]'}
+  g: {name: org2, block: 'observer[facing=down]'}
+layers:
+  0: |
+    =======
+    =======
+    =======
+  1: |
+    arPS.D.
+    .......
+    brpSXd.
+  2: |
+    ...G...
+    .......
+    ...g...
+tests:
+- name: one pulse each at the push, origin again at the retraction
+  steps:
+  - drive: {a: 1}
+  - wait: 1
+  - expect: {pist: 0}
+  - wait: 1
+  - expect: {pist: 1, dst: 0, org: 0}
+  - check: if block ~3 ~1 ~0 moving_piston
+  - check: if block ~4 ~1 ~0 moving_piston
+  - wait: 1
+  - expect: {dst: 0, org: 0}
+  - check: if block ~4 ~1 ~0 moving_piston
+  - wait: 1
+  - expect: {dst: 1, org: 1}
+  - check: if block ~3 ~1 ~0 piston_head
+  - check: if block ~4 ~1 ~0 stone
+  - wait: 1
+  - expect: {dst: 1, org: 1}
+  - wait: 1
+  - expect: {dst: 0, org: 0}
+  - wave: {dst: '0000000000', org: '0000000000'}
+  - drive: {a: 0}
+  - wave: {pist: '1100000000', org: '0000110000', dst: '0000000000'}
+  - check: if block ~3 ~1 ~0 air
+  - check: if block ~4 ~1 ~0 stone
+- name: a blocked push fires no observer (control)
+  steps:
+  - drive: {b: 1}
+  - wave: {pist2: '0000000000', dst2: '0000000000', org2: '0000000000'}
+  - check: if block ~3 ~1 ~2 stone
+  - check: if block ~4 ~1 ~2 obsidian
