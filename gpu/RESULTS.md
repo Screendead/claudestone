@@ -487,7 +487,7 @@ jobs on a 14-CPU VM. Every rate below is from such a container, the GPU and the 
 |---|---|---|---|---|
 | As merged (#114) | 5.006e5 | 1.534e4 | 1.84e5 | 2.7x |
 | One call site, masks, wire distances | 1.082e6 | 1.674e4 | 2.01e5 | 5.4x |
-| One loop over the run (now) | 1.123e6; 1.161e6 with launches of 2^16 ids (now the default; longest 64 ms) | 1.748e4 | 2.10e5 | **5.5x** |
+| One loop over the run (now) | 1.123e6; 1.161e6 with launches of 2^16 ids (now the default; the longest launch was 64 ms in this run, up to 130 ms in later ones) | 1.748e4 | 2.10e5 | **5.5x** |
 
 - **Same results throughout.** After every step the laptop twin's 10^6 results are the same bytes as
   the merged header's (`cmp`), and the frames and commands g2lib gives for 20,000 cases (seed 7) hash
@@ -619,6 +619,9 @@ python -m scripts.remote_run gpu/g2bench --gpus --jobs 2 --memory 4g -- sh run.s
     it: flagged `observer`.
   - A lamp an observer faces is not split into two worlds (the observer would see them differ): its
     early tell stays `lamp_race`.
+  - A wire an observer faces that ends a group where it began, but moves under the group's falling
+    sources alone or its rising ones alone, may have dipped and recovered as the order has it:
+    flagged `observer` (`g2_dip`; no case of this load).
 - **One place in a phase is known.** An observer queues its turn-off before it updates its front
   (`observer.rs`). So when it is alone in its group, the turn-off runs before the ticks its readers
   queue in that phase: a slot ahead of the phase's set.
