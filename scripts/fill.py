@@ -83,7 +83,7 @@ def _tests_simulated(spec, vs, plot, simrig) -> tuple[list[dict], dict[str, str]
     ok, skipped = [], {}
     for t in spec.tests:
         try:
-            spec_module._run(simrig.SimRig(plot.origin, plot.size, plot.name), probe, t, False, record=False)
+            spec_module._run(simrig.SimRig(plot.origin, plot.size, plot.name), probe, t, False, write_trace=False)
             ok.append(t)
         except simrig.Unsupported as e:
             skipped[t["name"]] = str(e)
@@ -100,7 +100,7 @@ def evaluate(choice, tests) -> tuple[str, str | None]:
     filled = holes.fill(spec, vs, choice)
     for t in tests:
         try:
-            spec_module._run(simrig.SimRig(plot.origin, plot.size, plot.name), filled, t, False, record=False)
+            spec_module._run(simrig.SimRig(plot.origin, plot.size, plot.name), filled, t, False, write_trace=False)
         except AssertionError as e:
             return "fail", f"{t['name']}: {str(e).split(' (and ')[0]}"
         except KeyboardInterrupt:
