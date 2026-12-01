@@ -1,0 +1,71 @@
+name: slime_carries_retracted_piston_only
+description: 'A slime block carries a retracted piston beside it like any block, but not an extended piston or a piston head: those are not glued, the slime moves without them and they stay where they were, still extended. Control: the extended piston beside the slime.'
+traits: [piston_based, flat, entityless]
+palette:
+  .: air
+  '#': obsidian
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  P: {name: pa, block: 'piston[facing=east]'}
+  Q: {name: pb, block: 'piston[facing=east]'}
+  X: {name: pc, block: 'piston[facing=east]'}
+  L: slime_block
+  q: {name: qa, block: 'piston[facing=north]'}
+  E: {name: qb, block: 'piston[facing=north,extended=true]'}
+  h: 'piston_head[facing=north,type=normal]'
+  F: {name: qc, block: 'piston[facing=south,extended=true]'}
+  g: 'piston_head[facing=south,type=normal]'
+  R: redstone_block
+layers:
+  0: |
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+  1: |
+    ......
+    ..q...
+    aPL...
+    ......
+    ..h...
+    ..ER..
+    bQL...
+    ......
+    ..R...
+    ..F...
+    ..g...
+    cXL...
+tests:
+- name: a retracted piston beside the slime is carried
+  steps:
+  - drive: {a: 1}
+  - wait: 4
+  - expect: {pa: 1}
+  - check: if block ~3 ~1 ~2 slime_block
+  - check: if block ~3 ~1 ~1 piston[facing=north,extended=false]
+  - check: if block ~2 ~1 ~1 air
+- name: an extended piston beside the slime stays (control)
+  steps:
+  - drive: {b: 1}
+  - wait: 4
+  - expect: {pb: 1, qb: 1}
+  - check: if block ~3 ~1 ~6 slime_block
+  - check: if block ~2 ~1 ~5 piston[facing=north,extended=true]
+  - check: if block ~2 ~1 ~4 piston_head[facing=north]
+- name: a piston head beside the slime stays
+  steps:
+  - drive: {c: 1}
+  - wait: 4
+  - expect: {pc: 1, qc: 1}
+  - check: if block ~3 ~1 ~11 slime_block
+  - check: if block ~2 ~1 ~10 piston_head[facing=south]
+  - check: if block ~2 ~1 ~9 piston[facing=south,extended=true]

@@ -1,0 +1,62 @@
+name: slime_structure_blocked_aborts
+description: 'An immovable block in front of any glued block aborts the whole push: nothing moves and the piston stays retracted. An immovable block beside the slime is not glued and is left behind. A slime chain that wraps round beside the pushing piston is carried and the piston''s own cell is skipped, not a block. Control: the obsidian beside the slime instead of ahead of the glued stone.'
+traits: [piston_based, flat, entityless]
+palette:
+  .: air
+  '#': obsidian
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  P: {name: pa, block: 'piston[facing=east]'}
+  Q: {name: pb, block: 'piston[facing=east]'}
+  X: {name: pc, block: 'piston[facing=east]'}
+  L: slime_block
+  S: stone
+  O: obsidian
+layers:
+  0: |
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+  1: |
+    ..SO..
+    aPL...
+    ......
+    ......
+    ..O...
+    bQL...
+    ......
+    .LL...
+    cXL...
+tests:
+- name: obsidian ahead of a glued stone stops the whole push
+  steps:
+  - drive: {a: 1}
+  - wait: 4
+  - expect: {pa: 0}
+  - check: if block ~2 ~1 ~1 slime_block
+  - check: if block ~2 ~1 ~0 stone
+  - check: if block ~3 ~1 ~1 air
+- name: obsidian beside the slime is left behind (control)
+  steps:
+  - drive: {b: 1}
+  - wait: 4
+  - expect: {pb: 1}
+  - check: if block ~3 ~1 ~5 slime_block
+  - check: if block ~2 ~1 ~4 obsidian
+- name: a slime beside the piston is carried and the piston stays
+  steps:
+  - drive: {c: 1}
+  - wait: 4
+  - expect: {pc: 1}
+  - check: if block ~1 ~1 ~8 piston[facing=east,extended=true]
+  - check: if block ~3 ~1 ~8 slime_block
+  - check: if block ~3 ~1 ~7 slime_block
+  - check: if block ~2 ~1 ~7 slime_block
+  - check: if block ~1 ~1 ~7 air
