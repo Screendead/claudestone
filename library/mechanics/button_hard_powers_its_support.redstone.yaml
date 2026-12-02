@@ -1,0 +1,79 @@
+name: button_hard_powers_its_support
+description: A pressed button hard-powers the block it hangs on and weakly powers its own neighbours, on a floor, wall or ceiling, stone and wooden alike; a pressed button pops when its support goes.
+traits: [compact]
+palette:
+  .: air
+  '=': smooth_stone
+  S: stone
+  a: {name: floor_w, block: redstone_wire}
+  b: {name: floor_e, block: redstone_wire}
+  l: {name: side_lamp, block: redstone_lamp}
+  F: {name: stone_floor, block: 'stone_button[face=floor,facing=north]'}
+  c: {name: wall_n, block: redstone_wire}
+  W: {name: oak_wall, block: 'oak_button[face=wall,facing=east]'}
+  C: {name: blackstone_ceiling, block: 'polished_blackstone_button[face=ceiling,facing=north]'}
+  e: {name: ceiling_top, block: redstone_wire}
+  D: {name: bamboo_wall, block: 'bamboo_button[face=wall,facing=west]'}
+  g: {name: bamboo_n, block: redstone_wire}
+layers:
+  0: |
+    ==============
+    ==============
+    ==============
+  1: |
+    .....c.......g
+    aSb..SW..C..DS
+    ..............
+  2: |
+    .l............
+    .F.......S....
+    ..............
+  3: |
+    ..............
+    .........e....
+    ..............
+tests:
+- name: a pressed stone floor button hard-powers its support until its release
+  steps:
+  - use: stone_floor
+  - wait: 1
+  - level: {floor_w: 15, floor_e: 15}
+  - expect: {side_lamp: 1, stone_floor: 1}
+  - wait: 17
+  - level: {floor_w: 15}
+  - wait: 3
+  - expect: {stone_floor: 0}
+  - level: {floor_w: 0, floor_e: 0}
+- name: a pressed oak wall button hard-powers the block behind it
+  steps:
+  - use: oak_wall
+  - wait: 1
+  - level: {wall_n: 15}
+  - wait: 27
+  - level: {wall_n: 15}
+  - wait: 3
+  - level: {wall_n: 0}
+- name: a pressed polished blackstone ceiling button hard-powers the block above it
+  steps:
+  - use: blackstone_ceiling
+  - wait: 1
+  - level: {ceiling_top: 15}
+  - wait: 21
+  - level: {ceiling_top: 0}
+- name: a pressed bamboo wall button hard-powers the block behind it
+  steps:
+  - use: bamboo_wall
+  - wait: 1
+  - level: {bamboo_n: 15}
+  - wait: 31
+  - level: {bamboo_n: 0}
+- name: a pressed button pops when its support goes
+  steps:
+  - use: stone_floor
+  - wait: 2
+  - run: setblock ~1 ~1 ~1 air
+  - check: if block ~1 ~2 ~1 air
+  - wait: 1
+  - level: {floor_w: 0, floor_e: 0}
+  - wait: 4
+  - expect: {side_lamp: 0}

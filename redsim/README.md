@@ -36,7 +36,14 @@ run against the real classes).
   (reading composters and copper bulbs); observer; leaves (distance), logs, trapdoors;
   `container.rs`: dispensers holding one water bucket or empty bucket and facing mangrove
   roots (waterlog and pick up; the roots' fluid ticks are not run, since a full-shape
-  waterlogged block never spreads), composters, waxed copper bulbs.
+  waterlogged block never spreads), composters, waxed copper bulbs. `inputs.rs`, block side with no entities: levers and every button
+  (signals, support pop, the attached block's update), every pressure plate (powered or
+  weighted power), targets (power, placement reset), waxed and oxidized lightning rods (the
+  8-tick pulse), tripwire hooks and string (attach and arm, the 41-cell scan, breaking by
+  command or piston). SimRig uses levers and buttons as Rig.use does. Ported but never reached
+  without entities or players, so not proven: the button's, plate's, target's and string's
+  release ticks. Refused: sculk sensors, calibrated sensors, shriekers and amethyst (the
+  vibration system), daylight detectors (sky light and the day clock), unwaxed rods that age.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
@@ -66,6 +73,7 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --sats dsat4)   # inputs profile against a dsat
 
 ## Status (2026-12-01)
 - Plain blocks, shapes and support (2026-12-02): eight mechanics specs
@@ -91,6 +99,9 @@ run against the real classes).
   one check for a dropped item entity). The nine resolver checks pass as cargo tests.
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
+- Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
+  target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
+  match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
 - Whole library (`--all-supported`): 1072 tests agree, none disagree; 635 of them match every
   frame and 437 have a server trace older than their spec, so only their verdict is compared
   (2026-12-02, with plain blocks, shapes and support: 979 and 614 before). A trace now

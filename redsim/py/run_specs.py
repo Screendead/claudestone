@@ -3,7 +3,8 @@ result (traces/<spec>/<test>.json in the repo, or the dirs in $REDSIM_SERVER_TRA
 
     python py/run_specs.py <spec>... | --all-supported
 
-Traces go to target/sim-traces, never the repo's traces/."""
+$REDSIM_PLOT builds every spec in that plot instead of its folder's (or main), as REDSTONE_PLOT
+does on the server. Traces go to target/sim-traces, never the repo's traces/."""
 import collections
 import json
 import subprocess
@@ -94,6 +95,8 @@ def main(names):
             plot = plot_for(path) or MAIN
             if real_trace and real_trace.get("plot") in PLOTS:
                 plot = PLOTS[real_trace["plot"]]
+            if os.environ.get("REDSIM_PLOT"):
+                plot = PLOTS[os.environ["REDSIM_PLOT"]]
             rig = SimRig(plot.origin, plot.size, plot.name)
             dense = bool(real_trace) and not real_trace.get("sparse")
             try:
