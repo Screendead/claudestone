@@ -287,6 +287,8 @@ public class GameBench extends MinecraftServer {
         long resetNs = 0, wall0 = 0, cpu0 = 0, proc0 = 0;
         int mismatches = 0;
         Map<Long, Long> before = new HashMap<>();
+        String prePath = System.getProperty("gb.pre");
+        Case pre = prePath == null ? null : Case.read(Path.of(prePath));
         for (int i = 0; i < warm + runs; i++) {
             if (i == warm) {
                 times[0] = times[1] = 0;
@@ -295,6 +297,10 @@ public class GameBench extends MinecraftServer {
                 cpu0 = threadBean.getCurrentThreadCpuTime();
                 proc0 = os.getProcessCpuTime();
                 for (long id : threadBean.getAllThreadIds()) before.put(id, threadBean.getThreadCpuTime(id));
+            }
+            if (pre != null) {  // a different, aborted candidate first: the reset must leave nothing of it
+                s.reset(pre, resetMode);
+                s.run(pre, new long[2], all);
             }
             resetNs += s.reset(c, resetMode);
             int[][] f = s.run(c, times, all);
