@@ -39,7 +39,7 @@ def run(design, ticks, flips):
     _, ring = door.grid(design["W"], design["H"])
     osc = door.os_of(design)
     st = door.place(design)
-    first, actions, raised = st, [], []
+    first, actions, raised, ends = st, [], [], [st]
     for t in range(1, ticks + 1):
         tr = []
         new, F = plane.step(st, {osc: True} if t in flips else {}, ring, trace=tr)
@@ -53,11 +53,26 @@ def run(design, ticks, flips):
                             "before": prev, "after": after})
             prev = after
         st = new
-    return first, actions, raised
+        ends.append(st)
+    return first, actions, raised, ends
+
+
+def records(actions):
+    """{cell: [(tick, type letter, view after, machine bits after)]}: each cell's records in order. The acting cell's
+    type is the action's phase; another cell's is T (a note block or trapdoor follows its power)
+    or P (its content replaced)."""
+    out = {}
+    for a in actions:
+        cells = [a["cell"]] + [p for p in a["changes"] if p != a["cell"]]
+        for p in cells:
+            v = view(a["after"][p])
+            ty = a["phase"] if p == a["cell"] else ("T" if v[0] in ("NB", "TD") else "P")
+            out.setdefault(p, []).append((a["tick"], ty, v, a["after"][p]))
+    return out
 
 
 def sizing(design, ticks, flips):
-    first, actions, raised = run(design, ticks, flips)
+    first, actions, raised, _ = run(design, ticks, flips)
     per_cell, per_phase, kinds = {}, {}, {}
     feats = {"instrument": 0, "moved observer": 0, "moved piston": 0, "noop event": 0, "toggles": 0, "longest line": 0}
     for a in actions:
