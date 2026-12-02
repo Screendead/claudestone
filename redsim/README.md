@@ -77,8 +77,8 @@ run against the real classes).
 - Piston tier (`run_specs.py --piston-tier`, every mechanics spec with a piston, slime, honey or
   observer): 197 tests agree with the server's verdict and match every frame of its trace
   (traces taken on a Docker satellite on 2026-12-01 where the old ones predated their spec);
-  44 need blocks or steps not ported (containers, shelves, copper, pressure plates, rails, and
-  one check for a dropped item entity). The nine resolver checks pass as cargo tests.
+  44 needed blocks or steps not ported then (containers, shelves, copper, pressure plates, rails,
+  and one check for a dropped item entity). The nine resolver checks pass as cargo tests.
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
 - Rails (2026-12-02, dsat3, traces with every signal cell on every tick): the four new
@@ -89,6 +89,11 @@ run against the real classes).
   same as the server in all 2,500, none refused; a rail changed after frame 0 in 1,060 of
   them (rails popped in 569, powered rails switched in 473 and activator rails in 228, moved by
   pistons in 177). Moving honey's collision shape was added for rails that stand on it.
+  Profile rail_floor (rails of every kind and shape on a 7x7 floor with raised stones, inputs
+  placing rails, redstone blocks and air and removing floor blocks), seed 11, 1,000 cases: all
+  the same as the server. A placed rail's shape changed at placement in 486 (plain), 487
+  (powered), 428 (activator) and 443 (detector) of them, and after frame 0 in 270, 289, 142
+  and 162; a plain rail turned into a curve during the run in 115 and rails popped in 700.
 - Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
   frame and 421 have a server trace older than their spec, so only their verdict is compared
   (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now

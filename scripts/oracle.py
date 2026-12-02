@@ -3,7 +3,7 @@
     python -m scripts.oracle directed                 # rewrite oracle/directed/ and oracle/controls/
     python -m scripts.oracle seeded [--sats a,b]      # the seeded-fault test: exit 0 only if every directed
                                                       # case is reported, bucketed, shrunk and confirmed
-    python -m scripts.oracle fuzz --seed N --count N [--profile full|basic|rails] [--subject MODULE] [--shrink N] [--sats a,b]
+    python -m scripts.oracle fuzz --seed N --count N [--profile full|basic|rails|rail_floor] [--subject MODULE] [--shrink N] [--sats a,b]
     python -m scripts.oracle fuzz ... --judge-here MODULE [--reuse]   # the server's traces judged on this machine by
                                                       # MODULE (or a file: redsim/py/subject.py); --reuse: the traces kept last time
     python -m scripts.oracle calibrate [C1 ...] [--sats a,b]   # the calibration runs; results in oracle/results/
@@ -234,7 +234,8 @@ def fuzz(sats: list[str], seed: int, count: int, subject: str | None, profile: s
     cases = generate.batch(seed, count, profile)
     began = time.time()
     kept = KEPT / f"fuzz_{seed}_{profile}_{count}.json.gz"
-    if here and reuse and kept.exists():
+    reused = here and reuse and kept.exists()
+    if reused:
         results = json.loads(gzip.decompress(kept.read_bytes()))
     else:
         results = packed(cases, sats, subject, traces=subject is None or here is not None)
@@ -248,7 +249,8 @@ def fuzz(sats: list[str], seed: int, count: int, subject: str | None, profile: s
             r["verdict"] = found["verdicts"][i]
     escaped = sum(1 for r in results if (r["trace"] or {}).get("escaped") is not None
                   or "escaped" in (r["verdict"] or {}).get("skip", ""))
-    summary = {"seed": seed, "count": count, "profile": profile, "subject": subject or here, "seconds": round(took, 1), "escaped": escaped}
+    summary = {"seed": seed, "count": count, "profile": profile, "subject": subject or here,
+               "seconds": None if reused else round(took, 1), "escaped": escaped}
     if here:
         verdicts = {i: r["verdict"] for i, r in enumerate(results)}
         found_buckets = diff.buckets(verdicts)
@@ -545,7 +547,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--count", type=int, default=250)
     parser.add_argument("--subject", default=None, help="a subject module, e.g. scripts.door2.subject")
-    parser.add_argument("--profile", default="full", choices=("full", "basic", "rails"))
+    parser.add_argument("--profile", default="full", choices=("full", "basic", "rails", "rail_floor"))
     parser.add_argument("--judge-here", default=None, help="judge the server's traces on this machine with this subject module")
     parser.add_argument("--reuse", action="store_true", help="with --judge-here: the traces kept from the last run of these cases")
     parser.add_argument("--shrink", type=int, default=0, help="shrink one case from each of this many buckets")

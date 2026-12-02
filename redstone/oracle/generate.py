@@ -178,7 +178,63 @@ def slots(wall: str) -> list[tuple[int, int, int]]:
             for n in range(half // across) for b in range(sy // up) for a in range(sz // along)]
 
 
+RAIL_SHAPES = ["north_south", "east_west", "ascending_east", "ascending_west", "ascending_north", "ascending_south"]
+CURVES = ["south_east", "south_west", "north_west", "north_east"]
+FLOOR = 7
+
+
+def floor_case(seed: int, origin, ticks: int = 60) -> dict:
+    """Rails of every kind and shape on a flat stone floor, with raised stones for slopes:
+    corners and junctions need neighbours on both axes, which a plane cannot give. Inputs set
+    rails, redstone blocks and air on the floor and take floor blocks away, all with updates."""
+    rng = random.Random(f"{seed}/rail_floor")
+    cells = {(x, 0, z): "stone" for x in range(FLOOR) for z in range(FLOOR)}
+    raised = {(x, z) for x in range(FLOOR) for z in range(FLOOR) if rng.random() < 0.12}
+    for x, z in raised:
+        cells[(x, 1, z)] = "stone"
+
+    def rail() -> str:
+        kind = rng.choice(RAILS)
+        shape = rng.choice(RAIL_SHAPES + (CURVES if kind == "rail" else []))
+        powered = f",powered={str(rng.random() < 0.25).lower()}" if kind != "rail" else ""
+        return f"{kind}[shape={shape}{powered}]"
+
+    for x in range(FLOOR):
+        for z in range(FLOOR):
+            y = 2 if (x, z) in raised else 1
+            if rng.random() < 0.55:
+                cells[(x, y, z)] = rail()
+            elif rng.random() < 0.08:
+                cells[(x, y, z)] = rng.choice(["redstone_block", "redstone_torch", "redstone_wire"])
+    inputs = []
+    for _ in range(rng.randint(2, 8)):
+        x, z, t = rng.randrange(FLOOR), rng.randrange(FLOOR), rng.randint(1, ticks - 8)
+        y = 2 if (x, z) in raised else 1
+        what = rng.choices(["rail", "redstone_block", "air", "floor"], [4, 3, 2, 1])[0]
+        if what == "rail":
+            inputs.append((t, x, y, z, rng.choice(RAILS)))
+        elif what == "floor":
+            inputs.append((t, x, y - 1, z, "air"))
+        else:
+            inputs.append((t, x, y, z, what))
+    place = "all" if rng.random() < 0.5 else "strict"
+    return {"origin": list(origin), "place": place, "ticks": ticks, "seed": seed, "wall": "floor",
+            "blocks": sorted([*p, state] for p, state in cells.items()),
+            "inputs": sorted([t, x, y, z, state, False] for t, x, y, z, state in inputs),
+            "box": [[-MARGIN, -MARGIN, -MARGIN], [FLOOR - 1 + MARGIN, 2 + MARGIN, FLOOR - 1 + MARGIN]]}
+
+
+def floor_slots() -> list[tuple[int, int, int]]:
+    (ox, oy, oz), (sx, sy, sz) = ARENA
+    edge = MARGIN + 1
+    across, up = FLOOR + 2 * MARGIN + GAP, 3 + 2 * MARGIN + GAP
+    return [(ox + edge + a * across, oy + edge + b * up, oz + edge + c * across)
+            for b in range(sy // up) for c in range(sz // across) for a in range(sx // across)]
+
+
 def batch(seed: int, count: int, profile: str = "full", ticks: int = 60) -> list[dict]:
     """`count` cases, alternating walls, each in its own slot; the same seed gives the same cases."""
+    if profile == "rail_floor":
+        return [floor_case(seed * 1_000_003 + i, o, ticks) for i, o in zip(range(count), floor_slots())]
     free = {wall: iter(slots(wall)) for wall in "xz"}
     return [case(seed * 1_000_003 + i, next(free["xz"[i % 2]]), "xz"[i % 2], profile, ticks) for i in range(count)]
