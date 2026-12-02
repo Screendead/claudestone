@@ -73,6 +73,8 @@ struct Case {
     /// The door the reference goal compares with, when it is not `cmds` with every slot as it stands
     /// (a case cut smaller than its door).
     ref_cmds: Vec<(P3, Placed, bool)>,
+    /// Cells that must hold air on every tick (outside a cut case's box): a run that fills one is rejected.
+    forbid: Vec<P3>,
     input: P3,
     settle: u32,
     cycles: u32,
@@ -103,6 +105,7 @@ fn load_case(path: &str) -> Case {
         flush: 0,
         cmds: vec![],
         ref_cmds: vec![],
+        forbid: vec![],
         input: (0, 0, 0),
         settle: 0,
         cycles: 0,
@@ -132,6 +135,7 @@ fn load_case(path: &str) -> Case {
                 assert_eq!(w[1], "setblock", "only setblock commands: {line}");
                 c.ref_cmds.push((rel(&w[2..5]), parse_placed(w[5]), w.get(6) == Some(&"strict")));
             }
+            "forbid" => c.forbid.push(rel(&w[1..4])),
             "input" => c.input = rel(&w[1..4]),
             "schedule" => {
                 c.settle = w[1].parse().unwrap();
@@ -563,6 +567,11 @@ impl Problem {
                         h = self.region_hash(&level);
                     }
                     r.th.push(h);
+                    if !still && self.case.forbid.iter().any(|q| !level.peek(self.abs(*q)).is_air()) {
+                        r.reject = 3;
+                        r.fail = 0;
+                        return r;
+                    }
                     if let Some(f) = focus {
                         r.fstates.push(level.peek(self.free_abs[f]).0);
                     }

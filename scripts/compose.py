@@ -41,7 +41,7 @@ def cmd_case(a):
             if p != inp and p not in spec.fixtures and block_id(s) not in door | {"minecraft:air"}}
     alphabet = ALPHABET
     if a.whole or a.cut:
-        alphabet = ALPHABET + sorted(set(mech.values()) - set(ALPHABET))
+        alphabet = ALPHABET + sorted({s.removeprefix('minecraft:') for s in mech.values()} - set(ALPHABET))
     else:
         z = spec.door["doorway"]["origin"][2]
         mech = {p: s for p, s in mech.items() if p[2] == z}
@@ -63,9 +63,16 @@ def cmd_case(a):
         fixed = doorway | set(spec.fixtures) | {inp} | {p for p, s in spec.build.blocks.items() if block_id(s) in door - {"minecraft:air"}}
         box = [(x, y, z) for x in range(lo[0], hi[0] + 1) for y in range(lo[1], hi[1] + 1) for z in range(lo[2], hi[2] + 1)]
         slots = sorted(p for p in box if p[axis] in layers and p not in fixed)
+        # Nothing may stand in the removed face or outside the door's box on any tick.
+        shell = {(x, y, z) for x in range(lo[0] - 1, hi[0] + 2) for y in range(lo[1] - 1, hi[1] + 2)
+                 for z in range(lo[2] - 1, hi[2] + 2)} - set(box)
+        forbid = sorted(drop | (shell - set(spec.fixtures) - {inp} - set(occupied)))
     else:
         slots = sorted(mech)
+        forbid = []
     case_mod.write_case(spec, Path(a.out), slots, alphabet, half=a.half, drop=drop)
+    with open(a.out, "a") as f:
+        f.writelines(f"forbid {x} {y} {z}\n" for x, y, z in forbid)
     print(f"{a.out}: {len(slots)} slots, {len(drop)} blocks removed, alphabet {len(alphabet)}")
 
 
