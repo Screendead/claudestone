@@ -117,6 +117,8 @@ run against the real classes).
   (carpets, item entities). Oracle `sculk` profile, 21 seeds of 96 cases (2,016): 2,014 match
   every captured cell of every frame, 2 refused (moving trapdoor and honey shapes), no
   mismatch; 2,184 sensor activations in 1,167 cases (oracle/results/redsim_sculk_*.json).
+  With it, `--all-supported` against the main checkout's traces: 1,717 agree, none disagree,
+  654 match every frame, no test that agreed before changed.
 - Whole library (`--all-supported`): 1721 tests agree, none disagree; 658 of them match every
   frame and 1063 have a server trace older than their spec, so only their verdict is compared
   (2026-12-02, with plain blocks from the classes, inputs and actuators: 979 and 614 before). A trace now
