@@ -26,15 +26,16 @@ PIST = tuple(f"P{d}{s}" for s in "01" for d in DN)
 HEADS = tuple(f"H{d}{s}" for s in "01" for d in DN)
 KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + HEADS + ("MV",)
 DESIGN_KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST
-MOVABLE = SOLIDS + ("RB",) + PIST
+MOVABLE = SOLIDS + ("RB",) + OBS + PIST
 PAY = MOVABLE + ("HD0", "HD1")
 INS = ("iH", "iD", "iB")
 BASEDRUM = SOLIDS + ("OB",) + OBS + ("OS",)
 
 # A key, least significant first: place in the action (c2, direction, distance along a pushed
 # line, stage), slot, phase.
-C2, DIRB, DISTB, STAGEB, SLOTB, PHASEB = 4, 2, 4, 3, 4, 3
-CB = C2 + DIRB + DISTB + STAGEB
+C2, DIRB, SUBB, DISTB, STAGEB, SLOTB, PHASEB = 4, 2, 2, 4, 3, 4, 3
+CB = C2 + DIRB + SUBB + DISTB + STAGEB
+SHAPES = 2  # sub: where one cell's removal updates and its shape updates share a stage, shapes come last
 KB = CB + SLOTB + PHASEB
 MKB = DISTB + SLOTB
 TK0 = tuple(f"t0_{i}" for i in range(KB))
@@ -54,8 +55,8 @@ def nb(p, d, n=1):
     return (p[0] + VEC[d][0] * n, p[1] + VEC[d][1] * n)
 
 
-def code(stage, dirn=0, c2=0, dist=None):
-    return bv(c2, C2) + bv(dirn, DIRB) + (dist or bv(0, DISTB)) + bv(stage, STAGEB)
+def code(stage, dirn=0, c2=0, dist=None, sub=0):
+    return bv(c2, C2) + bv(dirn, DIRB) + bv(sub, SUBB) + (dist or bv(0, DISTB)) + bv(stage, STAGEB)
 
 
 def with_c2(bits, c2):
@@ -93,10 +94,10 @@ class Lay:
         return self._m(("c", p), lambda: self.any(p, ("ST", "QZ", "OB", "NB")))
 
     def pushable(self, p):
-        return self._m(("pu", p), lambda: Or(self.any(p, SOLIDS + ("RB",)), And(Not(self.b(p, "ext")), self.any(p, PIST))))
+        return self._m(("pu", p), lambda: Or(self.any(p, SOLIDS + ("RB",) + OBS), And(Not(self.b(p, "ext")), self.any(p, PIST))))
 
     def exotic(self, p):
-        return self._m(("ex", p), lambda: self.any(p, ("NB", "TD", "OS") + OBS))
+        return self._m(("ex", p), lambda: self.any(p, ("NB", "TD", "OS")))
 
     def emit(self, p, d):
         """The observer at p puts out power towards p+d."""
@@ -202,19 +203,19 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 c[n] = v
 
     def cascade(new, nem, sem, nself, tphase, ephase, slot, in_b=False, first=None, between=False):
-        """The updates of one action on the layout it left. nem[c]: [(lit, stage, dist)],
-        c's neighbours get a neighbour update; sem[c]: the same for shape updates (c changed);
-        nself[c]: [(lit, stage, dist, dir)], c itself gets a neighbour update. `first`:
-        "shape" or "neighbour" where all of one kind come before the other in this action."""
+        """The updates of one action on the layout it left. nem[c]: [(lit, stage, dist, sub)],
+        c's neighbours get a neighbour update; sem[c]: [(lit, stage, dist)], shape updates (c
+        changed); nself[c]: [(lit, stage, dist, dir, sub)], c itself gets a neighbour update.
+        `first`: "shape" or "neighbour" where all of one kind come before the other in this action."""
         L = Lay(new, flat)
         out = dict(new)
         u1 = {}
         for p in P:
-            cands = [x for x in nself.get(p, ()) if x[0] is not False]
+            cands = [(x + (0,))[:5] for x in nself.get(p, ()) if x[0] is not False]
             for d in range(4):
-                for (lit, stage, dist) in nem.get(nb(p, opp(d)), ()):
-                    if lit is not False:
-                        cands.append((lit, stage, dist, d))
+                for x in nem.get(nb(p, opp(d)), ()):
+                    if x[0] is not False:
+                        cands.append((x[0], x[1], x[2], d, x[3] if len(x) > 3 else 0))
             if not cands:
                 continue
             relevant = L.any(p, PIST + ("NB", "TD"))
@@ -222,14 +223,19 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 continue
             by = {}
             for x in cands:
-                by.setdefault(x[1], []).append(x)
+                by.setdefault((x[1], x[4]), []).append(x)
+            # Along a pushed line a stage's updates are ordered by distance; a cell beside the
+            # line touches one cell of it, so two such updates at once would need comparing.
+            for stage in {k[0] for k in by}:
+                along = [Or(*[x[0] for x in cands if x[1] == stage and x[2] is not None and x[3] == d]) for d in range(4)]
+                forbid("update-geometry", p, And(relevant, MoreThanOne(along)))
             earlier, pairs = False, []
-            for stage in sorted(by):
-                grp = by[stage]
-                forbid("update-geometry", p, And(relevant, MoreThanOne([x[0] for x in grp])))
-                here = Or(*[x[0] for x in grp])
-                for (lit, _, dist, d) in grp:
-                    pairs.append((And(lit, Not(earlier)), code(stage, d, 0, dist)))
+            for k in sorted(by):
+                grp = by[k]
+                here = False
+                for (lit, stage, dist, d, sub) in grp:
+                    pairs.append((And(lit, Not(earlier), Not(here)), code(stage, d, 0, dist, sub)))
+                    here = Or(here, lit)
                 earlier = Or(earlier, here)
             u1[p] = (earlier, bv_pick(pairs, CB))
         # Note blocks and trapdoors follow their power when updated.
@@ -256,7 +262,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             stale = And(isn, Or(*[Xor(out[q].get(k, False), want[k]) for k in INS]))
             earlier, pairs = False, []
             for (lit, stage, dist, dd) in src:
-                pairs.append((And(lit, Not(earlier)), code(stage, dd, 0, dist)))
+                pairs.append((And(lit, Not(earlier)), code(stage, dd, 0, dist, SHAPES)))
                 earlier = Or(earlier, lit)
             ich[q] = (And(stale, earlier), bv_pick(pairs, CB))
             out[q] = {**out[q], **{k: Ite(And(isn, earlier), want[k], out[q].get(k, False)) for k in INS}}
@@ -277,7 +283,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 w, dw = nb(y, f), opp(f)
                 shape, earlier = [], False
                 for (lit, stage, dist) in sorted([x for x in sem.get(w, ()) if x[0] is not False], key=lambda x: x[1]):
-                    shape.append((And(lit, Not(earlier)), code(stage, dw, 0, dist)))
+                    shape.append((And(lit, Not(earlier)), code(stage, dw, 0, dist, SHAPES)))
                     earlier = Or(earlier, lit)
                 il, ib = ich.get(w, (False, None))
                 if il is not False:
@@ -480,6 +486,25 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             if entry[0] is not False:
                 table.setdefault(c, []).append(entry)
 
+        def unlit(q, c, lit, stage, dq):
+            """A lit observer with its tick still pending is taken from q: the cell behind it
+            and that cell's neighbours are updated."""
+            live = And(lit, c.get("on", False), Or(c.get("d1", False), c.get("d2", False)))
+            for d in range(4):
+                emit(nself, nb(q, opp(d)), (And(live, c.get("O" + DN[d], False)), stage, dq, 0, 0))
+                emit(nem, nb(q, opp(d)), (And(live, c.get("O" + DN[d], False)), stage, dq, 1))
+
+        def lands(q, c, lit, stage, phase):
+            """An observer set down at q (c: the moving cell). Unlit it schedules its tick and
+            the cell is updated as any landing; lit it goes dark and updates only the cell
+            behind it and that cell's neighbours. Returns (the usual updates happen, tick scheduled)."""
+            isobs = Or(*[c.get("mO" + d, False) for d in DN])
+            lit_ = And(lit, isobs, c.get("mon", False))
+            for d in range(4):
+                emit(nself, nb(q, opp(d)), (And(lit_, c.get("mO" + DN[d], False)), stage, None, 0, 0))
+                emit(nem, nb(q, opp(d)), (And(lit_, c.get("mO" + DN[d], False)), stage, None, 1))
+            return And(lit, Not(lit_)), And(lit, isobs, Not(c.get("mon", False)))
+
         for q in P:
             c = cur[q]
             a = act.get(q, False)
@@ -527,7 +552,9 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                     body = And(x, Not(isarm))
                     for k in MOVABLE:
                         put("m" + k, And(body, L.b(r, k)))
+                    put("mon", And(body, L.b(r, "on"), L.any(r, OBS)))
                     dq = dist(q, f)
+                    unlit(q, c, x, 0, dq)
                     for i in range(DISTB):
                         put(MK[i], And(x, dq[i]))
                     for i, bit in enumerate(bv(j, SLOTB)):
@@ -542,6 +569,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                     put("MV", hp); put("md" + DN[f], hp); put("mN", hp)
                     for k in MOVABLE:
                         put("m" + k, And(hp, L.b(nb(q, f), k)))
+                    put("mon", And(hp, L.b(nb(q, f), "on"), L.any(nb(q, f), OBS)))
                     put(MK[0], hp)
                     for i, bit in enumerate(bv(j, SLOTB)):
                         put(MK[DISTB + i], And(hp, bit))
@@ -553,15 +581,21 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                     emit(nem, q, (rem.get((r, f), False), 4, None))
                     emit(sem, q, (rem.get((r, f), False), 5, None))
                 put("AIR", two_pull[f])
+                if two_pull[f] is not False:
+                    unlit(q, c, two_pull[f], 5, None)
                 emit(sem, q, (two_pull[f], 5, None))
                 emit(nem, q, (two_pull[f], 6, None))
                 tf = two_fin[f]
                 if tf is not False:
                     for k in MOVABLE:
                         put(k, And(tf, c.get("m" + k, False)))
+                    usual, tick = lands(q, c, tf, 4, T_E)
+                    put("d2", tick)
+                    for nm, bit in zip(TK, key(code(4), j, T_E)):
+                        put(nm, And(tick, bit))
                     emit(nself, q, (And(tf, Or(*[c.get("m" + k, False) for k in PIST])), 4, None, 0))
-                    emit(nem, q, (tf, 5, None))
-                    emit(sem, q, (tf, 6, None))
+                    emit(nem, q, (usual, 5, None))
+                    emit(sem, q, (usual, 6, None))
                 if xr_f[f] is not False:
                     for i, bit in enumerate(bv(j, SLOTB)):
                         put(MK[DISTB + i], And(xr_f[f], bit))
@@ -579,6 +613,11 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
         forbid("B-tie", None, tie)
         L = Lay(cur, flat)
         new, nself, nem, sem = dict(cur), {}, {}, {}
+
+        def emit(table, c, entry):
+            if entry[0] is not False:
+                table.setdefault(c, []).append(entry)
+
         for p, a in act.items():
             if a is False:
                 continue
@@ -594,10 +633,20 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                     n[f"H{DN[d]}{s}"] = hd
                     base = nb(p, opp(d))
                     forbid("B-head", p, And(hd, Not(And(L.b(base, f"P{DN[d]}{s}"), L.b(base, "ext")))))
+            isobs = Or(*[c.get("mO" + d, False) for d in DN])
+            lit_ = And(a, isobs, c.get("mon", False))
+            for d in range(4):
+                emit(nself, nb(p, opp(d)), (And(lit_, c.get("mO" + DN[d], False)), 0, None, 0, 0))
+                emit(nem, nb(p, opp(d)), (And(lit_, c.get("mO" + DN[d], False)), 0, None, 1))
+            tick = And(a, isobs, Not(c.get("mon", False)))
+            if tick is not False:
+                n["d2"] = tick
+                for nm, bit in zip(TK, key(code(0), j, T_B)):
+                    n[nm] = And(tick, bit)
             new[p] = {k: v for k, v in n.items() if v is not False}
-            nself[p] = [(And(a, Or(*[c.get("m" + k, False) for k in PIST])), 0, None, 0)]
-            nem[p] = [(a, 1, None)]
-            sem[p] = [(a, 2, None)]
+            emit(nself, p, (And(a, Or(*[c.get("m" + k, False) for k in PIST])), 0, None, 0))
+            emit(nem, p, (And(a, Not(lit_)), 1, None))
+            emit(sem, p, (And(a, Not(lit_)), 2, None))
         cur = cascade(new, nem, sem, nself, T_B, E_B, j, in_b=True, first="neighbour")
 
     # ---------------- end of tick ----------------
@@ -637,7 +686,7 @@ def frame(cells):
             pay = [x for x in PAY if c.get("m" + x)]
             d = [x for x in DN if c.get("md" + x)]
             assert len(pay) == 1 and len(d) == 1, (p, c)
-            out[p] = (k, pay[0], d[0], bool(c.get("mext")), bool(c.get("msrc")), 0.5 if c.get("mB") else 0.0)
+            out[p] = (k, pay[0] + ("*" if c.get("mon") else ""), d[0], bool(c.get("mext")), bool(c.get("msrc")), 0.5 if c.get("mB") else 0.0)
         else:
             out[p] = (k,)
     return out

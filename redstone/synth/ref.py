@@ -48,7 +48,7 @@ def canon(state, data, facing=WALL):
     if name == "moving_piston":
         moved, _default, _facing, extending, source, progress = data
         m = canon(moved, None, facing)
-        pay = m[0] if m[0] in plane.PAY else "HD" + m[0][2] if m[0][0] == "H" else m[0]
+        pay = m[0] + ("*" if m[0] in OBS and m[1] else "") if m[0] in plane.PAY else "HD" + m[0][2] if m[0][0] == "H" else m[0]
         return ("MV", pay, d, bool(extending), bool(source), progress)
     return (NAME.get(name, "ST" if name in STONES else name),)
 
@@ -107,9 +107,10 @@ def ext_ticks(case):
             sim.tick(1)
             now = sim.get((0, 100, 1))
             if now != was:
-                out.setdefault(t + 1, []).append(p)
+                out.setdefault(t + 1, []).append(("powered=true" in now, p))
             was = now
-    return out
+    # A repeater turning off ticks at a higher priority than one turning on.
+    return {t: [p for _, p in sorted(v, key=lambda x: x[0])] for t, v in out.items()}
 
 
 def run_machine(case, stop_on_forbid=True):

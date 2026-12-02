@@ -9,10 +9,11 @@ Schedule (plane.step indices, state S[t] after step t, S[0] the strict placement
     step RISE = 2    ext on the OS cell (its fixture repeater turns on)
     S[A], A = RISE + t_open      every doorway cell AIR, and S[A + 1] == S[A] (a fixed point)
     step FALL = A + 2            ext again (the repeater turns off)
-    S[C], C = FALL + t_close     == S[0] on every bit but plane.ORIG
-Every forbid literal of every step is false. A state equal to the next with no input change
-is a fixed point of a deterministic step, so it holds until the next edge; S[C] == S[0]
-makes every cycle the same as the first.
+    S[C], C = FALL + t_close     == S[0]
+Every forbid literal of every step is false. States are compared on the bits that mean
+something (REL: a bit counts where its cell has a kind, or a pending flag, that reads it). A
+state equal to the next with no input change is a fixed point of a deterministic step, so it
+holds until the next edge; S[C] == S[0] makes every cycle the same as the first.
 """
 
 import random
@@ -24,9 +25,6 @@ from .circuit import And, Circuit, Not, Or, use
 RISE = 2
 INSTRUMENTS = ("iH", "iD", "iB")
 INS_NAME = {"iH": "harp", "iD": "basedrum", "iB": "bass"}
-# Bits read only while the tick that set them is due, and overwritten whenever a new tick is
-# scheduled: not part of the state that decides the next cycle.
-HISTORY = frozenset(getattr(plane, "ORIG", ()))
 ALPHABET = tuple(k for k in plane.DESIGN_KINDS if k not in ("QZ", "OS"))
 
 
@@ -148,7 +146,6 @@ REL = {"on": _OBSX + ("NB", "TD"), "d0": _OBSX, "d1": _OBSX, "d2": _OBSX, "fx": 
        "iH": ("NB",), "iD": ("NB",), "iB": ("NB",), "ext": plane.PIST, "eX": plane.PIST, "e1": plane.PIST, "e2": plane.PIST}
 REL.update({k: _PENDING_T for k in getattr(plane, "TK", ()) + getattr(plane, "TK0", ())})
 REL.update({k: _PENDING_E for k in getattr(plane, "EK", ())})
-REL.update({k: _OBSX for k in HISTORY})
 
 
 def relevant(k):
@@ -166,7 +163,7 @@ def gated(c, k):
 
 
 def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alphabet=ALPHABET, qz_outside=False,
-           exhaustive=1 << 20):
+           exhaustive=1 << 20, build_seconds=None):
     """The door instance as CNF. pins: {box cell: kind} fixed (AIR included); every other box
     cell outside the doorway is free over `alphabet`. os: the input cell, or None to let the
     solver choose among os_candidates. ins: {cell: instrument} fixed for pinned note blocks;
@@ -285,13 +282,19 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
                 if k not in ignore:
                     need_eq(gated(ca, k), gated(cb, k), (why, p, k))
 
+    e.growth = []
+    e.status = "built"
     for t in range(1, sch["closed"] + 1):
+        if build_seconds is not None and time.time() - t0 > build_seconds:
+            e.status = "budget"
+            break
         st, F = plane.step(st, ext_on if t in (sch["rise"], sch["fall"]) else {}, ring)
         for name, p, lit in F:
             if lit is not False:
                 e.n_forbids += 1
             need(Not(lit), ("forbid", name, p, t))
         states.append(st)
+        e.growth.append((t, C.n, len(C.clauses), round(time.time() - t0, 2)))
         if t == 1:
             eq_states(st, S0, "rest")
         if t == sch["open"]:
@@ -299,7 +302,8 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
                 need(st[p].get("AIR", False), ("open", p))
         if t == sch["open"] + 1:
             eq_states(st, states[t - 1], "hold")
-    eq_states(st, S0, "cycle", HISTORY)
+    if e.status == "built":
+        eq_states(st, S0, "cycle")
     e.states = states
     e.clauses = C.clauses
     e.n_vars = C.n
@@ -474,6 +478,8 @@ def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
     (status, design, stats) with stats counting rounds and rejections by kind."""
     from pysat.solvers import Cadical195
     stats = {"rounds": 0, "rejected": {}, "conflicts": 0, "solve_time": 0.0}
+    if e.status != "built":
+        return "build-budget", None, stats
     if e.violations or any(len(c) == 0 for c in e.clauses):
         stats["trivial"] = e.violations[:5]
         return "unsat", None, stats
@@ -508,7 +514,7 @@ def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
 # ---------------------------------------------------------------- pictures and specs
 
 GLYPH = {"AIR": ".", "ST": "K", "QZ": "Q", "OB": "O", "TD": "D", "OW": "<", "OE": ">", "OD": "v", "OU": "^", "OS": "I",
-         "PU1": "U", "PD1": "T", "PE1": "E", "PW1": "X", "PU0": "u", "PD0": "t", "PE0": "e", "PW0": "x"}
+         "RB": "R", "PU1": "U", "PD1": "T", "PE1": "E", "PW1": "X", "PU0": "u", "PD0": "t", "PE0": "e", "PW0": "x"}
 NB_GLYPH = {"iH": "N", "iD": "B", "iB": "b"}
 
 
@@ -556,7 +562,7 @@ def write_spec(design, path, name, description="", slack=8):
             b = "W" if p in f else "."
             if p == (ox, oy):
                 b = "r"
-            if p == (ox, oy + 1):
+            if p == (ox, oy - 1):
                 b = "s"
             behind.append(b)
             drive.append("i" if p == (ox, oy) else ".")
@@ -646,12 +652,12 @@ def steady(design, limit=400):
     st, _, _ = run(design)
     d2 = dict(design, ins={p: [k for k in INSTRUMENTS if st[p].get(k) is True][0] for p in design["ins"]})
     st2, a, c = run(d2)
-    if not same(st2, place(d2), HISTORY):
+    if not same(st2, place(d2)):
         raise ValueError("the cycle does not return to its start")
     return d2, a - RISE, c - (a + 2)
 
 
-def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=print):
+def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=print, exhaustive=1 << 20, build_seconds=100):
     from redstone import fileformat
     spec = fileformat.load(spec_path)
     orig = spec_design(spec)
@@ -665,11 +671,12 @@ def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=prin
     pins = {p: kd for p, kd in orig["cells"].items() if p not in slots and p not in door}
     pin_ins = {p: i for p, i in orig["ins"].items() if p not in slots}
     e = encode(orig["W"], orig["H"], orig["doorway"], t_open, t_close, os=os_of(orig), pins=pins,
-               ins=pin_ins, alphabet=alphabet)
+               ins=pin_ins, alphabet=alphabet, exhaustive=exhaustive, build_seconds=build_seconds)
     status, d, st = cegis(e, seconds=seconds, log=log)
     out = {"k": k, "seed": seed, "slots": slots, "pool": len(slots_pool), "t_open": t_open, "t_close": t_close,
            "vars": e.n_vars, "clauses": len(e.clauses), "build_time": e.build_time, "forbid_lits": e.n_forbids,
-           "space": e.space, "exhaustive": e.exhaustive, "solutions": e.solutions,
+           "space": e.space, "exhaustive": e.exhaustive, "solutions": e.solutions, "built": e.status,
+           "ticks_built": len(e.growth),
            "status": status, **st}
     if d:
         out["design"] = d
