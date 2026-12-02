@@ -99,6 +99,15 @@ def _record(plot, server) -> None:
 @pytest.fixture
 def rig(connect, request):
     plot = _plot(request)
+    if SERVER == "game":
+        # The in-memory game (game/game.py): no server, lock, showroom or mirror; traces under traces/.game/.
+        from game.game import GameRig
+        from redstone import spec
+        spec.TRACE_DIR = spec.TRACE_DIR.parent / "traces" / ".game" if spec.TRACE_DIR.name == "traces" else spec.TRACE_DIR
+        game_rig = GameRig(plot.origin, plot.size, plot.name)
+        yield game_rig
+        game_rig.release()
+        return
     PLOT_RECORDS.mkdir(exist_ok=True)
     allowed = pinned(SERVER)
     # Each satellite is its own world, so runs of one plot on different satellites go at
