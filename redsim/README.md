@@ -89,7 +89,7 @@ run against the real classes).
   (seeds 1 to 3, 8 x 250 each) matched the server on every captured cell of 366,000 frames,
   none refused (`oracle/results/redsim_actuators_*`). The one mismatch found on the way (a
   wall bell beside a moving piston base) was fixed before these runs.
-- Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
-  frame and 421 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
+- Whole library (`--all-supported`): 1059 tests agree, none disagree; 636 of them match every
+  frame and 423 have a server trace older than their spec, so only their verdict is compared
+  (2026-12-02, with plain blocks read from the classes and the actuators: 979 and 614 before). A trace now
   names the plot it ran in, and run_specs replays it there.
