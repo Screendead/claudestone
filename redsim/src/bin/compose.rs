@@ -1005,7 +1005,16 @@ impl<'a> Planner<'a> {
         };
         let ok = |r: &Run| r.reject == 0 && r.fail == NONE;
         let cells: Vec<u16> = if self.wide { all.clone() } else { self.around_watched(node, m) };
-        let singles = members(&node.assign, &cells);
+        let mut singles = members(&node.assign, &cells);
+        // The watched cell may hold a block that never changes (stone where a note block would do).
+        let w = self.watched(m.cell, node.assign[m.cell as usize]);
+        if let Some(w) = self.rel.iter().position(|q| *q == w).filter(|w| node.assign[*w] != p.air) {
+            for a in (0..p.case.alpha.len() as u8).filter(|a| *a != p.air && *a != node.assign[w]) {
+                let mut with = node.assign.clone();
+                with[w] = a;
+                singles.push((w as u16, with));
+            }
+        }
         let cands: Vec<_> = singles.iter().map(|(_, a)| (a.clone(), rest.clone())).collect();
         let alone = self.runs(&cands);
         let mut pairs = vec![];
