@@ -73,6 +73,8 @@ python -m scripts.synth symbolic --random N   # the machine with variables again
 python -m scripts.synth size W H TICKS [--slots 3,3,3]   # variables and clauses per tick of a free W x H box
 python -m scripts.synth_solve [--machine exact|rounds] [--no-verify] {refill SPEC --k K [--plain] | solve --door 2,2 --box W,H --at X,Y --open T --close T | minimise --door 2,2 --open T --close T}   # a door as a SAT instance; models are checked on redsim
 python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
+python -m scripts.compose {case <spec> <out>,box W H --door x,y,w,h --reader x,y <out>,spec <case> "<answer>" NAME,sweep DIR --areas LO HI}   # cases for the causal door search; a spec from its answer; every box of an area range for the desktop
+redsim/target/release/compose <case> {--replay,--refill K [--draw D],--free} [--plan] [--threads T] [--nodes N]   # door search on redsim itself: admission of a known door, refill, a door from an empty box (docs/research/door_compose.md)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
 python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: candidates to the first hit, distinct hits, extrapolation
@@ -437,6 +439,11 @@ trace → `package` data pack.
   (cases run as the oracle pack runs them); `Probe.java` is `redsim/src/bin/probe.rs` on the game, same case
   file, draws and JSON, with direct setblock/fill instead of parsed commands. `run.sh` compiles against
   `server/` (Java 25 bytecode, so `probe.sh` runs it in the satellite image) at the load level.
+- `redsim/src/bin/compose.rs`, `scripts/compose.py`: the causal door search (`docs/research/door_compose.md`). No
+  model of the tick: candidates run on redsim, whose opt-in touch log (`Level.touch`) names the free cells a run read
+  and when. `--replay` follows a known door through the single-cell search (admission); `--plan` first makes the door
+  work on real blocks plus pokes (an observer in a free cell whose own tick is injected in both halves), then makes
+  each poke unnecessary. The door goal scores every check of two cycles; the reference goal is the probe's.
 - `redsim/`: a Rust port of the 26.3 server's tick logic (Java `HashMap` order, the collecting
   neighbour updater, scheduled ticks, block events, setblock/clone, and the blocks ported so
   far), exact by test against the server, never by assumption. `redsim/py/simrig.py` is a `Rig`
