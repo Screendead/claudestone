@@ -657,6 +657,16 @@ Control: the same stone one cell past the head leaves the piston extended.
 **Behaviour:** A note block 4 blocks from plain sensor A, which has an amethyst block beside it. Calibrated sensor B (tuned 10) sits 13 blocks past the amethyst, 18 from the note block (cannot hear it directly). A fires at +4; B fires exactly 13 ticks later (+17, inactive at +16) with power 3 and comparator 10. B tuned to 9 ignores the relay. Trapdoor close near A (frequency 9): A fires at +3, B (tuned 9) fires 13 ticks later with comparator 9, so the frequency is preserved. Control: stone replacing the amethyst (setblock) leaves A firing but B inactive, comparator 0.
 **Use:** Multi-hop wireless beyond 8/16 blocks that keeps the frequency: one sensor plus one amethyst per hop, no redstone between hops. 1 tick per block, no extra delay per hop (the amethyst re-emits in the same tick the sensor activates).
 
+### sculk_hears_block_events
+**Verdict:** confirmed
+**Behaviour:** A sculk sensor 3 blocks from a piston turns active with power 10 three ticks after the piston extends, and the comparator reading it gives 10 two ticks later (piston extend is frequency 10); the piston retracting is heard as 9. A lever popped by setting its support to air is heard as a block destroyed (12). Cutting a string between two hooks by command is heard as 10 (the hooks' activation); with the hooks equally far from the sensor, it takes the first. The build's placement itself activates the sensor at power 4, 6 ticks in: by its distance (about 6 blocks) the hooks attaching (inferred, not isolated). A sensor in its cooldown (from 30 ticks after activation, for 10 ticks) ignores a piston retracting and is inactive with power 0 afterwards.
+**Use:** Pistons, popped blocks and tripwire hooks are wireless transmitters with known frequencies; the frequency reaches a comparator 2 ticks after the sensor's power.
+
+### sculk_shrieker_block_side
+**Verdict:** confirmed
+**Behaviour:** With no player in reach, a sculk shrieker does nothing a block can see: set `shrieking=true` by command it is still shrieking 100 gt later (no tick is scheduled), dust beside it reads 0, and a piston facing it does not extend (its block entity makes it immovable), so a sensor 3 blocks away stays inactive.
+**Use:** In an entity-free build a shrieker is an immovable, inert block.
+
 ### sculk_detects_ice_melt
 **Verdict:** confirmed
 **Behaviour:** Ice with a glowstone beside it (block light 14) and random_tick_speed 4096 for 20 ticks becomes a water source (water[level=0]); a sensor 4 blocks away records frequency 12 (block_destroy). Controls: ice in daylight with no block light never melts (only the BLOCK light layer counts); packed ice beside glowstone never melts; in both the sensor stays 0, which also shows that placing the glowstone by command makes no vibration. Melt time is random and was not measured. That melting was silent before 26.3 cannot be tested here.

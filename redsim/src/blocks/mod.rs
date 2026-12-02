@@ -56,6 +56,8 @@ pub enum Kind {
     Tripwire,
     /// Sculk sensors and calibrated sensors (vibration.rs).
     SculkSensor,
+    /// The sculk shrieker: its listener answers only players, so with no entities it does nothing.
+    Shrieker,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -121,6 +123,7 @@ pub fn kinds() -> &'static Kinds {
         kind[b("tripwire").0 as usize] = Kind::Tripwire;
         kind[b("sculk_sensor").0 as usize] = Kind::SculkSensor;
         kind[b("calibrated_sculk_sensor").0 as usize] = Kind::SculkSensor;
+        kind[b("sculk_shrieker").0 as usize] = Kind::Shrieker;
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
         }
@@ -196,7 +199,7 @@ pub fn events_modelled(state: BlockState) -> bool {
         kind(state),
         Plain | RedstoneWire | RedstoneBlock | Piston | StickyPiston | MovingPiston | PistonHead | Diode | Observer | Leaves
             | Trapdoor | Torch | Lamp | NoteBlock | Dispenser | Composter | CopperBulb | Roots | Log | Lever | Button
-            | PressurePlate | Target | LightningRod | TripwireHook | Tripwire | SculkSensor
+            | PressurePlate | Target | LightningRod | TripwireHook | Tripwire | SculkSensor | Shrieker
     )
 }
 
@@ -343,6 +346,7 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Tripwire => inputs::string_tick(level, pos),
         Kind::Lever => {}
         Kind::SculkSensor => crate::vibration::sensor_tick(level, state, pos),
+        Kind::Shrieker => unimplemented!("a shrieker's tick (scheduled only by a shriek a player causes)"),
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
