@@ -150,10 +150,10 @@ within 12 and closing within 12, the input cell free:
 
 | Box | Instance | Result |
 |---|---|---|
-| every box of area 12 or less (up to 6x2, 4x3, 3x4), each doorway position | 0.4 M to 1.4 M variables | UNSAT, 0.4 to 115 s, up to 74,000 conflicts |
+| 3x3, 4x3, 3x4, 4x2, 2x4, 5x2, 2x5 at every doorway position, 6x2 at two | 0.4 M to 1.4 M variables | UNSAT, 0.4 to 115 s, up to 74,000 conflicts |
 | 5x3 | 1.6 M to 1.7 M variables | two doorway positions UNSAT (132,000 and 154,000 conflicts, about 160 s); the next out of a 240 s budget |
-| 6x4, doorway at the top and at the bottom | 2.6 M variables, 9.3 M clauses | no answer inside the time box |
-| 8x4 | 3.5 M variables, 12.4 M clauses | stopped after 22 minutes without an answer |
+| 6x4, doorway at the top | 2.6 M variables, 9.3 M clauses, 11 s to build | no answer in 440,029 conflicts, 618 s |
+| 8x4 | 3.5 M variables, 12.4 M clauses | not solved: only run under a 5 GB memory cap, where the solver managed about 8 conflicts a second |
 
 These UNSATs are for the rounds machine's class, those tick budgets and an input cell that does not stand at a
 face cell or over one; they are not bounds for the game. The routed 2x2 (8x4, volume 32) passes the door
