@@ -131,6 +131,9 @@ impl Level {
                 false
             }
             Update::Simple { pos, block } => {
+                if self.lazy.is_some() && self.lazy_neighbor_inert(pos, block) {
+                    return false;
+                }
                 let state = self.get_block_state(pos);
                 self.cause_enter_neighbor(pos, None, state, block, parent);
                 blocks::neighbor_changed(self, state, pos, block, false);
@@ -147,10 +150,12 @@ impl Level {
                 let direction = Direction::UPDATE_ORDER[idx];
                 let mut idx = idx + 1;
                 let neighbor_pos = source.relative(direction);
-                let state = self.get_block_state(neighbor_pos);
-                self.cause_enter_neighbor(neighbor_pos, Some(source), state, block, parent);
-                blocks::neighbor_changed(self, state, neighbor_pos, block, false);
-                self.cause_leave();
+                if !(self.lazy.is_some() && self.lazy_neighbor_inert(neighbor_pos, block)) {
+                    let state = self.get_block_state(neighbor_pos);
+                    self.cause_enter_neighbor(neighbor_pos, Some(source), state, block, parent);
+                    blocks::neighbor_changed(self, state, neighbor_pos, block, false);
+                    self.cause_leave();
+                }
                 if idx < Direction::UPDATE_ORDER.len() && Some(Direction::UPDATE_ORDER[idx]) == skip {
                     idx += 1;
                 }
@@ -172,6 +177,9 @@ impl Level {
 
     /// NeighborUpdater.executeShapeUpdate.
     fn execute_shape_update(&mut self, direction: Direction, pos: BlockPos, neighbor_pos: BlockPos, neighbor_state: BlockState, flags: i32, limit: i32) {
+        if self.lazy.is_some() && self.lazy_shape_inert(pos, direction, neighbor_pos, neighbor_state) {
+            return;
+        }
         let current = self.get_block_state(pos);
         let wire = Block::by_name("redstone_wire").unwrap();
         if flags & 128 == 0 || !current.is(wire) {

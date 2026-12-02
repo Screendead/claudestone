@@ -2,12 +2,14 @@
 //! the decompiled game, never published.
 
 pub mod blocks;
+pub mod case;
 pub mod cause;
 pub mod commands;
 pub mod core;
 pub mod fixture;
 pub mod items;
 pub mod javahash;
+pub mod lazy;
 pub mod level;
 pub mod nbt;
 pub mod state;

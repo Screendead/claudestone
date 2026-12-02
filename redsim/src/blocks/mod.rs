@@ -511,11 +511,20 @@ pub fn update_or_destroy(level: &mut Level, old: BlockState, new: BlockState, po
 }
 
 /// Block.updateFromNeighbourShapes.
+/// `update_shape` of these kinds never uses the neighbour's state (see its arms).
+fn shape_ignores_neighbor(state: BlockState) -> bool {
+    matches!(
+        kind(state),
+        Kind::Plain | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::Observer | Kind::NoteBlock | Kind::Trapdoor | Kind::Lamp | Kind::PistonHead
+    )
+}
+
 pub fn update_from_neighbour_shapes(level: &mut Level, state: BlockState, pos: BlockPos) -> BlockState {
     let mut s = state;
     for d in Direction::UPDATE_SHAPE_ORDER {
         let n = pos.relative(d);
-        let ns = level.get_block_state(n);
+        // An undecided neighbour is not read when this block's shape does not look at it.
+        let ns = if level.lazy.is_some() && shape_ignores_neighbor(s) && level.lazy_undecided(n) { BlockState::AIR } else { level.get_block_state(n) };
         s = update_shape(level, s, pos, d, n, ns);
     }
     s

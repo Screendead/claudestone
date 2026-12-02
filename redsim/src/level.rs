@@ -139,6 +139,13 @@ pub struct Level {
     /// Each chunk section's game event listeners (sculk sensors' block entities), in the order
     /// they registered: EuclideanGameEventListenerRegistry, keyed by (chunk x, section y, chunk z).
     pub listeners: HashMap<(i32, i32, i32), Vec<usize>>,
+    /// Counts block changes, scheduled ticks and block events: a handler that leaves it alone
+    /// did nothing (lazy.rs tries a state that way).
+    pub effects: u64,
+    /// The block changes a run must make, in order (lazy.rs); None in every ordinary run.
+    pub hold: Option<Box<crate::lazy::Hold>>,
+    /// Cells not decided yet (lazy.rs); None in every ordinary run.
+    pub lazy: Option<Box<crate::lazy::Lazy>>,
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -186,6 +193,9 @@ impl Level {
             items_dropped: false,
             block_drops: true,
             listeners: HashMap::new(),
+            effects: 0,
+            hold: None,
+            lazy: None,
         }
     }
 
@@ -201,6 +211,15 @@ impl Level {
     }
 
     pub fn get_block_state(&self, p: BlockPos) -> BlockState {
+        let raw = self.raw_state(p);
+        if self.lazy.is_some() {
+            return self.lazy_read(p, raw);
+        }
+        raw
+    }
+
+    /// The section's entry, which for an undecided lazy cell is the marker.
+    pub fn raw_state(&self, p: BlockPos) -> BlockState {
         if p.y < MIN_Y || p.y > MAX_Y {
             return BlockState::AIR; // void air in the game; same block for redstone purposes
         }
@@ -210,18 +229,33 @@ impl Level {
         }
     }
 
+    /// Write a section entry with no side effect at all.
+    pub fn raw_set(&mut self, p: BlockPos, state: BlockState) {
+        let section = self.sections.entry(section_key(p)).or_insert_with(|| Section { states: Box::new([0; 4096]), non_air: 0 });
+        let i = local_index(p);
+        let old = BlockState(section.states[i]);
+        section.states[i] = state.0;
+        section.non_air = section.non_air + !state.is_air() as u16 - !old.is_air() as u16;
+    }
+
+    pub fn any_ticker(&self) -> bool {
+        self.block_entity_tickers.iter().chain(&self.pending_block_entity_tickers).any(|&w| !self.wrapper_removed(w))
+    }
+
     /// LevelChunk.setBlockState: the old state, or None when nothing changed.
     fn chunk_set_block_state(&mut self, pos: BlockPos, state: BlockState, fl: i32) -> Option<BlockState> {
         let key = section_key(pos);
+        let lazy_old = if self.lazy.is_some() { Some(self.lazy_before_set(pos, self.raw_state(pos))) } else { None };
         let was_empty = self.sections.get(&key).map_or(true, |s| s.non_air == 0);
         if was_empty && state.is_air() {
             return None;
         }
         let section = self.sections.entry(key).or_insert_with(|| Section { states: Box::new([0; 4096]), non_air: 0 });
         let i = local_index(pos);
-        let old = BlockState(section.states[i]);
+        let raw_old = BlockState(section.states[i]);
+        let old = lazy_old.unwrap_or(raw_old);
         section.states[i] = state.0;
-        if !old.is_air() {
+        if !raw_old.is_air() {
             section.non_air -= 1;
         }
         if !state.is_air() {
@@ -229,6 +263,10 @@ impl Level {
         }
         if old == state {
             return None;
+        }
+        self.effects += 1;
+        if self.hold.is_some() {
+            self.hold_write(pos, state);
         }
         if self.cause.is_some() {
             self.cause_set(pos, old, state);
@@ -282,6 +320,9 @@ impl Level {
 
     /// LevelChunk.getBlockEntity(pos, CHECK): a removed entry is dropped and not returned.
     pub fn get_block_entity(&mut self, pos: BlockPos) -> Option<usize> {
+        if self.lazy.is_some() {
+            self.lazy_materialise(pos);
+        }
         let id = *self.block_entities.get(&pos)?;
         if self.be_arena[id].removed {
             self.block_entities.remove(&pos);
@@ -494,6 +535,7 @@ impl Level {
 
     /// LevelAccessor.scheduleTick(pos, block, delay, priority).
     pub fn schedule_tick(&mut self, pos: BlockPos, block: Block, delay: i32, priority: TickPriority) {
+        self.effects += 1;
         let sub = self.next_sub_tick_count();
         let t = self.game_time + delay as i64;
         if self.cause.is_some() {
@@ -513,6 +555,7 @@ impl Level {
 
     /// ServerLevel.blockEvent: an ObjectLinkedOpenHashSet, so an equal pending event is not re-added.
     pub fn block_event(&mut self, pos: BlockPos, block: Block, a: i32, b: i32) {
+        self.effects += 1;
         let e = BlockEventData { pos, block, a, b };
         let added = self.block_event_set.insert(e);
         if added {
@@ -628,6 +671,11 @@ impl Level {
     // --- SignalGetter ---
 
     pub fn get_signal(&self, pos: BlockPos, d: Direction) -> i32 {
+        if self.lazy.is_some() {
+            if let Some(s) = self.lazy_signal(pos, d) {
+                return s;
+            }
+        }
         let st = self.get_block_state(pos);
         let s = blocks::get_signal(self, st, pos, d);
         if blocks::is_redstone_conductor(self, st, pos) { s.max(self.get_direct_signal_to(pos)) } else { s }
@@ -638,6 +686,11 @@ impl Level {
     }
 
     pub fn get_direct_signal(&self, pos: BlockPos, d: Direction) -> i32 {
+        if self.lazy.is_some() {
+            if let Some(s) = self.lazy_direct_signal(pos, d) {
+                return s;
+            }
+        }
         let st = self.get_block_state(pos);
         blocks::get_direct_signal(self, st, pos, d)
     }
