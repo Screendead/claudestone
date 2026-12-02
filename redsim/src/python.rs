@@ -123,7 +123,7 @@ impl Sim {
     fn comparator_output(&self, p: (i32, i32, i32)) -> Option<i32> {
         let id = *self.level.block_entities.get(&pos(p))?;
         let be = &self.level.be_arena[id];
-        (!be.removed && be.state.is(crate::blocks::kinds().comparator)).then_some(be.output)
+        if be.removed || !be.state.is(crate::blocks::kinds().comparator) { None } else { Some(be.output) }
     }
 
     /// Whether every block in the build's states is ported.

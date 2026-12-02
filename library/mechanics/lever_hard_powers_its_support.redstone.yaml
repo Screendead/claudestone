@@ -1,0 +1,101 @@
+name: lever_hard_powers_its_support
+description: A lever on a floor, wall or ceiling hard-powers the block it hangs on and weakly powers its own neighbours; a click updates the support's neighbours too, which a bare setblock does not. A powered lever pops when its support goes, and a piston that destroys it updates the support's neighbours.
+traits: [compact]
+palette:
+  .: air
+  '=': smooth_stone
+  S: stone
+  a: {name: floor_w, block: redstone_wire}
+  b: {name: floor_e, block: redstone_wire}
+  r: {name: rep, block: 'repeater[facing=north]'}
+  L: {name: rep_lamp, block: redstone_lamp}
+  l: {name: side_lamp, block: redstone_lamp}
+  F: {name: lever_floor, block: 'lever[face=floor,facing=north]'}
+  c: {name: wall_n, block: redstone_wire}
+  d: {name: wall_s, block: redstone_wire}
+  W: {name: lever_wall, block: 'lever[face=wall,facing=east]'}
+  P: {name: piston, block: 'piston[facing=west]'}
+  i: {input: push}
+  C: {name: lever_ceiling, block: 'lever[face=ceiling,facing=north]'}
+  e: {name: ceiling_top, block: redstone_wire}
+  m: {name: ceiling_lamp, block: redstone_lamp}
+layers:
+  0: |
+    ===========
+    ===========
+    ===========
+    ===========
+  1: |
+    .....c....m
+    aSb..SWPi.C
+    .r...d.....
+    .L.........
+  2: |
+    .l.........
+    .F........S
+    ...........
+    ...........
+  3: |
+    ...........
+    ..........e
+    ...........
+    ...........
+tests:
+- name: a floor lever hard-powers its support and weakly powers its neighbours
+  steps:
+  - use: lever_floor
+  - wait: 1
+  - level: {floor_w: 15, floor_e: 15}
+  - expect: {side_lamp: 1}
+  - wait: 2
+  - expect: {rep: 1, rep_lamp: 1}
+  - use: lever_floor
+  - wait: 1
+  - level: {floor_w: 0, floor_e: 0}
+  - wait: 6
+  - expect: {rep: 0, rep_lamp: 0, side_lamp: 0}
+- name: 'control: a bare setblock leaves the support''s other neighbours stale until they are updated'
+  steps:
+  - run: setblock ~1 ~2 ~1 lever[face=floor,facing=north,powered=true]
+  - wait: 3
+  - expect: {side_lamp: 1}
+  - level: {floor_w: 0, floor_e: 0}
+  - expect: {rep: 0}
+  - run: clone ~1 ~1 ~1 ~1 ~1 ~1 ~1 ~1 ~1 replace force
+  - wait: 1
+  - level: {floor_w: 15, floor_e: 15}
+  - wait: 2
+  - expect: {rep: 1, rep_lamp: 1}
+- name: a powered floor lever pops when its support goes
+  steps:
+  - use: lever_floor
+  - wait: 4
+  - run: setblock ~1 ~1 ~1 air
+  - check: if block ~1 ~2 ~1 air
+  - wait: 1
+  - level: {floor_w: 0, floor_e: 0}
+  - wait: 6
+  - expect: {rep: 0, rep_lamp: 0, side_lamp: 0}
+- name: a wall lever hard-powers the block behind it, and a piston that destroys it unpowers that block
+  steps:
+  - use: lever_wall
+  - wait: 1
+  - level: {wall_n: 15, wall_s: 15}
+  - expect: {piston: 0}
+  - drive: {push: 1}
+  - wave: {piston: '01111', wall_n: '10000', wall_s: '10000'}
+  - check: if block ~6 ~1 ~1 piston_head
+  - drive: {push: 0}
+  - wait: 3
+  - check: if block ~6 ~1 ~1 air
+  - expect: {piston: 0}
+  - level: {wall_n: 0, wall_s: 0}
+- name: a ceiling lever hard-powers the block above it
+  steps:
+  - use: lever_ceiling
+  - wait: 1
+  - level: {ceiling_top: 15}
+  - expect: {ceiling_lamp: 1}
+  - use: lever_ceiling
+  - wait: 1
+  - level: {ceiling_top: 0}

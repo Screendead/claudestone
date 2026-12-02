@@ -29,7 +29,15 @@ run against the real classes).
   (reading composters and copper bulbs); observer; leaves (distance), logs, trapdoors;
   `container.rs`: dispensers holding one water bucket or empty bucket and facing mangrove
   roots (waterlog and pick up; the roots' fluid ticks are not run, since a full-shape
-  waterlogged block never spreads), composters, waxed copper bulbs. `rail.rs`: rails, block side (BaseRailBlock, RailState's shape logic
+  waterlogged block never spreads), composters, waxed copper bulbs. `inputs.rs`, block side with no entities: levers and every button
+  (signals, support pop, the attached block's update), every pressure plate (powered or
+  weighted power), targets (power, placement reset), waxed and oxidized lightning rods (the
+  8-tick pulse), tripwire hooks and string (attach and arm, the 41-cell scan, breaking by
+  command or piston). SimRig uses levers and buttons as Rig.use does. Ported but never reached
+  without entities or players, so not proven: the button's, plate's, target's and string's
+  release ticks. Refused: sculk sensors, calibrated sensors, shriekers and amethyst (the
+  vibration system), daylight detectors (sky light and the day clock), unwaxed rods that age.
+  `rail.rs`: rails, block side (BaseRailBlock, RailState's shape logic
   with corners and slopes, the plain rail's turn at a T junction, popping, the old state's
   removal updates on every rail change; powered and activator rails' power search, 8 rails
   each way, along slopes and to a flat rail one block lower; the detector rail as a block: signal 15 all round and
@@ -67,6 +75,7 @@ run against the real classes).
     REDSTONE_PLOT=mechanics_3 py/run_specs.py <spec>...   # a mechanics spec whose traces were taken in that plot
     python -m scripts.oracle fuzz --profile rails --seed N --count N --sats dsatN --judge-here redsim/py/subject.py
                                      # random planar cases on a satellite, every cell of every tick judged here
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --sats dsat4)   # inputs profile against a dsat
 
 ## Status (2026-12-01)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
@@ -94,8 +103,11 @@ run against the real classes).
   the same as the server. A placed rail's shape changed at placement in 486 (plain), 487
   (powered), 428 (activator) and 443 (detector) of them, and after frame 0 in 270, 289, 142
   and 162; a plain rail turned into a curve during the run in 115 and rails popped in 700.
+- Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
+  target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
+  match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
 - Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
   frame and 421 have a server trace older than their spec, so only their verdict is compared
   (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
-  names the plot it ran in, and run_specs replays it there. With rails ported: 1055 agree,
-  none disagree, 626 match every frame, 429 compare their verdict only.
+  names the plot it ran in, and run_specs replays it there. With rails ported, and merged with the power sources and inputs: 1736 agree,
+  none disagree, 678 match every frame, 1058 compare their verdict only.

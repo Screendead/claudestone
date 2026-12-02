@@ -1,0 +1,87 @@
+name: tripwire_hook_string_states
+description: Two hooks facing each other across string attach once a string placed between them makes the west hook recompute; across 40 strings they attach and across 41 they do not. Breaking an armed string, by a command or a piston, powers both hooks until the hook's 10-tick recheck detaches them; breaking a disarmed string detaches them without power.
+traits: [compact]
+palette:
+  .: air
+  '=': smooth_stone
+  S: stone
+  '-': tripwire
+  s: {name: s3, block: tripwire}
+  k: {name: s4, block: tripwire}
+  H: {name: hook_w, block: 'tripwire_hook[facing=east]'}
+  G: {name: hook_e, block: 'tripwire_hook[facing=west]'}
+  a: {name: west_n, block: redstone_wire}
+  b: {name: east_s, block: redstone_wire}
+  i: {input: push}
+  P: {name: piston, block: 'piston[facing=south]'}
+  J: {name: long_w, block: 'tripwire_hook[facing=east]'}
+  K: {name: long_e, block: 'tripwire_hook[facing=west]'}
+  M: {name: far_w, block: 'tripwire_hook[facing=east]'}
+  N: {name: far_e, block: 'tripwire_hook[facing=west]'}
+layers:
+  0: |
+    =============================================
+    =============================================
+    =============================================
+    =============================================
+    =============================================
+    =============================================
+    =============================================
+    =============================================
+  1: |
+    ...i.........................................
+    a..P.........................................
+    SH-sk-GS.....................................
+    .......b.....................................
+    .............................................
+    SJ----------------------------------------KS.
+    .............................................
+    SM-----------------------------------------NS
+tests:
+- name: facing hooks with string between attach
+  steps:
+  - check: if block ~1 ~1 ~2 tripwire_hook[attached=true,powered=false]
+  - check: if block ~6 ~1 ~2 tripwire_hook[attached=true,powered=false]
+  - check: if block ~3 ~1 ~2 tripwire[attached=true,powered=false,east=true,west=true]
+  - level: {west_n: 0, east_s: 0}
+- name: hooks attach across 40 strings and not across 41
+  steps:
+  - check: if block ~1 ~1 ~5 tripwire_hook[attached=true]
+  - check: if block ~42 ~1 ~5 tripwire_hook[attached=true]
+  - check: if block ~41 ~1 ~5 tripwire[attached=true]
+  - check: if block ~1 ~1 ~7 tripwire_hook[attached=false]
+  - check: if block ~43 ~1 ~7 tripwire_hook[attached=false]
+  - check: if block ~2 ~1 ~7 tripwire[attached=false]
+- name: breaking an armed string by a command powers both hooks until the recheck
+  steps:
+  - run: setblock ~4 ~1 ~2 air
+  - expect: {hook_w: 1, hook_e: 1}
+  - level: {west_n: 15, east_s: 15}
+  - wait: 9
+  - level: {west_n: 15, east_s: 15}
+  - wait: 1
+  - expect: {hook_w: 0, hook_e: 0}
+  - level: {west_n: 0, east_s: 0}
+  - check: if block ~1 ~1 ~2 tripwire_hook[attached=false]
+  - check: if block ~3 ~1 ~2 tripwire[attached=false]
+- name: 'control: breaking a disarmed string detaches the hooks without power'
+  steps:
+  - run: setblock ~4 ~1 ~2 tripwire[attached=true,disarmed=true,east=true,west=true]
+  - run: setblock ~4 ~1 ~2 air
+  - expect: {hook_w: 0, hook_e: 0}
+  - check: if block ~1 ~1 ~2 tripwire_hook[attached=false]
+  - level: {west_n: 0, east_s: 0}
+  - wait: 12
+  - level: {west_n: 0, east_s: 0}
+- name: a piston breaking a string powers both hooks until the recheck
+  steps:
+  - drive: {push: 1}
+  - wait: 1
+  - check: unless block ~3 ~1 ~2 tripwire
+  - level: {west_n: 15, east_s: 15}
+  - wait: 9
+  - level: {west_n: 15}
+  - wait: 1
+  - level: {west_n: 0, east_s: 0}
+  - drive: {push: 0}
+  - wait: 3

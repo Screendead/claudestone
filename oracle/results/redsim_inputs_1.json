@@ -1,0 +1,16 @@
+{
+ "buckets": {},
+ "cells": 72000,
+ "count": 500,
+ "frames": 30500,
+ "mismatched": 0,
+ "profile": "inputs",
+ "refusals": {},
+ "refused": 0,
+ "same": 500,
+ "sats": [
+  "dsat4"
+ ],
+ "seed": 1,
+ "server_s": 44.4
+}
