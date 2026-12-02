@@ -72,8 +72,9 @@ run against the real classes).
   (`plain_blocks_move_with_pistons`, `piston_push_reactions_by_block`,
   `blocks_break_when_support_goes`, `shapes_follow_pushed_neighbours`,
   `scaffolding_distance_collapse`, `dirt_path_under_solid_turns_dirt`, `heads_take_power`,
-  `dust_steps_over_leaves_and_observers`) pass on dsat6 with dense traces; the simulator
-  matches every frame of the 46 tests it takes, and refuses the 11 that need containers or
+  `dust_steps_over_leaves_and_observers`): all 44 tests pass on dsat6 with dense traces; the
+  simulator matches every frame of the 34 it takes and refuses the 10 that need containers
+  (chests, barrels, hoppers, droppers, furnaces, brewing stands, crafters, shulker boxes) or
   the end portal frame. Differential harness, `fuzz --profile plain --here
   redstone.oracle.redsim_local` (seeds 110-118, 2,250 random planar cases on an obsidian
   floor, judged here): 2,214 same in every cell of every frame, 36 refused (falls, walls
@@ -90,7 +91,7 @@ run against the real classes).
   one check for a dropped item entity). The nine resolver checks pass as cargo tests.
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
-- Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
-  frame and 421 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
+- Whole library (`--all-supported`): 1072 tests agree, none disagree; 635 of them match every
+  frame and 437 have a server trace older than their spec, so only their verdict is compared
+  (2026-12-02, with plain blocks, shapes and support: 979 and 614 before). A trace now
   names the plot it ran in, and run_specs replays it there.
