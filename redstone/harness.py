@@ -55,7 +55,7 @@ SIGNALS = {
 }
 SUFFIX_SIGNALS = (("copper_bulb", ("lit", BOOL)), ("_trapdoor", ("open", BOOL)), ("_door", ("open", BOOL)),
                   ("_fence_gate", ("open", BOOL)), ("_button", ("powered", BOOL)),
-                  ("_pressure_plate", ("powered", BOOL)))
+                  ("_pressure_plate", ("powered", BOOL)), ("lightning_rod", ("powered", BOOL)))
 
 
 def signal(state: str) -> tuple[str, str] | None:

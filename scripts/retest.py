@@ -135,6 +135,7 @@ def main(argv) -> int:
     ap.add_argument("--failed", action="store_true", help="only tests whose last result was a failure")
     ap.add_argument("-k", help="pytest -k expression over the chosen tests' ids")
     ap.add_argument("--trace", action="store_true", help="record every cell on every tick")
+    ap.add_argument("--game", action="store_true", help="run on the in-memory game here (game/), not a server")
     a = ap.parse_args(argv)
     if not a.plots and not a.spec:
         ap.error("name a plot or --spec")
@@ -159,6 +160,8 @@ def main(argv) -> int:
         return 1 if bad else 0
     if a.trace:
         os.environ["REDSTONE_TRACE"] = "1"
+    if a.game:
+        os.environ["REDSTONE_SERVER"] = "game"
     session = run_tests(cases, a.k)
     for spec, test in cases:
         if a.k and (spec, test) not in session.ids.values():

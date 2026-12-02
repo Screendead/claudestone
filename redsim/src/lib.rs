@@ -6,11 +6,14 @@ pub mod cause;
 pub mod commands;
 pub mod core;
 pub mod fixture;
+pub mod items;
 pub mod javahash;
 pub mod level;
+pub mod nbt;
 pub mod state;
 pub mod ticks;
 pub mod updater;
+pub mod vibration;
 
 #[cfg(feature = "python")]
 pub mod python;

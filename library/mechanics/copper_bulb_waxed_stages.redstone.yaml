@@ -1,0 +1,40 @@
+name: copper_bulb_waxed_stages
+description: 'All four waxed copper bulbs (copper, exposed, weathered, oxidized) toggle alike: lit flips on each rising edge of neighbour power, in the tick the power arrives, and a falling edge changes only powered; only their light level differs. A comparator reads 15 from a lit bulb and 0 from an unlit one.'
+traits: [entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  0: {name: b0, block: waxed_copper_bulb}
+  1: {name: b1, block: waxed_exposed_copper_bulb}
+  2: {name: b2, block: waxed_weathered_copper_bulb}
+  3: {name: b3, block: waxed_oxidized_copper_bulb}
+  c: {name: cmp, block: 'comparator[facing=west]'}
+layers:
+  0: |
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+  1: |
+    a0..
+    ....
+    a1..
+    ....
+    a2..
+    ....
+    a3c.
+tests:
+- name: each rising edge flips lit, falling edges do not
+  steps:
+  - drive: {a: 1}
+  - wave: {b0: '1111', b1: '1111', b2: '1111', b3: '1111', cmp: '0011'}
+  - level: {cmp: 15}
+  - drive: {a: 0}
+  - wave: {b0: '1111', b1: '1111', b2: '1111', b3: '1111', cmp: '1111'}
+  - drive: {a: 1}
+  - wave: {b0: '0000', b1: '0000', b2: '0000', b3: '0000', cmp: '1100'}
+  - level: {cmp: 0}

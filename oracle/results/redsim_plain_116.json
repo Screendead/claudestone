@@ -1,0 +1,21 @@
+{
+ "buckets": {},
+ "cells": 36000,
+ "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
+ "profile": "plain",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a wall under moving_piston, whose ": 1,
+  "unsupported: simulator refused: not implemented: dragon_egg falls: falling block en": 1,
+  "unsupported: simulator refused: not implemented: the collision shape of a moving st": 1,
+  "unsupported: simulator refused: not implemented: white_concrete_powder falls: falli": 1
+ },
+ "refused": 4,
+ "same": 246,
+ "sats": [
+  "dsat4"
+ ],
+ "seed": 116,
+ "server_s": 0.0
+}

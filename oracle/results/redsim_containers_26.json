@@ -1,0 +1,18 @@
+{
+ "buckets": {},
+ "cells": 36000,
+ "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
+ "profile": "containers",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a dispenser or dropper with more t": 1
+ },
+ "refused": 1,
+ "same": 249,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 26,
+ "server_s": 51.8
+}

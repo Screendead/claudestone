@@ -6,7 +6,7 @@ Combinations of these where one block does several jobs are in `docs/PATTERNS.md
 
 Conventions: `gt` is a game tick; `+N` means N gt after the stimulus. "Strong" power is hard power from a block driven by a repeater, torch, etc.; "weak" power is what dust or a comparator gives a block it points into. Statements marked "inferred" or "not tested" in an entry were not proven; treat them as leads only. Unless an entry says otherwise, measurements were made by command-placed blocks, so player-only interactions (right-click, shearing, page turns) are usually not covered.
 
-Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; then Build ideas.
+Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; 16 Power sources and player inputs, set by command; 17 Doors, gates, bells, heads and other actuators; 18 Plain blocks, shapes and support; then Build ideas.
 
 ---
 
@@ -579,6 +579,37 @@ Control: the same stone one cell past the head leaves the piston extended.
 - Ten place, fill and break cycles put ten boxes in the hopper, none lost and no item entity left.
 - Stability: across six satellite runs in two plots, the locked-hopper test failed once. The box's item was not within 1 block of the hopper 20 gt after the break. The other tests passed every time. [inferred: a dropped item gets a random initial motion]
 **Use:** A slab-and-piston box breaker with no item entity left behind, if the collecting hopper unlocks in the break tick. The full signal (15) needs every slot full, so a comparator at 15 is a clean "box full" detector.
+
+### container_signal_chest, container_signal_trapped_chest, container_signal_barrel, container_signal_shulker_box, container_signal_dispenser, container_signal_dropper, container_signal_hopper, container_signal_furnace, container_signal_blast_furnace, container_signal_smoker, container_signal_brewing_stand
+**Verdict:** confirmed
+**Behaviour:** One container and comparator per strength, each holding the fewest 64-, 16- or 1-stackable items (redstone, ender pearls, diamond swords) that give it, placed by `setblock` with `Items` NBT and through the clone pass, then one container stepped up 1..15 and back to 0 by `data merge`. Every reading is AbstractContainerMenu's: the sum over slots of count / min(99, the item's stack size), in float32, divided by the slot count, then 1 + floor(14x) when anything is in it. Slots: 27 (chest, trapped chest, barrel, shulker box), 9 (dispenser, dropper), 5 (hopper), 3 (furnaces), 5 (brewing stand). Every strength 0..15 is reached with 64- and 16-stackables in each, except a brewing stand with its ingredient slot left empty (12 at most). Unstackables reach only: 27 slots every strength; 9 slots 0, 2, 4, 5, 7, 8, 10, 11, 13, 15; 5 slots 0, 3, 6, 9, 12, 15; 3 slots 0, 5, 10, 15; the brewing stand's four 0, 3, 6, 9, 12. The fewest 64-stackables for strength s in a 27-slot container are those just past (s-1)/14 of 1728 (2 for strength 2 is 124 items, not 123). redsim matches every frame of all 23 tests (dense traces, dsat1, 2026-12-02).
+**Use:** Exact constants and item-count memories: the fill tables in the specs are the minimal counts for each strength; unstackables in a hopper give a 6-state store, in a dropper a 10-state one.
+
+### container_signal_double_chest
+**Verdict:** confirmed
+**Behaviour:** A comparator at either half reads both halves as one 54-slot container, the right half's 27 slots first; every strength 0..15 with 64-, 16- and 1-stackables. A conductor above either half makes the chest read 0, but only once something updates the comparator: stone above the right half left the reading at 15 until the left half's contents changed (then 0); glass there and a new item read 8 again; stone above the left half read 0 at the next change. redsim matches every frame.
+**Use:** A 54-slot fine counter (one 64-stack is a little over a quarter of a level); a block above a chest is a cheap way to make its next read 0.
+
+### container_hopper_composter_cycle
+**Verdict:** confirmed
+**Behaviour:** A hopper above an empty composter with 9 pumpkin pies adds a layer every 8 gt (levels 1..7 at +1, +9, ..., +49), the composter turns 8 at +69, and in that same tick the hopper below takes the bone meal (level 0) and the hopper above adds its eighth pie (level 1): the composter's comparator goes 7 to 1 without showing 8 or 0. The ninth pie makes level 2 at +77. redsim matches every frame.
+**Use:** A self-resetting 7-count with a 20 gt dwell at 7; the reset and the next count land in one tick.
+
+### container_dropper_into_containers
+**Verdict:** confirmed
+**Behaviour:** A pulsed dropper with one filled slot moves one item into the container it faces: 4 redstone into a chest in 4 pulses (the fifth does nothing), 3 ender pearls into a hopper (reading 1), 3 redstone from above into a furnace's input slot. A shulker box will not take a shulker box (the dropper keeps it and reads 2), and a full chest takes nothing (it reads 15, the dropper 1). Which slot a dropper with two or more filled slots uses is random, so these hold one stack each. redsim matches every frame.
+**Use:** Exact one-item moves into any container without entities, for counters and item clocks.
+
+### container_dispense_and_blocked_reads
+**Verdict:** confirmed
+**Behaviour:** A dispenser with one shulker box places it in the air it faces, facing up because the cell below is not air (over air it would face the dispenser's way; not tested here), and its comparator drops from 2 to 0; a second pulse does nothing. With the cell taken by another shulker box the dispenser keeps its box. Five glowstone in a dispenser charge a respawn anchor to 4 over four pulses (comparator 15) and the fifth pulse leaves the last glowstone. A chest under stone reads 0 while a hopper below it still drains it (3 redstone in 30 gt). A crafter with an empty grid and one disabled slot (reading 1) is triggered and crafts nothing. A brewing stand placed with bottles in slots 0 and 2 shows has_bottle_0 and has_bottle_2 after its first tick. redsim matches every frame.
+**Use:** Entity-free shulker box placement and anchor charging as one-shot or counting outputs; a crafter as a trigger-only block.
+
+### container_piston_push
+**Verdict:** confirmed
+**Behaviour:** A piston facing a chest or a hopper (both full of redstone) stays retracted and their comparators keep reading. Facing a shulker box with two stacks (reading 2) or a decorated pot with 64 redstone (reading 15) it extends and breaks the block, contents and all, and the comparator reading that cell falls to 0. redsim matches every frame.
+**Use:** A shulker box or pot as a one-shot analog source that a piston clears; containers as unpushable anchors beside piston lines.
+
 ---
 
 ## 10. Comparator-readable blocks and analog sources
@@ -630,6 +661,11 @@ Control: the same stone one cell past the head leaves the piston extended.
 
 ---
 
+### container_signal_constants
+**Verdict:** confirmed
+**Behaviour:** Read with no fullness: a jukebox holding a disc (placed with RecordItem, not playing) gives that disc's comparator output, one disc for each of 1..15, and 0 empty; a lectern gives floor(14 page / (pages - 1)) + 1 for a book of pages > 1 (15 pages: page p gives p + 1), 15 for a book of 0 or 1 pages, 0 with has_book=false whatever its book; a chiseled bookshelf gives last_interacted_slot + 1 (0..6); a crafter counts slots that are filled or disabled (0..9, stack sizes ignored); a decorated pot's one stack reads like a 1-slot container (1, 5, 64 redstone give 1, 2, 15); a waxed copper golem statue gives 1..4 by pose (standing, sitting, running, star); an end portal frame 15 with an eye, else 0; a respawn anchor floor(charges / 4 x 15) = 0, 3, 7, 11, 15; a beehive or bee nest its honey level. redsim matches every frame.
+**Use:** Constants without items to keep track of: a 15-page lectern is an exact 1..15 selector set by `data merge {Page:n}`.
+
 ## 11. Sculk and vibrations
 
 ### wool_occludes_and_dampens_vibrations
@@ -656,6 +692,21 @@ Control: the same stone one cell past the head leaves the piston extended.
 **Verdict:** confirmed
 **Behaviour:** A note block 4 blocks from plain sensor A, which has an amethyst block beside it. Calibrated sensor B (tuned 10) sits 13 blocks past the amethyst, 18 from the note block (cannot hear it directly). A fires at +4; B fires exactly 13 ticks later (+17, inactive at +16) with power 3 and comparator 10. B tuned to 9 ignores the relay. Trapdoor close near A (frequency 9): A fires at +3, B (tuned 9) fires 13 ticks later with comparator 9, so the frequency is preserved. Control: stone replacing the amethyst (setblock) leaves A firing but B inactive, comparator 0.
 **Use:** Multi-hop wireless beyond 8/16 blocks that keeps the frequency: one sensor plus one amethyst per hop, no redstone between hops. 1 tick per block, no extra delay per hop (the amethyst re-emits in the same tick the sensor activates).
+
+### sculk_hears_block_events
+**Verdict:** confirmed
+**Behaviour:** A sculk sensor 3 blocks from a piston turns active with power 10 three ticks after the piston extends, and the comparator reading it gives 10 two ticks later (piston extend is frequency 10); the piston retracting is heard as 9. A lever popped by setting its support to air is heard as a block destroyed (12). Cutting a string between two hooks by command is heard as 10 (the hooks' activation). The build's placement itself activates the sensor at power 4, 6 ticks in: by its distance (about 6 blocks) the hooks attaching (inferred, not isolated). A sensor in its cooldown (from 30 ticks after activation, for 10 ticks) ignores a piston retracting and is inactive with power 0 afterwards.
+**Use:** Pistons, popped blocks and tripwire hooks are wireless transmitters with known frequencies; the frequency reaches a comparator 2 ticks after the sensor's power.
+
+### sculk_shrieker_block_side
+**Verdict:** confirmed
+**Behaviour:** With no player in reach, a sculk shrieker does nothing a block can see: set `shrieking=true` by command it is still shrieking 100 gt later (no tick is scheduled), dust beside it reads 0, and a piston facing it does not extend (its block entity makes it immovable), so a sensor 3 blocks away stays inactive.
+**Use:** In an entity-free build a shrieker is an immovable, inert block.
+
+### amethyst_cluster_pops_off_support
+**Verdict:** confirmed
+**Behaviour:** An amethyst cluster or bud (small, large) stays while the block it grows out of is sturdy on that face, whether it grows up, sideways or down. Setting that block to air pops every one on it at once. A cluster set by command on a bottom slab is placed, and drops as soon as the slab is cloned onto itself. A piston head extending into a bud breaks it.
+**Use:** Buds are pistons' breakable blocks that need a full face; an amethyst block itself is plain until a sculk sensor beside it resonates.
 
 ### sculk_detects_ice_melt
 **Verdict:** confirmed
@@ -729,6 +780,26 @@ Control: the same stone one cell past the head leaves the piston extended.
 
 ## 14. Rails and minecarts
 
+### rail_shape_by_neighbours
+**Verdict:** confirmed
+**Behaviour:** A rail set alone stays north_south. A second rail beside it turns both east_west; a third south of the second bends the second to south_west, and a fourth east of the corner rail leaves the corner as it is. A rail at y1 beside a stone with a rail on it at y2 becomes ascending_east, and a rail set on the far side of that stone at y1 becomes ascending_west. A plain rail placed last at a T junction (rails north, south, east) bends south_east unpowered and north_east when a redstone block stands beside it. A redstone block placed beside the T junction turns it from south_east to north_east at once; removing the block leaves it north_east (the update names air, not a signal source), and so does a redstone block placed diagonally (it updates the neighbours, which have one rail each). The default update pass bends a laid-out L of three default rails (east_west, south_west, north_south). Removing the stone under a rail pops it in the same tick; the rail it joined keeps its shape.
+**Use:** Rail shapes are set by placement and by signal-source updates only, so a T junction is a one-bit memory that a pulse from any signal source sets to north_east and nothing but a re-placement clears. Plan builds with explicit shapes and `update_pass: strict`, or expect the update pass to re-bend them.
+
+### powered_rail_slopes_and_steps
+**Verdict:** confirmed
+**Behaviour:** Ten powered rails up a slope (three flat, one ascending_east, six flat one block higher) light the first nine from a redstone block beside the first, none on the tenth; the same down a slope from the top end. A powered rail turned north_south at the end of an east_west line stays unpowered. Between flat rails one block apart in height (strict placed, no slope) power climbs and does not fall: driven at the low end, the low rails light and the upper ones stay off until something updates them (a block placed on top), then they light and stay lit after the source goes; driven at the high end, the low rails never light. A powered rail lighting starts a quasi-powered sticky piston (redstone block above its head cell) beside the block under the rail within 3 gt; a glass block in the rail's place, driven the same way, leaves it retracted.
+**Use:** Powered rails are an update emitter: any change of powered updates the rail's own neighbours and those of the block under it (and above it on a slope), which fires quasi-powered pistons and observers there. Power flows up a one-block step but not down, a one-way rail line.
+
+### detector_rail_without_cart
+**Verdict:** confirmed
+**Behaviour:** With no minecart: `setblock detector_rail[powered=true]` leaves powered=false at once and it stays off for 30 gt. Set with `strict` it is still powered 44 gt later: dust beside it reads 15, dust beside the stone under it reads 15 (hard power down), a repeater reading it turns on, a comparator reading it stays off (it reads the rail's contents, 0). Powered rails beside it light when something updates them. Cloning the rail onto itself places it again: it switches off in that command, the dust goes to 0, the powered rails it joins go out and the repeater is off 4 gt later.
+**Use:** A strict-placed powered detector rail is a 15 source that a comparator reads as 0, and that any re-placement (clone, a piston move) switches off for good; a comparator beside one never sees its power.
+
+### rails_moved_by_pistons
+**Verdict:** confirmed
+**Behaviour:** A sticky piston pushes a north_south rail east beside another rail: when it lands both are east_west; pulled back it keeps east_west and its old cell is air. A powered rail beside a redstone block, pushed one cell away, lands unpowered; pulled back beside the block it lands powered. A sticky piston facing up lifts a stone with a rail on it, both landing one higher; pulling the stone back down leaves the rail without a floor and it pops. A piston pushing the stone from under a rail sideways pops the rail. A detector rail set powered (strict) and pushed lands powered=false.
+**Use:** Pistons move rails like plain blocks, and every landing is a fresh placement: shape, power and the detector's state are worked out again where the rail lands. Moving a rail's floor away pops it.
+
 ### powered_rail_chain_limit_isolation
 **Verdict:** confirmed
 **Behaviour:** 11 `powered_rail[shape=east_west]` on stone, a redstone block west of rail 0. Rails 0-8 read powered=true in the same tick the source is placed (no wait, zero delay); rails 9 and 10 stay false. A parallel powered-rail row directly south stays all false. A dust beside rail 1 reads 0 and a lamp beside rail 2 stays unlit: powered rails give nothing to dust or blocks. Turning rail 3 into an activator rail leaves it powered=false though the powered rail beside it is powered, and rails 4-10 stay unpowered: the two types do not pass power to each other. An observer facing rail 5 gives a 2 gt pulse starting 2 gt after the source is placed. Removing the source turns every rail off at once. The clone pass kept explicit rail shapes. Slopes not tested.
@@ -767,6 +838,144 @@ Control: the same stone one cell past the head leaves the piston extended.
 **Verdict:** differs
 **Behaviour:** A cube summoned with body-equipment TNT has fuse -1 unprimed. A redstone block beside the block containing its feet primes it with fuse 118..120, counting down 1 per tick. A redstone block one block further away does nothing. A Size 3 cube primes from a redstone block under its feet. A small cube on a comparator that outputs (reading a cake) primes; the same comparator with no output does not. A TNT cube on a stone pressure plate primes itself from the plate its own weight presses. A cube holding stone keeps the plate powered for 200 ticks and does not move. Damage: 100 player_attack is applied (the damage command succeeds) but leaves Health unchanged (kills a cube with no block); fire damage primes at exactly 120 while the damage command fails ("Target is invulnerable": hurt returns false); explosion damage primes at 15..44. With `tnt_explodes` false, redstone cannot prime it. Bytecode: the check is getBestOwnOrNeighbourSignal(BlockPos.containing(position())), the feet block; the comparator case is deliberate code. A Size 3 cube's top sits between 2.8 and 2.99 blocks up, so its centre is in the feet block while resting; centre and feet differ only for a falling or bouncing cube. Priming is the same for Size 0 and 3. Differs from the claim in the feet-block detail (feet, not hitbox centre).
 **Use:** A movable, blast-proof charge. Push it so its feet block is next to a signal or onto an outputting component and it fires with a fixed 120 tick fuse (blasts give a random 15-44). It cannot rest on a stone plate as a weight while holding TNT (it primes itself); a cube holding a non-explosive block such as stone is a permanent plate weight.
+
+---
+
+## 16. Power sources and player inputs, set by command
+
+### lever_hard_powers_its_support
+**Verdict:** confirmed
+**Behaviour:** A powered lever gives 15 to every neighbour (weak: a lamp beside it lights) and hard-powers the block it hangs on: dust either side of that block reads 15 and a repeater reading it turns on 2 gt later, for a floor, wall or ceiling lever alike. A click (here the harness's setblock plus a clone of the support) updates the support's neighbours; a bare `setblock` of `lever[powered=true]` updates only the lever's own, so the lamp beside it lights but the dust beside the support stays 0 until the support is cloned onto itself. A powered lever whose support is set to air pops at once and the support's dust is 0 the next tick. A piston pushing into a powered wall lever destroys it on the tick it extends, and that alone drops the dust beside the support to 0 (a destroyed block is set with no neighbour update; the lever's own removal update reaches the support's neighbours). A piston does not take power from a lever in front of its face.
+**Use:** Levers drive the block they hang on as a strong source, so one lever behind a wall feeds dust or repeaters on any face of that block. Placing a powered lever by command is not a click: update the support too.
+
+### button_hard_powers_its_support
+**Verdict:** confirmed
+**Behaviour:** A pressed button hard-powers the block it hangs on and weakly powers its neighbours, exactly as a lever does, for stone and polished blackstone (20 gt) and wooden (oak, bamboo; 30 gt) buttons on floor, wall or ceiling. Pressed by the harness (setblock, a clone of the support, and its release set by command just before its due tick) the support's dust reads 15 through the press and 0 after the release. A pressed button whose support is set to air pops and its support's dust is 0 a tick later. The button's own release tick (ButtonBlock.tick) is not reached here: only a player's press schedules it.
+**Use:** The same strong-source geometry as a lever, as a pulse.
+
+### pressure_plate_block_side
+**Verdict:** confirmed
+**Behaviour:** With no entity on it, a plate set `powered=true` (or a weighted plate set `power=N`) by command stays so (no tick is scheduled; 40 gt later unchanged). Its signal, 15 or N, reaches every neighbour weakly (a lamp beside it; dust beside a heavy plate at power 7 reads 7, at 1 reads 1) and the block under it strongly, but the dust beside that block reads 0 until the block is cloned onto itself, then 15 (or N). A powered plate whose support is set to air pops and that dust is 0 the next tick. A plate stays on a top slab when the slab is updated; a plate set on a bottom slab is placed, and drops as soon as the slab is cloned onto itself.
+**Use:** A command-set plate is a latch of any strength 1-15 that hard-powers its floor, with no clock behind it.
+
+### target_power_set_and_landing
+**Verdict:** confirmed
+**Behaviour:** Dust beside a target bends into it (side). `setblock target[power=9]` where there was no target leaves power 0 at once and updates nothing; over a target it keeps 9, which the dust beside it carries, and 40 gt later it is still 9 (no tick clears it). A target set to power 9 and pushed one block by a piston lands with power 0, and the dust at its old and new places reads 0.
+**Use:** Only a target already in place keeps a commanded power; a moved one is cleared on landing.
+
+### lightning_rod_set_powered_pulse
+**Verdict:** confirmed
+**Behaviour:** A waxed (or oxidized, which no longer ages) lightning rod set `powered=true` by command where no rod was is powered for 8 gt, then turns off: on the 8th tick after placement it is off. While on it weakly powers its neighbours (a lamp beside it) and hard-powers the block behind it (dust beside that block 15, once that block is cloned onto itself); turning off updates that block's neighbours, so the dust drops to 0 in the same tick. Set powered over a rod, it stays powered (20 gt later still on).
+**Use:** A command-placed rod is an exact 8 gt pulse source that needs no strike.
+
+### tripwire_hook_string_states
+**Verdict:** confirmed
+**Behaviour:** Two hooks facing each other on stone, with string placed between them, are attached once the build settles (string placement makes the west hook recheck 10 gt later). With 40 strings between them they attach; with 41 they do not. Breaking an armed string by `setblock air` powers both hooks at once (each hard-powers its stone: dust beside it 15) for 10 gt, after which the hooks recheck, find the gap, and turn off and detach (the remaining string reads attached=false). A piston head pushed into a string destroys it with the same effect: 15 for 10 gt from the push, then 0. A string first set disarmed and then removed detaches the hooks with no power at all.
+**Use:** Cutting a string, by piston or command, is a 10 gt pulse from both hooks with no entity involved; a disarmed string cuts silently.
+
+---
+
+## 17. Doors, gates, bells, heads and other actuators
+
+All of these are ported in redsim and match the server frame for frame (Docker satellite, 2026-12-02).
+
+### door_halves_power_and_pop
+**Verdict:** confirmed
+**Behaviour:** Iron, waxed copper and wooden doors act alike under power, and so does a waxed oxidized copper trapdoor beside them (open in the same tick). A redstone block beside the upper half opens both halves in the same tick: the half that hears it sets itself with flag 2 (no neighbour updates), and the other half copies its whole state on the shape update. An observer beside the lower half pulses at +2..+3 on each edge. A piston pushing into the lower half destroys it, and the upper half pops on its shape update from the moving block. Removing the floor under the lower half pops both halves. A door ignores neighbour updates sent by its own block type: beside a redstone block set with `strict`, setting an oak door half next to an oak door leaves it shut, while setting stone above it opens it (powered=true, open=true).
+**Use:** A door is a two-cell observer target and a power indicator. It does not conduct. A door next to a stale power source stays stale through same-type updates, so test its state after any update pass.
+
+### fence_gate_power_and_in_wall
+**Verdict:** confirmed
+**Behaviour:** A fence gate behaves like a trapdoor under power. A delay-1 repeater opens it at +2 (the repeater's tick) and closes it the same way. An observer on it pulses at +4..+5. A piston behind it never extends, so it passes no power. Pushed by a sticky piston beside a redstone block, it opens as it lands; onto an unpowered cell it lands closed. `in_wall` is recomputed only by shape updates along the gate's own line (the axis clockwise of its facing). A gate set with in_wall=true keeps it when a block is set in front of it and loses it when a non-wall block is set beside it.
+**Use:** A pushable, non-conducting open/closed indicator for observers. Walls are not ported in redsim yet, so `in_wall=true` beside a wall is server-proven only through this rule.
+
+### bell_ring_and_support
+**Verdict:** confirmed
+**Behaviour:** A bell takes powered=true from neighbour power with flag 3 and rings on the rising edge (a block event its block entity takes). An observer beside it pulses at +2..+3 on each edge. A ceiling bell drops when the block above it goes, and also drops when a fence gate is set above it (fence gates are in `unstable_bottom_center`). A double-wall bell that loses one wall becomes a single-wall bell facing the other wall. It turns double again when the wall comes back. A piston destroys a bell it pushes. Found by the differential harness: a single-wall bell becomes double-wall when a retracting piston base (a moving block whose collision shape fills that face) appears on its free side.
+**Use:** An observer-visible power indicator that never conducts. A bell's support follows moving blocks' real collision shapes, so a piston line beside a wall bell can change its attachment.
+
+### heads_powered_and_note_instruments
+**Verdict:** differs
+**Behaviour:** Heads and skulls, floor and wall, take powered from neighbour power with flag 2, so an observer beside one pulses at +2..+3 on each edge. The dragon and piglin animation runs on the client only. A floor head on a note block sets its instrument: zombie, skeleton, creeper, dragon, wither_skeleton, piglin, or custom_head for a player head. This wins over the block below. Removing the head gives the instrument of the block below again (smooth stone basedrum, glass hat). A wall head above a note block does nothing: wall heads carry the default harp instrument, which does not work above a note block. This differs from the claim that any head sets the instrument.
+**Use:** Heads are observer-visible power indicators that pop when pushed. For a mob-sound note block, use a floor head.
+
+### big_dripleaf_power_and_stems
+**Verdict:** confirmed
+**Behaviour:** Without entities, a big dripleaf's tilt never moves on its own: a placed tilt=partial stays for 40 gt and more. Any neighbour update while it is powered sets tilt=none with flag 2 (observer +2..+3). A leaf needs a dripleaf, a stem or soil (`supports_big_dripleaf`) below it, and pops at once without one. A leaf set on a leaf turns the lower one into a stem facing the same way. A stem that loses its leaf schedules a tick and breaks 1 gt later.
+**Use:** A 1 gt delayed break (stem without leaf), and a power-reset flag that an observer can watch.
+
+### command_block_searge_chain
+**Verdict:** confirmed
+**Behaviour:** These command blocks have no commands and are read by comparators. An impulse block runs 1 gt after a rising edge and walks its chain in the same tick (comparators reading it step at +3). The built-in command `Searge` succeeds (success count 1, comparator 1) without running anything. An empty command leaves 0. A conditional chain block runs only if the block behind it has a success count above 0, and the chain carries on past one that did not run. A repeating block with `Searge` runs every tick while powered (comparator 1 at +3). An impulse block placed with `auto:1b` runs once as it is placed, so it reads 1 before any power. That holds only because the update pass's clone carries the block entity (`auto`, `conditionMet`) into the copy: redsim without that carry fails all three tests.
+**Use:** A command-free way to test chain and conditional timing. A command block's analog output wins over its power, so a comparator reads its success count only.
+
+### copper_bulb_waxed_stages
+**Verdict:** confirmed
+**Behaviour:** All four waxed copper bulbs (copper, exposed, weathered, oxidized) toggle alike. lit flips on each rising edge of neighbour power, in the tick the power arrives. A falling edge changes only powered. A comparator reads 15 from a lit bulb (at +2) and 0 from an unlit one. Only the light level differs between stages.
+**Use:** Any waxed stage serves as the T flip-flop; pick by light level.
+
+### tnt_primes_on_power
+**Verdict:** confirmed
+**Behaviour:** Unpowered TNT is a plain, pushable non-conductor: a piston moves it like stone. A redstone block set beside it primes it at once, leaving air in the same tick (with `tnt_explodes` on, a primed TNT entity takes its place). redsim ports the first case and refuses the second, because primed TNT is an entity.
+**Use:** TNT can ride a piston line unprimed. Keep power off its path.
+
+### block_entity_blocks_conduct_inert
+**Verdict:** confirmed
+**Behaviour:** Dry potent sulfur, unlit redstone ore and an uprooted creaking heart are conductors: a repeater into one lights a lamp beside it. A waxed copper grate is not a conductor. Redstone ore stays unlit under power, because only players and entities light it. A comparator reading a strongly powered creaking heart gives 0, because its analog output wins over its power. Potent sulfur and creaking hearts have block entities, so a piston cannot move them. It moves the ore and the grate.
+**Use:** Immovable conductors that need no obsidian (potent sulfur, creaking heart). A grate is a see-through non-conductor.
+
+---
+
+## 18. Plain blocks, shapes and support
+
+### plain_blocks_move_with_pistons
+**Verdict:** confirmed
+**Behaviour:** Sticky pistons push and pull lime wool, orange terracotta, iron ore, infested stone, mud, hay, soul sand, white carpet (a carpet slides along a floor), an iron chain, sand, gravel and white concrete powder one cell like stone: in place at +3 after the push and back at +3 after release. Sand, gravel and concrete powder stay put 10 gt after landing on a floor. Lime glazed terracotta is pushed but never pulled (the cell it left is air after release). A repeater into lime wool lights a lamp beside it (wool is a conductor).
+**Use:** Any of these is a free colour or texture in a piston-moved line; glazed terracotta is a one-way payload (push only).
+
+### piston_push_reactions_by_block
+**Verdict:** confirmed
+**Behaviour:** A piston facing each block, driven for 3 gt:
+- Moves: stone (control), a composter, an empty cauldron, a water cauldron (no block entity).
+- Stays, piston stays retracted: obsidian, crying obsidian, reinforced deepslate, anvil, respawn anchor (immoveable); bedrock and end portal frame (unbreakable); every block with a block entity that was tried, even with a push reaction of normal: standing sign, standing banner, chest, trapped chest, waxed copper chest, barrel, hopper, dispenser, dropper, furnace, blast furnace, smoker, brewing stand, crafter, chiseled bookshelf, lectern, jukebox, beehive, shelf, ender chest, enchanting table, beacon.
+- Broken, the head takes the cell: shulker box, decorated pot, cake, bell, dragon egg, skeleton skull, torch, lantern, scaffolding.
+**Use:** A sign, banner or container is an immovable block that is not obsidian (and a container also feeds a comparator). Of the containers tried, shulker boxes and decorated pots are destroyed; composters and cauldrons move.
+
+### blocks_break_when_support_goes
+**Verdict:** confirmed
+**Behaviour:** Removing the support breaks, in the same command: a carpet (any non-air block below holds it), a torch, a standing lantern, a poppy on dirt, a standing sign, a standing banner; a wall torch, a ladder, a wall sign and a wall banner on the block behind them; a hanging lantern when the block above goes. A wall-mounted one ignores a block placed and removed on any other side. A piston pushing a carpet's or a torch's support: the carpet stays on the moving block and on the head, and falls when a normal piston retracts its head; the torch breaks as its block starts to move (the moving block gives no centre support).
+**Use:** A carpet survives on a piston head, a torch does not; a door that slides a block out from under a torch loses it at once.
+
+### shapes_follow_pushed_neighbours
+**Verdict:** confirmed
+**Behaviour:** A sticky piston brings a neighbour to each block and an observer watching it fires on the change:
+- Stairs facing north beside pushed stairs facing east (behind it) turn outer_right; straight again when pulled back.
+- Oak fence joins stone and spruce fence (wooden fences join each other), not nether brick fence or pumpkin.
+- Glass pane and iron bars join stone; a pane joins a wall; a wall joins iron bars (low).
+- A cobblestone wall joins stone low, tall with a block above it; none again when pulled back.
+- Two red mushroom blocks hide their shared faces, and a face stays hidden after they part.
+- Podzol turns snowy under a pushed snow block, and back.
+**Use:** Fences, panes, walls and stairs are observer-visible switches: any block a piston brings beside them changes their state. Mushroom blocks change only once.
+
+### scaffolding_distance_collapse
+**Verdict:** confirmed
+**Behaviour:** An arm of scaffolding at distances 0 to 6 from a post on stone holds. With the stone under the post removed, the post reads distance 2 one tick later (from its neighbour), and the arm counts up from its neighbours each tick until every piece reaches 7 and breaks; all are gone within 40 gt. A piece already at 7 would fall as an entity instead (not tested). An observer beside the arm fires as it changes.
+**Use:** A scaffolding arm is a slow, self-timed wire of breaking blocks; its ticks fire on every shape update.
+
+### dirt_path_under_solid_turns_dirt
+**Verdict:** confirmed
+**Behaviour:** A stone pushed over a dirt path turns it to dirt one tick later (an observer sees it), and it stays dirt after the stone is pulled away. A carpet is not solid, so a carpet set on a path leaves it; but a carpet pushed over a path also turns it to dirt, because the moving block passing above it is solid.
+**Use:** A one-shot, observer-visible latch: any piston move over a path flips it to dirt for good.
+
+### heads_take_power
+**Verdict:** confirmed
+**Behaviour:** A skeleton skull, a skeleton wall skull and a player head take powered=true in the same tick a neighbouring redstone block appears, and false when it goes; an observer watching each fires both times.
+**Use:** A head is a power-sensing block an observer can read, like a note block without the sound.
+
+### dust_steps_over_leaves_and_observers
+**Verdict:** confirmed
+**Behaviour:** Above a dust that steps up onto stone, persistent leaves, an observer or tinted glass do not cut the step (it carries both ways); stone does. Dust cannot lie on leaves (their support shape is empty) and breaks when its step becomes leaves. An observer as the step carries power up only, as glass does.
+**Use:** Leaves, observers and tinted glass are safe caps over a dust riser; an observer can be the step of a one-way dust diode.
 
 ---
 

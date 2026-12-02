@@ -37,7 +37,10 @@ def main(argv) -> int:
     ap.add_argument("specs", nargs="+")
     ap.add_argument("--test", action="append", default=[], help="run only this test (repeatable)")
     ap.add_argument("--trace", action="store_true")
+    ap.add_argument("--game", action="store_true", help="run on the in-memory game here (game/), not a server")
     a = ap.parse_args(argv)
+    if a.game:
+        os.environ["REDSTONE_SERVER"] = "game"
     bad, default_plot = False, os.environ.get("REDSTONE_PLOT", "main")
     for name in a.specs:
         s = fileformat.load(library.path_of(name))

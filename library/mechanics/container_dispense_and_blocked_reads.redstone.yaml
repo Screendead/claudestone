@@ -1,0 +1,153 @@
+name: container_dispense_and_blocked_reads
+description: A dispenser places a shulker box into air (facing up over a floor) and leaves it when the cell is taken; glowstone charges a respawn anchor to 4 and then stays; a chest under a conductor reads 0 though a hopper below still drains it; a crafter with an empty grid crafts nothing; a brewing stand's bottle states follow its slots.
+traits: [analog, container_based, comparator_based, pistonless, entityless]
+palette:
+  '.': air
+  '=': smooth_stone
+  S: stone
+  a: {input: a}
+  b: {input: b}
+  g: {input: g}
+  e: {input: e}
+  A: 'dispenser[facing=east]{Items:[{Slot:3b,id:"minecraft:white_shulker_box",count:1}]}'
+  B: 'dispenser[facing=east]{Items:[{Slot:0b,id:"minecraft:orange_shulker_box",count:1}]}'
+  X: white_shulker_box[facing=north]
+  G: 'dispenser[facing=east]{Items:[{Slot:6b,id:"minecraft:glowstone",count:5}]}'
+  R: respawn_anchor[charges=0]
+  C: 'chest[facing=north]{Items:[{Slot:0b,id:"minecraft:redstone",count:3}]}'
+  H: hopper[facing=down]
+  K: 'crafter[orientation=north_up]{disabled_slots:[I;2]}'
+  W: 'brewing_stand{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:2b,id:"minecraft:diamond_sword",count:1}]}'
+  c: comparator[facing=west]
+  n: comparator[facing=north]
+  '1': {name: disp, block: redstone_wire}
+  '2': {name: placed, block: redstone_wire}
+  '3': {name: anchor, block: redstone_wire}
+  '4': {name: chest, block: redstone_wire}
+  '5': {name: hopper, block: redstone_wire}
+  '6': {name: crafter, block: redstone_wire}
+  '7': {name: other, block: redstone_wire}
+layers:
+  0: |
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+  1: |
+    .aA.c2.
+    ..n....
+    ..1....
+    .......
+    .bBX...
+    ..n....
+    ..7....
+    .......
+    .gGRc3.
+    .......
+    ..HSS..
+    ..n....
+    ..5....
+    .......
+    .eKc6..
+    .......
+    ...W...
+  2: |
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    ..Cc4..
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+  3: |
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    ..S....
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+tests:
+- name: a dispenser places a shulker box once
+  steps:
+  - level: {disp: 2, placed: 0}
+  - drive: {a: 1}
+  - wait: 2
+  - drive: {a: 0}
+  - wait: 8
+  - check: if block ~3 ~1 ~0 white_shulker_box[facing=up]
+  - level: {disp: 0, placed: 0}
+  - drive: {a: 1}
+  - wait: 2
+  - drive: {a: 0}
+  - wait: 8
+  - check: if block ~3 ~1 ~0 white_shulker_box[facing=up]
+- name: a taken cell leaves the box in the dispenser
+  steps:
+  - level: {other: 2}
+  - drive: {b: 1}
+  - wait: 2
+  - drive: {b: 0}
+  - wait: 8
+  - level: {other: 2}
+  - check: if block ~3 ~1 ~4 white_shulker_box[facing=north]
+- name: glowstone charges an anchor to four and stays
+  steps:
+  - level: {anchor: 0}
+  - repeat: {times: 5, steps: [{drive: {g: 1}}, {wait: 2}, {drive: {g: 0}}, {wait: 8}]}
+  - check: if block ~3 ~1 ~8 respawn_anchor[charges=4]
+  - level: {anchor: 15}
+  - expect_items: {cell: [2, 1, 8], item: glowstone, count: 1}
+- name: a blocked chest reads 0 and still feeds a hopper
+  steps:
+  - level: {chest: 0}
+  - wait: 30
+  - expect_items: {cell: [2, 2, 10], count: 0}
+  - expect_items: {cell: [2, 1, 10], item: redstone, count: 3}
+  - level: {chest: 0, hopper: 1}
+- name: a crafter with an empty grid crafts nothing
+  steps:
+  - level: {crafter: 1}
+  - drive: {e: 1}
+  - wait: 6
+  - check: if block ~2 ~1 ~14 crafter[triggered=true,crafting=false]
+  - drive: {e: 0}
+  - wait: 2
+  - check: if block ~2 ~1 ~14 crafter[triggered=false]
+  - level: {crafter: 1}
+- name: a brewing stand's bottles show a tick after placing
+  steps:
+  - check: if block ~3 ~1 ~16 brewing_stand[has_bottle_0=true,has_bottle_1=false,has_bottle_2=true]
