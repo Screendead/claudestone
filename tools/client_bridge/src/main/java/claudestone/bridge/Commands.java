@@ -90,7 +90,10 @@ final class Commands {
 			case "disconnect":
 				return onClient(() -> {
 					if (REPLAY_MOD) Replay.noRenameDialog();
-					Minecraft.getInstance().disconnectWithSavingScreen();
+					Minecraft mc = Minecraft.getInstance();
+					mc.disconnectWithSavingScreen();
+					// The saving screen stays up until something replaces it, as the pause menu does.
+					mc.gui.setScreen(new TitleScreen());
 					return ok();
 				});
 			case "quit":
