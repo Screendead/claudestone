@@ -4,6 +4,7 @@
 
 pub mod actuator;
 pub mod container;
+pub mod inputs;
 pub mod leaves;
 pub mod observer;
 pub mod piston;
@@ -59,6 +60,16 @@ pub enum Kind {
     PotentSulfur,
     /// Uprooted only.
     CreakingHeart,
+    Lever,
+    /// Every button: stone and polished blackstone stay pressed 20 ticks, wooden ones 30.
+    Button,
+    /// Every pressure plate, plain (powered) and weighted (power).
+    PressurePlate,
+    Target,
+    /// Waxed lightning rods and the oxidized one (the others age at random, so are refused).
+    LightningRod,
+    TripwireHook,
+    Tripwire,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -87,6 +98,8 @@ pub struct Kinds {
     pub big_dripleaf_stem: Block,
     pub repeating_command_block: Block,
     pub chain_command_block: Block,
+    pub tripwire: Block,
+    pub tripwire_hook: Block,
 }
 
 /// The skull blocks (AbstractSkullBlock).
@@ -139,6 +152,10 @@ pub fn kinds() -> &'static Kinds {
         // Lit only by players and entities; lit, it ticks at random and is refused.
         kind[b("redstone_ore").0 as usize] = Kind::Plain;
         kind[b("deepslate_redstone_ore").0 as usize] = Kind::Plain;
+        kind[b("lever").0 as usize] = Kind::Lever;
+        kind[b("target").0 as usize] = Kind::Target;
+        kind[b("tripwire_hook").0 as usize] = Kind::TripwireHook;
+        kind[b("tripwire").0 as usize] = Kind::Tripwire;
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
         }
@@ -152,6 +169,12 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::Door; // supported() refuses the randomly ticking ones
             } else if name.ends_with("_fence_gate") {
                 kind[x] = Kind::FenceGate;
+            } else if name.ends_with("_button") {
+                kind[x] = Kind::Button;
+            } else if name.ends_with("_pressure_plate") {
+                kind[x] = Kind::PressurePlate;
+            } else if name.ends_with("lightning_rod") {
+                kind[x] = Kind::LightningRod; // supported() refuses the randomly ticking ones
             } else if name.ends_with("copper_bulb") {
                 kind[x] = Kind::CopperBulb; // supported() refuses the randomly ticking ones
             }
@@ -184,6 +207,8 @@ pub fn kinds() -> &'static Kinds {
             big_dripleaf_stem: b("big_dripleaf_stem"),
             repeating_command_block: b("repeating_command_block"),
             chain_command_block: b("chain_command_block"),
+            tripwire: b("tripwire"),
+            tripwire_hook: b("tripwire_hook"),
         }
     })
 }
@@ -217,6 +242,11 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_signal(state, d),
+        Kind::Lever | Kind::Button => inputs::attached_get_signal(state),
+        Kind::PressurePlate => inputs::plate_signal(state),
+        Kind::Target => state.get_int("power"),
+        Kind::LightningRod => inputs::rod_get_signal(state),
+        Kind::TripwireHook => inputs::hook_get_signal(state),
         _ => 0,
     }
 }
@@ -227,6 +257,10 @@ pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Dir
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_direct_signal(state, d),
+        Kind::Lever | Kind::Button => inputs::attached_get_direct_signal(state, d),
+        Kind::PressurePlate => inputs::plate_get_direct_signal(state, d),
+        Kind::LightningRod => inputs::rod_get_direct_signal(state, d),
+        Kind::TripwireHook => inputs::hook_get_direct_signal(state, d),
         _ => 0,
     }
 }
@@ -284,6 +318,10 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::CreakingHeart => actuator::creaking_heart_update_shape(level, state, pos),
         // PotentSulfurBlock.validBlockState: no water source above (fluids are refused), so dry.
         Kind::PotentSulfur => state,
+        Kind::Lever | Kind::Button => inputs::attached_update_shape(level, state, pos, d),
+        Kind::PressurePlate => inputs::plate_update_shape(level, state, pos, d),
+        Kind::TripwireHook => inputs::hook_update_shape(level, state, pos, d),
+        Kind::Tripwire => inputs::string_update_shape(state, d, neighbor_state),
         _ => state,
     }
 }
@@ -298,6 +336,9 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
         Kind::Tnt => actuator::tnt_on_place(level, state, pos, old),
+        Kind::Target => inputs::target_on_place(level, state, pos, old),
+        Kind::LightningRod => inputs::rod_on_place(level, state, pos, old),
+        Kind::Tripwire => inputs::string_on_place(level, state, pos, old),
         _ => {}
     }
 }
@@ -319,6 +360,11 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
         Kind::Torch => torch::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         // Containers.updateNeighboursAfterDestroy
         Kind::CreakingHeart => level.update_neighbour_for_output_signal(pos, state.block()),
+        Kind::Lever | Kind::Button => inputs::attached_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::PressurePlate => inputs::plate_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::LightningRod => inputs::rod_affect_neighbors_after_removal(level, state, pos),
+        Kind::TripwireHook => inputs::hook_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::Tripwire => inputs::string_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         _ => {}
     }
 }
@@ -345,6 +391,13 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::CommandBlock => actuator::command_tick(level, state, pos),
         Kind::CreakingHeart => actuator::creaking_heart_tick(level, state, pos),
         Kind::Door | Kind::FenceGate | Kind::Bell | Kind::Head | Kind::Tnt | Kind::PotentSulfur => {}
+        Kind::Button => inputs::button_tick(level, state, pos),
+        Kind::PressurePlate => inputs::plate_tick(level, state, pos),
+        Kind::Target => inputs::target_tick(level, state, pos),
+        Kind::LightningRod => inputs::rod_tick(level, state, pos),
+        Kind::TripwireHook => inputs::hook_tick(level, state, pos),
+        Kind::Tripwire => inputs::string_tick(level, pos),
+        Kind::Lever => {}
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
