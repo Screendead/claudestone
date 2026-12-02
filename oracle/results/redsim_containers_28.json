@@ -1,0 +1,14 @@
+{
+ "seed": 28,
+ "count": 250,
+ "profile": "containers",
+ "server_seconds": 21.0,
+ "same": 247,
+ "skipped": 3,
+ "skips": {
+  "unsupported: not implemented: a dispenser or dropper with more than one filled slot (the s": 1,
+  "unsupported: not implemented: dispensing 1 shears into hopper": 1,
+  "unsupported: not implemented: dispensing 2 ender_pearl into hopper": 1
+ },
+ "buckets": {}
+}

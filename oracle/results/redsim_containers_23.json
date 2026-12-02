@@ -1,0 +1,12 @@
+{
+ "seed": 23,
+ "count": 250,
+ "profile": "containers",
+ "server_seconds": 33.0,
+ "same": 249,
+ "skipped": 1,
+ "skips": {
+  "unsupported: not implemented: a furnace given something it cooks (cooking times are not po": 1
+ },
+ "buckets": {}
+}

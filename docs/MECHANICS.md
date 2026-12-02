@@ -602,8 +602,13 @@ Control: the same stone one cell past the head leaves the piston extended.
 
 ### container_dispense_and_blocked_reads
 **Verdict:** confirmed
-**Behaviour:** A dispenser with one shulker box places it in the air it faces, facing up when the block below is solid ground (else its own facing), and its comparator drops from 2 to 0; a second pulse does nothing. With the cell taken by another shulker box the dispenser keeps its box. Five glowstone in a dispenser charge a respawn anchor to 4 over four pulses (comparator 15) and the fifth pulse leaves the last glowstone. A chest under stone reads 0 while a hopper below it still drains it (3 redstone in 30 gt). A crafter with an empty grid and one disabled slot (reading 1) is triggered and crafts nothing. A brewing stand placed with bottles in slots 0 and 2 shows has_bottle_0 and has_bottle_2 after its first tick. redsim matches every frame.
+**Behaviour:** A dispenser with one shulker box places it in the air it faces, facing up because the cell below is not air (over air it would face the dispenser's way; not tested here), and its comparator drops from 2 to 0; a second pulse does nothing. With the cell taken by another shulker box the dispenser keeps its box. Five glowstone in a dispenser charge a respawn anchor to 4 over four pulses (comparator 15) and the fifth pulse leaves the last glowstone. A chest under stone reads 0 while a hopper below it still drains it (3 redstone in 30 gt). A crafter with an empty grid and one disabled slot (reading 1) is triggered and crafts nothing. A brewing stand placed with bottles in slots 0 and 2 shows has_bottle_0 and has_bottle_2 after its first tick. redsim matches every frame.
 **Use:** Entity-free shulker box placement and anchor charging as one-shot or counting outputs; a crafter as a trigger-only block.
+
+### container_piston_push
+**Verdict:** confirmed
+**Behaviour:** A piston facing a chest or a hopper (both full of redstone) stays retracted and their comparators keep reading. Facing a shulker box with two stacks (reading 2) or a decorated pot with 64 redstone (reading 15) it extends and breaks the block, contents and all, and the comparator reading that cell falls to 0. redsim matches every frame.
+**Use:** A shulker box or pot as a one-shot analog source that a piston clears; containers as unpushable anchors beside piston lines.
 
 ---
 

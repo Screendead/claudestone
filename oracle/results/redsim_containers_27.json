@@ -1,0 +1,12 @@
+{
+ "seed": 27,
+ "count": 250,
+ "profile": "containers",
+ "server_seconds": 27.9,
+ "same": 248,
+ "skipped": 2,
+ "skips": {
+  "unsupported: not implemented: a dispenser or dropper with more than one filled slot (the s": 2
+ },
+ "buckets": {}
+}

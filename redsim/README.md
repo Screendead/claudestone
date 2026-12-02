@@ -88,7 +88,7 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
 
-## Status (2026-12-01)
+## Status (2026-12-02)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
 - M0 locational gate: Python model and the Rust port (through setblock, the clone pass and the
   drive) both predict all 15 observed outcomes at three origins: main (sat3, 2026-11-21, from
@@ -105,3 +105,14 @@ run against the real classes).
   frame and 421 have a server trace older than their spec, so only their verdict is compared
   (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
   names the plot it ran in, and run_specs replays it there.
+- Containers and comparator reads (2026-12-02): the 17 `container_*` mechanics specs (40 tests:
+  every strength 0..15 reachable with 64-, 16- and 1-stackables in each container kind, double
+  chests, the constant blocks, hopper and composter, droppers, dispensed shulker boxes and
+  glowstone, pistons against containers) pass on dsat1 and match every frame of their dense
+  traces. The family's earlier mechanics specs that run here match every frame too.
+- Differential harness, profile `containers` (`py/fuzz_local.py`, seeds 21-28): 2,000 cases on
+  dsat1, 1,986 the same in every cell and block entity on every tick, 14 refused (random
+  dispenser slots, items a furnace cooks, items a hopper could pick up, items dispensed as
+  entities), none differing.
+- Whole library with these: 1243 tests agree, none disagree, none differ in frames; 694 match
+  every frame, 549 have a server trace older than their spec.

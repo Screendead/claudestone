@@ -1,0 +1,13 @@
+{
+ "seed": 22,
+ "count": 250,
+ "profile": "containers",
+ "server_seconds": 20.8,
+ "same": 248,
+ "skipped": 2,
+ "skips": {
+  "unsupported: not implemented: a furnace given something it cooks (cooking times are not po": 1,
+  "unsupported: not implemented: a dispenser or dropper with more than one filled slot (the s": 1
+ },
+ "buckets": {}
+}
