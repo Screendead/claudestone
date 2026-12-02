@@ -166,3 +166,82 @@ class these searches cover. No 2x2 has been synthesised yet.
 
 A spec written from a solver model runs on a real server: `door_3x3_plane` re-solved (its note blocks placed with
 the instrument they settle to) passes `toggles` and `door_cycle` on a Docker satellite, open 34, close 32, volume 81.
+
+## Lazy cells: searching on redsim itself
+
+The encodings above put the tick into the solver. This section does the reverse: the tick stays redsim's own code, and
+only the unknown design is symbolic. Code: `redsim/src/lazy.rs` (the cells), `redsim/src/bin/lazy.rs` (the searcher),
+`python -m scripts.lazy`.
+
+**The cell.** A free cell holds a set of alphabet states and a marker in the world. Nothing reads it until the game's
+code does, and then it is decided only as far as that read can tell:
+
+- a shape update from direction d splits the set into the states that react to it (an observer facing d, a note
+  block for an update from above or below, and whatever a trial of the state's own handler on a copy of the level
+  shows doing something) and the rest, which stay one undecided class;
+- a neighbour update splits it into states that ignore updates, states that react only to power (pistons, note
+  blocks, trapdoors as placed: left whole when no signal reaches the cell or the cell above it) and the others;
+- a signal query splits it by the signal each state gives, and by "conducts or not" only when a strong signal
+  reaches the cell;
+- any other read (a piston's push line, a note block's instrument, a wire's neighbours) decides the cell.
+
+A cell no action distinguishes stays undecided to the end, so a path through the search is a product of classes, one
+per cell: the set of designs that run identically. A failed path is the explanation a counterexample-guided loop would
+learn, and it forbids exactly the designs redsim fails for the same reason. Walking the paths depth first (each tick
+replayed from its start with a prefix of choices) enumerates those explanations without a solver; exhausting them
+is a bound for redsim on that alphabet, case and schedule.
+
+**What it rests on.** An undecided cell must be in its placed state (so the class tables describe placed states only),
+and each class must match the dispatch arms in `redsim/src/blocks/mod.rs`. Two checks, both to be rerun after a change:
+
+| Check | Cases | Result |
+|---|---|---|
+| The lazy level following one design's own choices against plain redsim, every cell and queue on every tick, every slot lazy (`lazy CASE follow`) | `door_3x3_plane` (82 slots), the routed 2x2 at volume 32 (38), the 72-volume 3x3 `door_3x3_v2_g72` (83) and its routed form (75); 200 random refills of each over the probe's 71 states | same on all, none refused |
+| Complete hit sets against the probe's brute force on `door_3x3_plane` (`refill --all` against `hit_list`), with and without the typed reads | k=1, 60 draws (1,487 hits); k=2, 30 draws (22,234 hits) | equal |
+
+Every design the searcher can reach is a redsim run, so the three known doors are inside what it searches by
+construction; the first row measures that the laziness changes nothing on them.
+
+**Refill, measured.** `door_3x3_plane` as the probe's case (82 slots: every block of the build but fixtures, the
+doorway and both wall faces included), the probe's own draws (seed 1, draws 0 to 2), states tried in a seeded random
+order so the original is not favoured, one laptop core, 40 s a draw. "Probe" is the probe's criterion (the doorway
+trace equals the original door's on every tick). "Held" is narrower: every block change outside the emptied slots
+must also be the original run's, in its order, and a wrong one ends the tick at once; a held refill is a probe hit,
+not the other way round.
+
+22 states (the door's own 14, air, glass, obsidian, redstone block, the four plain pistons in the plane):
+
+| k | Criterion | Draw 0 | Draw 1 | Draw 2 |
+|---|---|---|---|---|
+| 8 | probe | 1.6 s, 25,828 leaves | 0.3 s, 5,422 | 5.7 s, 63,851 |
+| 8 | held | 0.02 s, 228 | 0.06 s, 748 | 0.04 s, 546 |
+| 16 | probe | 20.2 s, 388,343 | none in 40 s | none in 40 s |
+| 16 | held | 0.9 s, 14,079 | 9.7 s, 144,124 | 3.7 s, 49,638 |
+| 32 | probe | none in 40 s | none in 40 s | none in 40 s |
+| 32 | held | none in 40 s | none in 40 s | none in 40 s |
+
+The probe's own 71 states (dust, torches, repeaters, comparators, slime, honey, every facing): k=8 held, draw 2, in
+4.1 s (7,631 leaves); nothing else at k=8, 16 or 32 in 40 s, under either criterion.
+
+Eleven of these refills (all six at k=8 and four at k=16 on 22 states, the one on 71) were run on the in-memory
+game (`python -m scripts.lazy verify`, which is `game/run.sh probe --eval`): all eleven work. They differ from the
+original in up to 8 cells. For scale, the rounds encoding above took 196 s for one k=8 draw on 19 states and found
+nothing at k=16 in 600 s; a blind search of k=8 on 22 states is 5.5e10 runs.
+
+**Where it stops.** In every draw without a refill, all leaves fail inside the same one or two ticks. A piston move
+or an observer pulse reaches several undecided cells in one tick; each splits into a few classes that are all silent
+for now (ignores updates; a piston with no power; an observer that will pulse into nothing), and whether the tick went
+wrong is known only at its end, or at the first wrong block change when held. So the classes multiply inside the tick
+before anything can fail, and a depth-first walk repeats that product under every wrong earlier choice. On 71 states
+it is worse: a floating repeater, comparator, torch or wire each stays its own class (about 33 classes a cell).
+Two things tried against it and removed (journal 30 and 31): dropping states whose own subtree fails within a leaf
+budget, and going back by distance from the failure (3 blocks loses refills, 5 prunes nothing). A third is kept: a
+state whose handler does nothing on a copy of the level joins the silent class, which halves the leaves at k=2 on 71
+states (34,179 to 16,015) and does not merge the floating components.
+
+**From scratch, a first look.** The routed 2x2's case with its whole 8x4 plane undecided (32 cells, 27 states) and
+the routed door's doorway trace as the target: 1,790,220 leaves in 60 s, none passes (130,275 fail at tick 7,
+1,659,913 at tick 11, when the doorway should clear). With the four pistons, the door blocks and the input reader
+pinned and held to the routed door's firing times (23 cells undecided), and no redstone block in the alphabet:
+663,000 and 781,000 leaves in 60 s for two orders, no wiring found. No 2x2 has been synthesised this way, and
+nothing here is a bound: none of these searches finished.

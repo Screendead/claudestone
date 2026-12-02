@@ -67,14 +67,14 @@ pub struct Lazy {
 pub struct Restart;
 
 /// A run held to another run's block changes: every change outside the lazy cells must be
-/// the next one of `rows[row]`, or the unit stops with `HoldFail`. With `record` the changes
-/// are collected instead.
+/// the next one of `rows[row]`, or the unit stops with `HoldFail`. With `collect` the changes
+/// are gathered instead.
 #[derive(Clone, Default)]
 pub struct Hold {
     pub rows: std::sync::Arc<Vec<Vec<(BlockPos, BlockState)>>>,
     pub row: usize,
     pub next: usize,
-    pub record: Option<Vec<(BlockPos, BlockState)>>,
+    pub collect: Option<Vec<(BlockPos, BlockState)>>,
 }
 
 /// The panic payload of a unit stopped by a block change the held run does not make.
@@ -176,7 +176,7 @@ impl Lazy {
         self.index.get(&p).map(|&i| i as usize)
     }
 
-    /// Take one of `n` groups: the guide's, the script's, or the first (recorded).
+    /// Take one of `n` groups: the guide's, the script's, or the first (logged).
     fn pick(&self, n: usize, cell: usize, guided: impl FnOnce() -> usize) -> usize {
         if self.in_trial {
             self.impure.set(true);
@@ -424,7 +424,7 @@ impl Level {
             return;
         }
         let h = self.hold.as_mut().unwrap();
-        if let Some(r) = h.record.as_mut() {
+        if let Some(r) = h.collect.as_mut() {
             r.push((pos, state));
         } else if h.rows[h.row].get(h.next) == Some(&(pos, state)) {
             h.next += 1;

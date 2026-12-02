@@ -2,14 +2,13 @@
 //! their states apart, and the search walks the tree of those distinctions, depth first, by
 //! replaying each tick from its start with a prefix of choices.
 //!
-//! usage: lazy CASE refill --k K [--draws D --first D0 --seed S] [--all] [--no-hooks] [--hold] [--probe LEAVES] [--limit SECONDS] [--shuffle S]
+//! usage: lazy CASE refill --k K [--draws D --first D0 --seed S] [--all] [--no-hooks] [--hold] [--limit SECONDS] [--shuffle S]
 //!            the probe's draws (same slots for the same seed): refills whose doorway trace equals
 //!            the original door's; stops at the first unless --all; --shuffle tries the states
 //!            in a seeded random order instead of the case's; --hold also requires the block
 //!            changes outside the slots to be the original run's, in its order, a wrong one
 //!            ending the tick at once
-//!            (a narrower problem: such a refill is a hit, a hit need not be such a refill);
-//!            --probe first drops every state whose own subtree fails within that many leaves
+//!            (a narrower problem: such a refill is a hit, a hit need not be such a refill)
 //!        lazy CASE follow --k K --draws D [--random]
 //!            a concrete refill (the original, or a random one) run plainly and through the lazy
 //!            level with its own choices: every cell and queue compared on every tick
@@ -59,8 +58,6 @@ struct Search<'a> {
     all: bool,
     deadline: Option<Instant>,
     timed_out: bool,
-    /// Leaves this run may still visit; at 0 it stops with `timed_out`.
-    budget: Option<u64>,
     leaves: u64,
     units: u64,
     refused: u64,
@@ -114,7 +111,7 @@ impl Search<'_> {
                 }
             }
             if let Some(w) = &self.writes {
-                l.hold = Some(Box::new(Hold { rows: w.clone(), row, next: 0, record: None }));
+                l.hold = Some(Box::new(Hold { rows: w.clone(), row, next: 0, collect: None }));
             }
             {
                 let lz = l.lazy.as_ref().unwrap();
@@ -183,10 +180,6 @@ impl Search<'_> {
 
     fn stop(&mut self) -> bool {
         if self.timed_out || (!self.all && !self.hits.is_empty()) {
-            return true;
-        }
-        if self.budget.is_some_and(|b| self.leaves >= b) {
-            self.timed_out = true;
             return true;
         }
         if let Some(d) = self.deadline {
@@ -302,13 +295,13 @@ fn held_trace(case: &Case, ground: &Level, chosen: &[usize]) -> (Vec<BlockPos>, 
     let (on, off) = (BlockInput::parse("redstone_block").unwrap(), BlockInput::parse("air").unwrap());
     let (mut rows, mut writes) = (vec![], vec![]);
     for row in 0..(case.cycles * 2 * case.half) as usize {
-        level.hold = Some(Box::new(Hold { record: Some(vec![]), ..Hold::default() }));
+        level.hold = Some(Box::new(Hold { collect: Some(vec![]), ..Hold::default() }));
         if row % case.half as usize == 0 {
             setblock(&mut level, case.abs(case.input), if (row / case.half as usize) % 2 == 0 { &on } else { &off }, false);
         }
         level.tick();
         rows.push(cells.iter().map(|&p| level.get_block_state(p)).collect());
-        let w = level.hold.take().unwrap().record.unwrap();
+        let w = level.hold.take().unwrap().collect.unwrap();
         writes.push(w.into_iter().filter(|(p, _)| !lazy.contains(p)).collect());
     }
     (cells, rows, writes)
@@ -334,6 +327,12 @@ fn cube_list(hits: &[Vec<u128>], cap: usize) -> Vec<Vec<usize>> {
     out
 }
 
+/// One refill of a passing leaf: air where a cell may be air, else its first state.
+fn one_fill(case: &Case, dom: &[u128]) -> Vec<usize> {
+    let air = case.alpha.iter().position(|a| a.1.input.state.is_air());
+    dom.iter().map(|d| air.filter(|&a| d >> a & 1 == 1).unwrap_or(d.trailing_zeros() as usize)).collect()
+}
+
 fn list_json(l: &[Vec<usize>]) -> String {
     l.iter().map(|h| format!("[{}]", h.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(",")
 }
@@ -347,7 +346,6 @@ fn refill(case: &Case, args: &[String]) {
     let hooks = !args.iter().any(|a| a == "--no-hooks");
     let limit: Option<f64> = arg(args, "--limit").map(|v| v.parse().unwrap());
     let hold = args.iter().any(|a| a == "--hold");
-    let probe: Option<u64> = arg(args, "--probe").map(|v| v.parse().unwrap());
     let shuffle: Option<u64> = arg(args, "--shuffle").map(|v| v.parse().unwrap());
     let keep: usize = arg(args, "--keep-hits").map_or(200, |v| v.parse().unwrap());
     let ground = case.ground();
@@ -382,7 +380,6 @@ fn refill(case: &Case, args: &[String]) {
             all,
             deadline: limit.map(|l| started + std::time::Duration::from_secs_f64(l)),
             timed_out: false,
-            budget: None,
             leaves: 0,
             units: 0,
             refused: 0,
@@ -390,61 +387,7 @@ fn refill(case: &Case, args: &[String]) {
             hits: vec![],
             hit_weight: 0.0,
         };
-        let mut probes = 0u64;
-        let mut removed = 0u64;
-        if let Some(b0) = probe {
-            // Singleton refutation: a state whose whole subtree fails (within the leaf budget)
-            // leaves its cell's domain for good; rounds repeat, the budget growing, until
-            // nothing changes. A probe that finds a hit ends the search.
-            let n = case.alpha.len();
-            let mut budget = b0;
-            'rounds: loop {
-                let mut changed = false;
-                for c in 0..chosen.len() {
-                    let p = level.lazy.as_ref().unwrap().pos[c];
-                    for v in 0..n {
-                        if level.lazy.as_ref().unwrap().dom.borrow()[c] >> v & 1 == 0 {
-                            continue;
-                        }
-                        let mut pinned = level.clone();
-                        pinned.lazy_restrict(p, 1u128 << v);
-                        let (h0, l0) = (s.hits.len(), s.leaves);
-                        s.budget = Some(s.leaves + budget);
-                        s.timed_out = false;
-                        s.dfs(pinned, 0);
-                        probes += 1;
-                        if s.hits.len() > h0 {
-                            break 'rounds;
-                        }
-                        let over = s.timed_out;
-                        s.timed_out = false;
-                        if s.deadline.is_some_and(|d| Instant::now() > d) {
-                            s.timed_out = true;
-                            break 'rounds;
-                        }
-                        if !over && s.leaves >= l0 {
-                            level.lazy.as_ref().unwrap().dom.borrow_mut()[c] &= !(1u128 << v);
-                            removed += 1;
-                            changed = true;
-                            if level.lazy.as_ref().unwrap().dom.borrow()[c] == 0 {
-                                break 'rounds; // no state fits this cell: no refill
-                            }
-                        }
-                    }
-                }
-                if !changed {
-                    if budget >= b0 * 64 {
-                        break;
-                    }
-                    budget *= 4;
-                }
-            }
-            s.budget = None;
-        }
-        let empty = level.lazy.as_ref().unwrap().dom.borrow().iter().any(|&d| d == 0);
-        if s.hits.is_empty() && !s.timed_out && !empty {
-            s.dfs(level, 0);
-        }
+        s.dfs(level, 0);
         let slots: Vec<String> = chosen.iter().map(|&c| format!("[{},{},{}]", case.slots[c].0 .0, case.slots[c].0 .1, case.slots[c].0 .2)).collect();
         let original: Vec<String> =
             chosen.iter().map(|&c| case.alpha.iter().position(|x| x.0 == case.cmds[case.slots[c].1].3).unwrap().to_string()).collect();
@@ -452,7 +395,7 @@ fn refill(case: &Case, args: &[String]) {
         let first_fail = s.fail_tick.iter().position(|&x| x > 0);
         println!(
             "{{\"k\":{k},\"draw\":{draw},\"seed\":{seed},\"alphabet\":{},\"hooks\":{hooks},\"hold\":{hold},\"slots\":[{}],\"original\":[{}],\"complete\":{},\"hits\":{},\"hit_cubes\":{},\
-             \"probes\":{probes},\"removed\":{removed},\"leaves\":{},\"units\":{},\"refused_leaves\":{},\"fail_ticks\":\"{}\",\"first_fail_tick\":{},\"hit_list\":[{}],\"seconds\":{:.3}}}",
+             \"leaves\":{},\"units\":{},\"refused_leaves\":{},\"fail_ticks\":\"{}\",\"first_fail_tick\":{},\"fill\":[{}],\"hit_list\":[{}],\"seconds\":{:.3}}}",
             case.alpha.len(),
             slots.join(","),
             original.join(","),
@@ -464,6 +407,7 @@ fn refill(case: &Case, args: &[String]) {
             s.refused,
             s.fail_tick.iter().enumerate().filter(|x| *x.1 > 0).map(|(t, n)| format!("{t}:{n}")).collect::<Vec<_>>().join(" "),
             first_fail.map_or("null".into(), |t| t.to_string()),
+            s.hits.first().map_or(String::new(), |h| one_fill(case, h).iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")),
             list_json(&list[..list.len().min(keep)]),
             started.elapsed().as_secs_f64()
         );
@@ -542,8 +486,7 @@ fn follow(case: &Case, args: &[String]) {
                 all: true,
                 deadline: None,
                 timed_out: false,
-                budget: None,
-                leaves: 0,
+                    leaves: 0,
                 units: 0,
                 refused: 0,
                 fail_tick: vec![],
