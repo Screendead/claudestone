@@ -77,7 +77,8 @@ python -m tools.client_bridge.client keyframes --json '{"camera": [...], "start"
 - `disconnect` turns off Replay Mod's rename dialog, which otherwise waits for a click.
 - A render takes over the client thread, so only `status` and `render_status` answer until it
   ends.
-- Each render starts with two warm-up frames that show the old camera and the path preview. Trim
-  them with `ffmpeg -i in.mp4 -vf "select='gte(n\,2)',setpts=N/60/TB" -r 60 out.mp4`.
+- The first two frames of each render show the sky and Replay Mod's path preview instead of the
+  path. Moving the camera to the first keyframe beforehand did not help. Trim them with
+  `ffmpeg -i in.mp4 -vf "select='gte(n\,2)',setpts=N/60/TB" -r 60 out.mp4`.
 - Pass `ffmpeg=/opt/homebrew/bin/ffmpeg` to `render`, because Replay Mod's own search may not
   find Homebrew's copy.
