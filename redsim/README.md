@@ -261,3 +261,17 @@ run against the real classes).
   2205 tests agree, none disagree, none differ in frames; 847 match every frame, 1358 compare
   their verdict only. The containers fuzz above was rerun on this build: the same 1,986, 14
   refused, none differing.
+- Integration check after all six families merged (2026-12-02, master at fdeb409): check.sh
+  passes. `--all-supported` used to skip every spec whose palette carries block-entity NBT
+  (comparators with OutputSignal, filled containers: 138 specs, 640 tests, the `container_*`
+  specs among them), because it asked `Sim.supported` with the NBT still on the state; it now
+  strips it as SimRig does. Against the main checkout's traces: 2216 tests agree without them and
+  458 more with them (173 of those refused), so 2674 agree, none disagree, none differ in frames
+  (1013 match every frame). Piston tier: 281 agree, 277 match every frame, none differ; 30 refused.
+- Fresh seeds on the merged build, every profile with the new blocks, on dsat1-6
+  (oracle/results/redsim_*_30x.json, _31x, _32x): 5,538 cases. containers 1,000 (994 the same, 6
+  refused: two filled dispenser slots, cookable furnace items, items dispensed as entities),
+  fluids 1,000 (955, 45 refused: buckets dispensed as items 35, falling blocks 10), plain 750
+  (743, 7 refused: walls under moving blocks, a dragon egg falling, a moving iron trapdoor's
+  shape), actuators 750, inputs 750, rails 500, rail_floor 500, sculk 288 all the same. No
+  mismatch.
