@@ -40,24 +40,24 @@
   "cells": 650
  },
  "waterlogged_slab_trapdoor_flow::a waterlogged bottom slab spreads to its sides": {
-  "skip": "escaped at tick 25",
+  "same": true,
   "frames": 43,
-  "cells": 676
+  "cells": 728
  },
  "waterlogged_slab_trapdoor_flow::a waterlogged top slab spreads to its sides": {
-  "skip": "escaped at tick 25",
+  "same": true,
   "frames": 43,
-  "cells": 676
+  "cells": 728
  },
  "waterlogged_slab_trapdoor_flow::flowing water stops at a dry slab and never waterlogs it": {
-  "skip": "escaped at tick 25",
+  "same": true,
   "frames": 53,
-  "cells": 676
+  "cells": 728
  },
  "waterlogged_slab_trapdoor_flow::a waterlogged trapdoor leaks sideways until power opens it": {
-  "skip": "escaped at tick 25",
+  "same": true,
   "frames": 83,
-  "cells": 676
+  "cells": 728
  },
  "lava_meets_water::lava spreads one cell per 30 ticks": {
   "same": true,

@@ -1,0 +1,22 @@
+{
+ "buckets": {},
+ "cells": 216000,
+ "count": 500,
+ "frames": 30500,
+ "mismatched": 0,
+ "profile": "fluids",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a falling block at BlockPos { x: 1": 1,
+  "unsupported: simulator refused: not implemented: a falling block at BlockPos { x: 2": 2,
+  "unsupported: simulator refused: not implemented: a full bucket dispensed as an item": 6,
+  "unsupported: simulator refused: not implemented: an empty bucket dispensed as an it": 6,
+  "unsupported: simulator refused: not implemented: pickupBlock from light": 1
+ },
+ "refused": 16,
+ "same": 484,
+ "sats": [
+  "dsat2"
+ ],
+ "seed": 6,
+ "server_s": 128.4
+}

@@ -1,5 +1,5 @@
 name: lava_fire_needs_a_player
-description: Lava's random tick lights fires only within fire_spread_radius_around_player (128) of a player. On a satellite, with no player, lava in a pit ringed by wool lights nothing in 200 ticks even at random_tick_speed 1000; with the radius rule at -1 (anywhere) the same lava sets fire around it. The lava is placed by setblock and removed afterwards, with any fire, so the showroom copy holds neither. Run it on a satellite only.
+description: Lava's random tick lights fires only within fire_spread_radius_around_player (128) of a player. On a satellite, with no player, lava in a pit ringed by wool lights nothing in 200 ticks even at random_tick_speed 1000; with the radius rule at -1 (anywhere) the same lava sets fire around it. The lava is placed by setblock and removed afterwards (the control's fire with it), so the showroom copy holds neither. Run it on a satellite only.
 traits: [pistonless, entityless, lightless]
 palette:
   .: air
@@ -105,7 +105,6 @@ tests:
   finally:
   - gamerule random_tick_speed 3
   - setblock ~2 ~1 ~2 air
-  - fill ~-3 ~0 ~-3 ~7 ~8 ~7 air replace fire
 - name: control fire anywhere with the radius rule off
   settle: 4
   steps:
@@ -118,4 +117,3 @@ tests:
   - gamerule random_tick_speed 3
   - gamerule fire_spread_radius_around_player 128
   - setblock ~2 ~1 ~2 air
-  - fill ~-3 ~0 ~-3 ~7 ~8 ~7 air replace fire

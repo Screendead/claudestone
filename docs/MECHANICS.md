@@ -904,6 +904,16 @@ Each test here places its fluid with `setblock` and checks every cell of the bui
 **Behaviour:** A sponge placed in water takes every water cell it reaches within 6 steps (65 cells at most): sources, flowing water, and waterlogged blocks, which it dries; then it becomes a wet sponge. A dry sponge already in place absorbs the moment water flows up to it, on the neighbour update.
 **Use:** A one-shot water eraser; a sponge in a channel stops a flow.
 
+### lava_fire_needs_a_player
+**Verdict:** confirmed
+**Behaviour:** Lava in a stone pit ringed by wool, at random_tick_speed 1000 for 200 gt on a satellite with no player online, lights no fire in any cell around it. With `fire_spread_radius_around_player` at -1 (anywhere) the same lava sets fire around it within the same 200 gt. So lava's random tick lights fires only within 128 blocks of a player (the rule's default).
+**Use:** On an unattended server lava beside wood is safe; near a player it is not. A simulator that leaves lava's random tick out is exact only with no player near.
+
+### basalt_and_bucket_at_cauldron
+**Verdict:** confirmed
+**Behaviour:** Lava set over soul soil with blue ice beside it becomes basalt at once (on placement). A dispenser's empty bucket facing a full water cauldron does not take its water: the cauldron stays at level 3 and the bucket drops as an item (filling a bucket from a cauldron is a player interaction only).
+**Use:** Basalt generators need no flow. Emptying a cauldron by redstone needs another way (a player, or replacing the block).
+
 ### concrete_powder_hardens
 **Verdict:** confirmed
 **Behaviour:** Concrete powder turns to concrete when water reaches its side or top, on its shape update, the tick the water arrives. Water under it (a waterlogged top slab) does not harden it; powder on a solid floor stays (its fall check, 2 gt after any update, finds nothing free below).

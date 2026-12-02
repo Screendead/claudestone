@@ -131,16 +131,25 @@ run against the real classes).
   no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
   inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
   way (a wall bell beside a moving piston base) was fixed first.
-- Fluids (2026-12-02): ten mechanics specs (water spread and sources, washing redstone away,
+- Fluids (2026-12-02): ten mechanics specs proved frame for frame (water spread and sources, washing redstone away,
   waterlogged slabs and trapdoors, lava and water, cauldron levels, bucket dispensers, pistons and
   water, bubble columns, sponges, concrete powder), 32 tests, run on dsat2 in mechanics_6
   (`REDSIM_PLOT=mechanics_6`); each test checks every cell that changes in the tick before and
   the tick it changes, and `py/oracle_specs.py` compares every cell of each build's box (grown
-  by 2) on every tick: all 32 the same. Oracle `fluids` profile (seeds 1-5, 500 cases each, on
+  by 2) on every tick: all 32 the same (the trapdoor test first leaked water past its build;
+  its pocket is now closed). Oracle `fluids` profile (seeds 1-5, 500 cases each, on
   dsat2): 2,375 match every captured cell of every frame (152,500 frames), 125 refused (bucket
   dispensers that would spit an item, falling concrete powder, comparators reading a
-  dispenser), no mismatch (oracle/results/redsim_fluids_*.json).
-- Whole library (`--all-supported`): 1721 tests agree, none disagree; 658 of them match every
+  dispenser), no mismatch (oracle/results/redsim_fluids_*.json); seed 6, with waterlogged
+  lightning rods, light blocks, ender chests and copper trapdoors added: 484 the same, 16 refused,
+  no mismatch. In about 1,450 of the first 2,500 cases a cell turns to water or lava during the
+  run (strict placement wakes a fluid only when something updates it). After the merge with the
+  inputs and actuators families, one more seed of each on dsat2: inputs 500 the same, actuators
+  499 the same and 1 refused, no mismatch. Two more specs are server-only proofs (redsim
+  refuses them): lava lights no fire with no player near (and does with the radius rule off),
+  and a dispenser's empty bucket does not take a cauldron's water.
+- Whole library (`--all-supported`): 1753 tests agree, none disagree; 690 of them match every
   frame and 1063 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02, with plain blocks from the classes, inputs and actuators: 979 and 614 before). A trace now
-  names the plot it ran in, and run_specs replays it there.
+  (2026-12-02 with fluids, traces from the inputs, actuators and main checkouts; 1721 and 658
+  before fluids, 979 and 614 before the classes, inputs and actuators). A trace now names the
+  plot it ran in, and run_specs replays it there.
