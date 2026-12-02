@@ -190,14 +190,15 @@ def initial(design):
     return out
 
 
-def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
+def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False, trace=None):
     """One tick. cells: {cell: {bit: lit}}; ext: {OS cell: lit}, that cell's fixture repeater
     changing in this tick, in the order the repeaters tick; pre: what commands did since the
     last tick, in order: ("set", cell, kind) a setblock with its updates, ("qc", cell, on) power
     reaching that cell's piston from outside the plane with no update, ("upd", cell) a neighbour
     update from outside the plane. flat: the plane lies flat
     (directions west, east, north, south; nothing above it is in the plane). Returns
-    (cells', forbids) with forbids a list of (name, cell, lit)."""
+    (cells', forbids) with forbids a list of (name, cell, lit). trace: a list that gets, for a
+    run on bools, (phase, slot, acting cells, the state after that action) per action."""
     F = []
     P = list(cells)
 
@@ -440,6 +441,8 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
         c["fx"] = Xor(c.get("fx", False), lit)
         schedule(c, And(lit, Not(c.get("on", False)), Not(c.get("d1", False))), key(code(0), i, T_FX), 2)
         cur = cascade({**cur, p: c}, {p: [(lit, 0, None)]}, {}, {}, T_FX, E_FX, i)
+        if trace is not None:
+            trace.append(("F", i, [p], dict(cur)))
 
     for j in range(slots[0] + 1):
         act, have, tie = select_min([(p, c.get("d0", False), bits(c, TK0)) for p, c in cur.items() if c.get("d0", False) is not False])
@@ -503,6 +506,8 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 c = dict(cur[x])
                 schedule(c, lit, k, delay)
                 cur[x] = c
+        if trace is not None:
+            trace.append(("S", j, [p for p, a in act.items() if a is True], dict(cur)))
 
     # ---------------- block events ----------------
     for j in range(slots[1] + 1):
@@ -690,6 +695,8 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                         put(MK[DISTB + i], And(xr_f[f], bit))
             new[q] = {k: v for k, v in n.items() if v is not False}
         cur = cascade(new, nem, sem, nself, T_E, E_E, j)
+        if trace is not None:
+            trace.append(("E", j, [p for p, a in act.items() if a is True], dict(cur)))
 
     # ---------------- moving blocks land ----------------
     for j in range(slots[2] + 1):
@@ -737,6 +744,8 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             emit(nem, p, (And(a, Not(lit_)), 1, None))
             emit(sem, p, (And(a, Not(lit_)), 2, None))
         cur = cascade(new, nem, sem, nself, T_B, E_B, j, in_b=True)
+        if trace is not None:
+            trace.append(("B", j, [p for p, a in act.items() if a is True], dict(cur)))
 
     # ---------------- end of tick ----------------
     out = {}
