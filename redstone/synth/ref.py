@@ -200,7 +200,7 @@ def spec_case(spec):
     zs = collections.Counter(p[2] for p, b in blocks.items() if not any(i in b for i in INERT))
     z = zs.most_common(1)[0][0]
     by_name = {v.split("[")[0]: k for k, v in BLOCK.items()}
-    cells, fixture, bad = {}, {}, collections.Counter()
+    cells, fixture, bad, ins = {}, {}, collections.Counter(), {}
     for (x, y, pz), b in blocks.items():
         name, _, props = b.split("{")[0].removeprefix("minecraft:").partition("[")
         pr = dict(kv.split("=") for kv in props.rstrip("]").split(",")) if props else {}
@@ -227,6 +227,10 @@ def spec_case(spec):
             bad[b] += 1
             continue
         cells[(x + 1, y)] = k
+        if k == "NB":
+            ins[(x + 1, y)] = {"harp": "iH", "basedrum": "iD", "bass": "iB"}.get(pr.get("instrument", "harp"))
+            if ins[(x + 1, y)] is None:
+                bad[b] += 1
     if bad:
         raise ValueError("outside the alphabet: " + ", ".join(f"{b} x{n}" for b, n in sorted(bad.items())))
     if any(p[1] < 1 for p in cells):
@@ -235,7 +239,7 @@ def spec_case(spec):
         raise ValueError("every south-facing observer needs a fixture repeater behind it, and the reverse")
     w = max(p[0] for p in cells) + 2
     h = max(p[1] for p in cells) + 2
-    return {"w": w, "h": h, "cells": cells, "ticks": 0}, z, fixture
+    return {"w": w, "h": h, "cells": cells, "ins": ins, "ticks": 0}, z, fixture
 
 
 def compare_spec(spec, edges, ticks, machine=plane):
@@ -248,6 +252,8 @@ def compare_spec(spec, edges, ticks, machine=plane):
     drive = spec.input_cells(spec.door["input"]) if spec.door else [p for cells in spec.inputs.values() for p in cells]
     w, h = case["w"], case["h"]
     design = {(x, y): {case["cells"].get((x, y), "AIR"): True} for x in range(w) for y in range(h)}
+    for p, i in case["ins"].items():
+        design[p][i] = True
     ring = [p for p in design if p[0] in (0, w - 1) or p[1] in (0, h - 1)]
     st = machine.initial(design)
 

@@ -180,11 +180,11 @@ class Lay:
 
 def initial(design):
     """design: {cell: {kind: lit}}. Strict placement: nothing powered, pending or moving, and
-    a note block keeps the harp it is placed with."""
+    a note block keeps the instrument it is placed with (an instrument bit beside its kind; harp if none)."""
     out = {}
     for p, kinds in design.items():
         c = {k: v for k, v in kinds.items() if v is not False}
-        if kinds.get("NB", False) is not False:
+        if kinds.get("NB", False) is not False and not any(k in kinds for k in INS):
             c["iH"] = kinds["NB"]
         out[p] = c
     return out

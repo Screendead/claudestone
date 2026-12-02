@@ -131,7 +131,7 @@ def initial(design):
     out = {}
     for p, kinds in design.items():
         c = {k: v for k, v in kinds.items() if v is not False}
-        if kinds.get("NB", False) is not False:
+        if kinds.get("NB", False) is not False and not any(k in kinds for k in INS):
             c["iH"] = kinds["NB"]
         out[p] = c
     return out
