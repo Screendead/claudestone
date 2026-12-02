@@ -1,6 +1,6 @@
 name: container_dropper_into_containers
 description: A dropper moves one item a pulse into the container it faces (the slot is chosen at random, so each holds one stack); a shulker box refuses a shulker box, a full chest refuses all, and a furnace below takes it into its input slot.
-traits: [analog, container_based, comparator_based, pistonless, entityless, silent]
+traits: [analog, container_based, comparator_based, pistonless, entityless]
 palette:
   '.': air
   '=': smooth_stone

@@ -1,6 +1,6 @@
 name: container_signal_dispenser
 description: 'A comparator reads a dispenser by getRedstoneSignalFromContainer, the fewest 64-, 16- and 1-stackable items that give each strength, as placed and as `data merge` changes them; no fill gives 1-stackable 1, 1-stackable 3, 1-stackable 6, 1-stackable 9, 1-stackable 12, 1-stackable 14.'
-traits: [analog, container_based, comparator_based, pistonless, entityless, flat, silent]
+traits: [analog, container_based, comparator_based, pistonless, entityless, flat]
 palette:
   '.': 'air'
   '=': 'smooth_stone'

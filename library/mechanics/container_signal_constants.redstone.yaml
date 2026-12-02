@@ -1,6 +1,6 @@
 name: container_signal_constants
 description: 'What a comparator reads from block entities and states without a fullness: a jukebox''s disc, a lectern''s page of its book, a chiseled bookshelf''s last slot, a crafter''s filled or disabled slots, a decorated pot''s one stack, a copper golem statue''s pose, an end portal frame''s eye, a respawn anchor''s charges and a beehive''s honey.'
-traits: [analog, comparator_based, pistonless, entityless, flat, silent]
+traits: [analog, comparator_based, pistonless, entityless, flat]
 palette:
   '.': 'air'
   '=': 'smooth_stone'

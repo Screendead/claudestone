@@ -107,7 +107,8 @@ def container_spec(kind: str) -> str:
             f"1-stackable items that give each strength, as placed and as `data merge` changes them"
             + (f"; no fill gives {', '.join(gaps)}" if gaps else "") + ".")
     lines = [f"name: container_signal_{kind}", f"description: {_val(desc)}",
-             "traits: [analog, container_based, comparator_based, pistonless, entityless, flat, silent]", "palette:"]
+             "traits: [analog, container_based, comparator_based, pistonless, entityless, flat"
+             + ("" if kind in ("dispenser", "dropper") else ", silent") + "]", "palette:"]
     lines += [f"  {_key(g)}: {_val(v)}" for g, v in palette.items()]
     lines += ["layers:", "  0: |"] + ["    " + r for r in floor.splitlines()] + ["  1: |"] + ["    " + r for r in layer1.splitlines()]
     lines += ["tests:", "- name: placed fills give every reachable strength", "  steps:", "  - wait: 4"] + checks
@@ -215,7 +216,7 @@ def constants_spec() -> str:
             checks.append(f"  - check: if block ~{x + 2} ~1 ~{2 * r} redstone_wire[power={v}]")
     lines = ["name: container_signal_constants",
              "description: " + _val("What a comparator reads from block entities and states without a fullness: a jukebox's disc, a lectern's page of its book, a chiseled bookshelf's last slot, a crafter's filled or disabled slots, a decorated pot's one stack, a copper golem statue's pose, an end portal frame's eye, a respawn anchor's charges and a beehive's honey."),
-             "traits: [analog, comparator_based, pistonless, entityless, flat, silent]", "palette:"]
+             "traits: [analog, comparator_based, pistonless, entityless, flat]", "palette:"]
     lines += [f"  {_key(g)}: {_val(v)}" for g, v in palette.items()]
     floor = ["=" * len(grid[0])] * rows
     lines += ["layers:", "  0: |"] + ["    " + r for r in floor] + ["  1: |"] + ["    " + "".join(r) for r in grid]
