@@ -42,8 +42,8 @@ TK = tuple(f"t_{i}" for i in range(KB))
 EK = tuple(f"e_{i}" for i in range(KB))
 MK = tuple(f"mk{i}" for i in range(MKB))
 # Phases of a scheduled tick's key (ticks due together were scheduled two ticks before) and of an event's.
-T_FX, T_S, T_E, T_B = 0, 1, 2, 3
-E_B, E_FX, E_S, E_E = 0, 2, 3, 4
+T_FX, T_S, T_E, T_B, T_I = 0, 1, 2, 3, 4
+E_B, E_I, E_FX, E_S, E_E = 0, 1, 2, 3, 4
 
 
 def opp(d):
@@ -69,8 +69,9 @@ def key(codebits, slot, phase):
 class Lay:
     """Derived predicates of one layout."""
 
-    def __init__(self, cells):
+    def __init__(self, cells, flat=False):
         self.c = cells
+        self.flat = flat
         self.memo = {}
 
     def b(self, p, name):
@@ -117,9 +118,13 @@ class Lay:
         return self._m(("n", p), lambda: Or(*[self.sig(p, d) for d in range(4)]))
 
     def pw(self, p, f):
-        up = nb(p, U_)
-        return self._m(("pw", p, f), lambda: Or(*[self.sig(p, d) for d in range(4) if d != f], *[self.sig(up, d) for d in (0, 1, U_)],
-                                                 And(self.b(up, "OS"), self.b(up, "fx"))))
+        def g():
+            here = Or(self.b(p, "qc"), *[self.sig(p, d) for d in range(4) if d != f])
+            if self.flat:
+                return here
+            up = nb(p, U_)
+            return Or(here, *[self.sig(up, d) for d in (0, 1, U_)], And(self.b(up, "OS"), self.b(up, "fx")))
+        return self._m(("pw", p, f), g)
 
     def free(self, p, f):
         """A push entering p in direction f succeeds."""
@@ -170,10 +175,14 @@ def initial(design):
     return out
 
 
-def step(cells, ext, ring=(), slots=(10, 10, 10)):
+def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
     """One tick. cells: {cell: {bit: lit}}; ext: {OS cell: lit}, that cell's fixture repeater
-    changing in this tick, in the order the repeaters tick. Returns (cells', forbids) with
-    forbids a list of (name, cell, lit)."""
+    changing in this tick, in the order the repeaters tick; pre: what commands did since the
+    last tick, in order: ("set", cell, kind) a setblock with its updates, ("qc", cell, on) power
+    reaching that cell's piston from outside the plane with no update, ("upd", cell) a neighbour
+    update from outside the plane. flat: the plane lies flat
+    (directions west, east, north, south; nothing above it is in the plane). Returns
+    (cells', forbids) with forbids a list of (name, cell, lit)."""
     F = []
     P = list(cells)
 
@@ -192,12 +201,12 @@ def step(cells, ext, ring=(), slots=(10, 10, 10)):
             else:
                 c[n] = v
 
-    def cascade(new, nem, sem, nself, tphase, ephase, slot, in_b=False, first=None):
+    def cascade(new, nem, sem, nself, tphase, ephase, slot, in_b=False, first=None, between=False):
         """The updates of one action on the layout it left. nem[c]: [(lit, stage, dist)],
         c's neighbours get a neighbour update; sem[c]: the same for shape updates (c changed);
         nself[c]: [(lit, stage, dist, dir)], c itself gets a neighbour update. `first`:
         "shape" or "neighbour" where all of one kind come before the other in this action."""
-        L = Lay(new)
+        L = Lay(new, flat)
         out = dict(new)
         u1 = {}
         for p in P:
@@ -235,7 +244,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10)):
             out[p] = {**out[p], "on": Ite(upd, want, on)}
         # A note block re-reads its instrument on a shape update from above or below.
         ich = {}
-        for q in P:
+        for q in () if flat else P:
             isn = L.b(q, "NB")
             if isn is False:
                 continue
@@ -251,7 +260,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10)):
                 earlier = Or(earlier, lit)
             ich[q] = (And(stale, earlier), bv_pick(pairs, CB))
             out[q] = {**out[q], **{k: Ite(And(isn, earlier), want[k], out[q].get(k, False)) for k in INS}}
-        for q in P:
+        for q in () if flat else P:
             isn = L.b(q, "NB")
             deep = Or(*[Or(tog.get(c, False), ich.get(c, (False,))[0]) for c in (nb(q, D_), nb(q, U_))])
             if isn is False or deep is False:
@@ -288,11 +297,13 @@ def step(cells, ext, ring=(), slots=(10, 10, 10)):
                     earlier = Or(earlier, tl)
                 if earlier is False:
                     continue
-                s = And(ky, earlier, Not(c.get("on", False)), Not(c.get("d1", False)), Not(c.get("d2", False)))
+                # Between ticks nothing is drained yet, and the tick falls due one tick sooner.
+                slot_bit, blockers = ("d1", ("d0", "d1")) if between else ("d2", ("d1", "d2"))
+                s = And(ky, earlier, Not(c.get("on", False)), *[Not(c.get(k, False)) for k in blockers])
                 if s is False:
                     continue
                 c = dict(c)
-                c["d2"] = Or(c.get("d2", False), s)
+                c[slot_bit] = Or(c.get(slot_bit, False), s)
                 setbits(c, TK, s, key(bv_pick(shape, CB), slot, tphase))
                 out[y] = c
         # Pistons check their power when updated.
@@ -340,6 +351,18 @@ def step(cells, ext, ring=(), slots=(10, 10, 10)):
         return out
 
     cur = cells
+
+    # ---------------- commands since the last tick ----------------
+    for i, action in enumerate(pre):
+        if action[0] == "qc":
+            cur = {**cur, action[1]: {**cur[action[1]], "qc": action[2]}}
+            continue
+        if action[0] == "upd":
+            cur = cascade(cur, {}, {}, {action[1]: [(True, 0, None, 0)]}, T_I, E_I, i, between=True)
+            continue
+        _, p, kind = action
+        new = {**cur, p: {kind: True}}
+        cur = cascade(new, {p: [(True, 1, None)]}, {p: [(True, 0, None)]}, {}, T_I, E_I, i, first="shape", between=True)
 
     # ---------------- fixtures, then scheduled ticks ----------------
     for i, (p, lit) in enumerate(ext.items()):
@@ -396,7 +419,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10)):
         if have is False:
             break
         forbid("E-tie", None, tie)
-        L = Lay(cur)
+        L = Lay(cur, flat)
         xe, xr, pull, fin, hmv, rem = {}, {}, {}, {}, {}, {}
         for p, a in act.items():
             if a is False:
@@ -554,7 +577,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10)):
         if have is False:
             break
         forbid("B-tie", None, tie)
-        L = Lay(cur)
+        L = Lay(cur, flat)
         new, nself, nem, sem = dict(cur), {}, {}, {}
         for p, a in act.items():
             if a is False:

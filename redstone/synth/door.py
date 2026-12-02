@@ -19,7 +19,7 @@ import random
 import time
 
 from . import plane, ref
-from .circuit import Circuit, Not, use
+from .circuit import And, Circuit, Not, Or, use
 
 RISE = 2
 INSTRUMENTS = ("iH", "iD", "iB")
@@ -66,25 +66,143 @@ class Encoding:
     pass
 
 
-def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alphabet=ALPHABET, qz_outside=False):
+class SigCircuit(Circuit):
+    """A Circuit that knows each gate's value on every one of N enumerated design assignments
+    (bit i of a signature): a gate equal to a constant or to an earlier literal on all of them
+    is that constant or literal. Exact, since the CNF admits only those N assignments."""
+
+    def __init__(self, n):
+        super().__init__()
+        self.mask = (1 << n) - 1
+        self.sig = {}
+        self.table = {}
+        self.one = super().var()
+        self.sig[self.one] = self.mask
+        self.table[self.mask] = self.one
+        self.clauses.append((self.one,))
+
+    def input(self, s):
+        v = super().var()
+        self.sig[v] = s
+        self.table.setdefault(s, v)
+        return v
+
+    def sg(self, x):
+        if x is True:
+            return self.mask
+        if x is False:
+            return 0
+        return self.sig[x] if x > 0 else self.mask ^ self.sig[-x]
+
+    def and_(self, xs):
+        key = tuple(sorted(set(xs)))
+        if len(key) == 1:
+            return key[0]
+        got = self._and.get(key)
+        if got is not None:
+            return got
+        s = self.mask
+        for x in key:
+            s &= self.sg(x)
+        if s == 0:
+            r = False
+        else:
+            r = self.table.get(s)
+            if r is None:
+                r = self.table.get(self.mask ^ s)
+                r = -r if r is not None else None
+            if r is None:
+                v = self.var()
+                self.sig[v] = s
+                self.table[s] = v
+                for x in key:
+                    self.clauses.append((-v, x))
+                self.clauses.append((v,) + tuple(-x for x in key))
+                r = v
+        self._and[key] = r
+        return r
+
+
+def options(p, alphabet, ins_free):
+    """A free cell's choices as (kind, instrument or None)."""
+    out = []
+    for k in alphabet:
+        out += [(k, i) for i in INSTRUMENTS] if k == "NB" and ins_free else [(k, None)]
+    return out
+
+
+def radix_sig(n, stride, radix, j):
+    """Bits i of n with (i // stride) % radix == j."""
+    period = stride * radix
+    unit = ((1 << stride) - 1) << (j * stride)
+    reps = -(-n // period)
+    return (unit * (((1 << (period * reps)) - 1) // ((1 << period) - 1))) & ((1 << n) - 1)
+
+
+# Each bit and what makes it mean something (a kind of the cell, or a pending flag); where
+# none holds the machine may leave stale values in it that nothing reads again.
+_OBSX = plane.OBS + ("OS",)
+_PENDING_T = ("d0", "d1", "d2")
+_PENDING_E = ("eX", "e1", "e2")
+REL = {"on": _OBSX + ("NB", "TD"), "d0": _OBSX, "d1": _OBSX, "d2": _OBSX, "fx": ("OS",),
+       "iH": ("NB",), "iD": ("NB",), "iB": ("NB",), "ext": plane.PIST, "eX": plane.PIST, "e1": plane.PIST, "e2": plane.PIST}
+REL.update({k: _PENDING_T for k in getattr(plane, "TK", ()) + getattr(plane, "TK0", ())})
+REL.update({k: _PENDING_E for k in getattr(plane, "EK", ())})
+REL.update({k: _OBSX for k in HISTORY})
+
+
+def relevant(k):
+    if k in REL:
+        return REL[k]
+    if k.startswith("m"):
+        return ("MV",)
+    return None
+
+
+def gated(c, k):
+    rel = relevant(k)
+    v = c.get(k, False)
+    return v if rel is None else And(Or(*[c.get(r, False) for r in rel]), v)
+
+
+def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alphabet=ALPHABET, qz_outside=False,
+           exhaustive=1 << 20):
     """The door instance as CNF. pins: {box cell: kind} fixed (AIR included); every other box
     cell outside the doorway is free over `alphabet`. os: the input cell, or None to let the
     solver choose among os_candidates. ins: {cell: instrument} fixed for pinned note blocks;
-    every other note block's instrument at placement is a design choice."""
+    every other note block's instrument at placement is a design choice. Where the free
+    choices multiply to at most `exhaustive` designs (and os is given), gates are merged by
+    their value on every design (SigCircuit)."""
     t0 = time.time()
     pins = dict(pins or {})
     ins = dict(ins or {})
-    C = use(Circuit())
     cells, ring = grid(W, H)
     door = set(doorway_cells(doorway))
     sch = schedule(t_open, t_close)
+    if os is not None:
+        pins[os] = "OS"
+    cands = [os] if os is not None else [p for p in os_candidates(W, H, doorway) if p not in pins]
+    free = [p for p in cells if p not in ring and p not in door and p not in pins]
+    kinds_of = {p: list(alphabet) + (["QZ"] if qz_outside else []) + (["OS"] if os is None and p in cands else []) for p in free}
+    opts = {p: options(p, kinds_of[p], True) for p in free}
+    opts.update({p: [("NB", i) for i in INSTRUMENTS] for p, k in pins.items() if k == "NB" and p not in ins})
+    n = 1
+    for o in opts.values():
+        n *= len(o)
+    sig = os is not None and n <= exhaustive
+    C = use(SigCircuit(n) if sig else Circuit())
     e = Encoding()
     e.W, e.H, e.doorway, e.t_open, e.t_close, e.sched = W, H, doorway, t_open, t_close, sch
-    e.circuit, e.violations, e.kvars, e.ivars = C, [], {}, {}
+    e.circuit, e.violations, e.kvars, e.ivars, e.space, e.exhaustive = C, [], {}, {}, n, sig
+    e.ok = C.mask if sig else None
 
     def need(lit, why):
         if lit is False:
             e.violations.append(why)
+        if sig:
+            e.ok &= C.sg(lit)
+            if lit is not False and C.sg(lit) == C.mask:
+                return
         C.require(lit)
 
     def need_eq(a, b, why):
@@ -93,6 +211,10 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
         elif b is True or b is False:
             need(a if b else Not(a), why)
         elif a != b:
+            if sig:
+                e.ok &= C.mask ^ (C.sg(a) ^ C.sg(b))
+                if C.sg(a) == C.sg(b):
+                    return
             C.clauses.append((-a, b))
             C.clauses.append((a, -b))
 
@@ -102,10 +224,14 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
             for j in range(i + 1, len(lits)):
                 C.clauses.append((-lits[i], -lits[j]))
 
-    if os is not None:
-        pins[os] = "OS"
-    cands = [os] if os is not None else [p for p in os_candidates(W, H, doorway) if p not in pins]
-    e.os_cands = cands
+    def new_inputs(p, keyf, names, stride):
+        """One input per name: the options of p whose keyf is that name."""
+        o = opts[p]
+        if sig:
+            return {nm: C.input(sum_sigs(n, stride, len(o), [j for j, x in enumerate(o) if keyf(x) == nm])) for nm in names}
+        return {nm: C.var() for nm in names}
+
+    stride = 1
     design = {}
     for p in cells:
         if p in ring:
@@ -115,11 +241,16 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
         elif p in pins:
             design[p] = {pins[p]: True}
         else:
-            kinds = list(alphabet) + (["QZ"] if qz_outside else []) + (["OS"] if p in cands else [])
-            vs = {k: C.var() for k in kinds}
+            vs = new_inputs(p, lambda x: x[0], kinds_of[p], stride)
             exactly_one(list(vs.values()))
             e.kvars[p] = vs
             design[p] = dict(vs)
+            if "NB" in vs:
+                e.ivars[p] = new_inputs(p, lambda x: x[1], INSTRUMENTS, stride)
+            stride *= len(opts[p])
+        if p in pins and pins[p] == "NB" and p not in ins:
+            e.ivars[p] = new_inputs(p, lambda x: x[1], INSTRUMENTS, stride)
+            stride *= len(opts[p])
     if os is None:
         os_lits = [e.kvars[p]["OS"] for p in cands]
         if not os_lits:
@@ -131,19 +262,17 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
         nb = c.get("NB", False)
         if nb is False:
             continue
-        if nb is True and p in ins:
-            bits = {k: k == ins[p] for k in INSTRUMENTS}
-        else:
-            vs = {k: C.var() for k in INSTRUMENTS}
-            e.ivars[p] = vs
-            C.clauses.append((-nb,) + tuple(vs.values()) if nb is not True else tuple(vs.values()))
+        if p in e.ivars:
+            vs = e.ivars[p]
+            C.clauses.append(((-nb,) if nb is not True else ()) + tuple(vs.values()))
             for i, a in enumerate(INSTRUMENTS):
                 for b in INSTRUMENTS[i + 1:]:
                     C.clauses.append((-vs[a], -vs[b]))
                 if nb is not True:
                     C.clauses.append((nb, -vs[a]))
-            bits = vs
-        c.update(bits)
+            c.update(vs)
+        else:
+            c.update({k: k == ins[p] for k in INSTRUMENTS})
     e.n_forbids = 0
     states = [S0]
     st = S0
@@ -154,7 +283,7 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
             ca, cb = a.get(p, {}), b.get(p, {})
             for k in set(ca) | set(cb):
                 if k not in ignore:
-                    need_eq(ca.get(k, False), cb.get(k, False), (why, p, k))
+                    need_eq(gated(ca, k), gated(cb, k), (why, p, k))
 
     for t in range(1, sch["closed"] + 1):
         st, F = plane.step(st, ext_on if t in (sch["rise"], sch["fall"]) else {}, ring)
@@ -175,7 +304,15 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
     e.clauses = C.clauses
     e.n_vars = C.n
     e.build_time = time.time() - t0
+    e.solutions = bin(e.ok).count("1") if sig else None
     return e
+
+
+def sum_sigs(n, stride, radix, js):
+    s = 0
+    for j in js:
+        s |= radix_sig(n, stride, radix, j)
+    return s
 
 
 def decode(e, model):
@@ -466,9 +603,13 @@ def spec_design(spec):
 
 
 def same(a, b, ignore=()):
-    keys = set(a) | set(b)
-    return all(bool(a.get(p, {}).get(k, False)) == bool(b.get(p, {}).get(k, False))
-               for p in keys for k in set(a.get(p, {})) | set(b.get(p, {})) if k not in ignore)
+    """Concrete states equal on every bit that means something."""
+    for p in set(a) | set(b):
+        ca, cb = a.get(p, {}), b.get(p, {})
+        for k in set(ca) | set(cb):
+            if k not in ignore and bool(gated(ca, k)) != bool(gated(cb, k)):
+                return False
+    return True
 
 
 def steady(design, limit=400):
@@ -528,6 +669,7 @@ def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=prin
     status, d, st = cegis(e, seconds=seconds, log=log)
     out = {"k": k, "seed": seed, "slots": slots, "pool": len(slots_pool), "t_open": t_open, "t_close": t_close,
            "vars": e.n_vars, "clauses": len(e.clauses), "build_time": e.build_time, "forbid_lits": e.n_forbids,
+           "space": e.space, "exhaustive": e.exhaustive, "solutions": e.solutions,
            "status": status, **st}
     if d:
         out["design"] = d

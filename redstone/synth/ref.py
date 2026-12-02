@@ -22,26 +22,32 @@ BLOCK = {"AIR": "air", "ST": "stone", "QZ": "smooth_quartz", "OB": "obsidian", "
 BLOCK.update({"O" + d: f"observer[facing={FACING[d]}]" for d in DN})
 BLOCK.update({f"P{d}{s}": f"{'sticky_' if s == '1' else ''}piston[facing={FACING[d]}]" for d in DN for s in "01"})
 NAME = {v.split("[")[0]: k for k, v in BLOCK.items() if "[" not in v}
+STONES = ("white_concrete", "stone", "cobblestone", "smooth_stone")
 
 
-def canon(state, data):
-    """redsim's state string (and a moving block's data) as plane.frame's tuple."""
+WALL = {v: k for k, v in FACING.items()}
+FLAT = {"west": "W", "east": "E", "north": "D", "south": "U"}
+
+
+def canon(state, data, facing=WALL):
+    """redsim's state string (and a moving block's data) as plane.frame's tuple. `facing` names the
+    plane's four directions; an observer facing south out of a wall is the input reader OS."""
     name, _, props = state.removeprefix("minecraft:").partition("[")
     pr = dict(kv.split("=") for kv in props.rstrip("]").split(",")) if props else {}
-    d = {v: k for k, v in FACING.items()}.get(pr.get("facing"))
+    d = facing.get(pr.get("facing"), "?")
     if name == "note_block":
         return ("NB", pr["powered"] == "true", {"harp": "iH", "basedrum": "iD", "bass": "iB"}.get(pr["instrument"], pr["instrument"]))
     if name == "iron_trapdoor":
         return ("TD", pr["powered"] == "true")
     if name == "observer":
-        return ("OS" if pr["facing"] == "south" else "O" + d, pr["powered"] == "true")
+        return ("OS" if facing is WALL and pr["facing"] == "south" else "O" + d, pr["powered"] == "true")
     if name in ("piston", "sticky_piston"):
         return (f"P{d}{int(name == 'sticky_piston')}", pr["extended"] == "true")
     if name == "piston_head":
         return (f"H{d}{int(pr['type'] == 'sticky')}",)
     if name == "moving_piston":
         moved, _default, _facing, extending, source, progress = data
-        m = canon(moved, None)
+        m = canon(moved, None, facing)
         pay = m[0] if m[0] in plane.PAY else "HD" + m[0][2] if m[0][0] == "H" else m[0]
         return ("MV", pay, d, bool(extending), bool(source), progress)
     return (NAME.get(name, "ST" if name in STONES else name),)
@@ -173,7 +179,6 @@ def random_case(seed, w=8, h=8, ticks=60, margin=3, profile="mixed"):
 
 
 INERT = ("white_concrete",)  # the wall's two faces: beside the plane, never powered, never moved
-STONES = ("white_concrete", "stone", "cobblestone", "smooth_stone")
 
 
 def spec_case(spec):
@@ -260,3 +265,131 @@ def compare_spec(spec, edges, ticks):
             changes += fr[p] != was[p]
         was = fr
     return "admitted", None, changes
+
+
+def cells_of(fr):
+    """A machine state from a frame of static blocks: {cell: bits}, or the kinds it cannot hold."""
+    out, bad = {}, set()
+    for p, t in fr.items():
+        k = t[0]
+        if k not in plane.KINDS or k == "MV":
+            bad.add(k)
+            continue
+        c = {k: True}
+        if k == "NB":
+            c["on"], c[t[2]] = t[1], True
+        elif k in ("TD", "OS") or k in OBS:
+            c["on"] = t[1]
+        elif k in PIST:
+            c["ext"] = t[1]
+        out[p] = {a: b for a, b in c.items() if b is not False}
+    return out, bad
+
+
+def compare_test(spec, test, margin=2):
+    """The machine against redsim on one test of a spec whose blocks lie in one flat layer (over a
+    floor): the test runs on SimRig as the harness runs it, and from its first command on the
+    machine takes the same commands and every cell of the layer is compared on every tick.
+    Returns (verdict, detail, ticks compared)."""
+    from simrig import SimRig
+    from redstone import spec as spec_module
+
+    blocks = spec.build.blocks
+    ys = collections.Counter(p[1] for p, b in blocks.items() if "smooth_stone" not in b)
+    if not ys:
+        return "refused", "no blocks", 0
+    y0 = ys.most_common(1)[0][0]
+    off = [p for p, b in blocks.items() if p[1] != y0 and not (p[1] == y0 - 1 and any(s in b for s in STONES))]
+    if off:
+        return "refused", f"blocks outside one flat layer over a floor: {sorted({blocks[p] for p in off})[:4]}", 0
+    xs, zs = [p[0] for p in blocks], [p[2] for p in blocks]
+    x0, z0 = min(xs) - margin, min(zs) - margin
+    w, h = max(xs) - x0 + margin + 1, max(zs) - z0 + margin + 1
+    P = [(x, z) for x in range(w) for z in range(h)]
+    ring = [p for p in P if p[0] in (0, w - 1) or p[1] in (0, h - 1)]
+    state = {"st": None, "pre": [], "verdict": None, "ticks": 0}
+
+    class Mirror(SimRig):
+        def world(self, p):
+            return self._at((p[0] + x0, y0, p[1] + z0))
+
+        def frame(self):
+            out = {}
+            for p in P:
+                s = self.sim.get(self.world(p))
+                out[p] = canon(s, self.sim.piston_data(self.world(p)) if "moving_piston" in s else None, FLAT)
+            return out
+
+        def start(self):
+            if state["st"] is not None or state["verdict"]:
+                return
+            if self.sim.pending_ticks or self.sim.pending_events:
+                state["verdict"] = ("refused", "the build is not at rest when the first command comes")
+                return
+            st, bad = cells_of(self.frame())
+            if bad:
+                state["verdict"] = ("refused", "outside the alphabet: " + ", ".join(sorted(bad)))
+                return
+            state["st"] = st
+
+        def act(self, pos, block):
+            self.start()
+            if state["verdict"]:
+                return
+            name = block.removeprefix("minecraft:").split("[")[0]
+            kind = NAME.get(name, "ST" if name in STONES else None)
+            p, dy = (pos[0] - x0, pos[2] - z0), pos[1] - y0
+            if kind not in ("AIR", "RB", "ST") or p not in state["st"] or dy not in (-1, 0, 1, 2) or (dy and kind == "ST"):
+                state["verdict"] = ("refused", f"command not modelled: setblock {pos} {block}")
+            elif dy == 0:
+                now = ([a[2] for a in state["pre"] if a[:2] == ("set", p)] or [k for k in plane.KINDS if state["st"][p].get(k) is True])[-1]
+                if now != kind:
+                    state["pre"].append(("set", p, kind))
+            elif dy == 1:
+                # A block above: it powers the cell under it and, by quasi-connectivity, the four around that.
+                state["pre"] += [("qc", q, kind == "RB") for q in [p] + [plane.nb(p, d) for d in range(4)] if q in state["st"]] + [("upd", p)]
+            elif dy == -1:
+                state["pre"] += [("qc", p, kind == "RB"), ("upd", p)]
+            else:
+                state["pre"].append(("qc", p, kind == "RB"))
+
+        def drive(self, pos, on):
+            self.act(pos, "redstone_block" if on else "air")
+            super().drive(pos, on)
+
+        def _command(self, command):
+            t = command.split()
+            if t[0] == "setblock" and self.base:
+                self.act(tuple(int(v[1:] or 0) for v in t[1:4]), t[4])
+            return super()._command(command)
+
+        def step(self, n=1):
+            for _ in range(n):
+                self.sim.tick(1)
+                if state["st"] is None or state["verdict"]:
+                    continue
+                st, F = plane.step(state["st"], {}, ring, pre=state["pre"], flat=True)
+                state["pre"] = []
+                raised = [(a, b) for a, b, lit in F if lit is True]
+                if raised:
+                    state["verdict"] = ("refused", raised)
+                    continue
+                fr, want = plane.frame(st), self.frame()
+                bad = [p for p in P if fr[p] != want[p]]
+                if bad:
+                    state["verdict"] = ("mismatch", (state["ticks"] + 1, bad[0], fr[bad[0]], want[bad[0]]))
+                    continue
+                state["st"] = st
+                state["ticks"] += 1
+
+    rig = Mirror()
+    try:
+        spec_module._run(rig, spec, test, False, write_trace=False)
+    except AssertionError as e:
+        if not state["verdict"]:
+            state["verdict"] = ("refused", f"the test fails on redsim: {str(e)[:80]}")
+    except Exception as e:  # SimRig refuses what redsim does not port
+        if not state["verdict"]:
+            state["verdict"] = ("refused", f"{type(e).__name__}: {str(e)[:100]}")
+    v = state["verdict"] or ("admitted", None)
+    return v[0], v[1], state["ticks"]
