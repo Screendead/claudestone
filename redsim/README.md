@@ -42,8 +42,25 @@ run against the real classes).
   8-tick pulse), tripwire hooks and string (attach and arm, the 41-cell scan, breaking by
   command or piston). SimRig uses levers and buttons as Rig.use does. Ported but never reached
   without entities or players, so not proven: the button's, plate's, target's and string's
-  release ticks. Refused: sculk sensors, calibrated sensors, shriekers and amethyst (the
-  vibration system), daylight detectors (sky light and the day clock), unwaxed rods that age.
+  release ticks. `vibration.rs`: game events (pistons, popped and piston-destroyed blocks,
+  note blocks, trapdoors, dispensers, tripwire hooks) dispatched to sculk sensors of
+  both kinds through each chunk section's listener list, VibrationSystem's selector,
+  travel and occlusion by wool, the sensors' phases and power by distance, the tuned
+  sensor's frequency filter, amethyst resonance; a clone copies block-entity data. SimRig
+  refuses a sensor beside a block whose game events are not ported (`events_modelled`).
+  The shrieker is inert (its listener answers only players); amethyst buds and clusters pop
+  off a support that goes. Refused: daylight detectors (sky
+  light, the day clock and the game time's phase, none of which a trace carries), unwaxed rods
+  that age, carpets (with the plain blocks' family).
+  `actuator.rs`: doors (wood, iron, waxed copper: halves, power from either half, popping,
+  flag-2 copies), fence gates (in_wall by shape update), bells (rings as a block event; floor,
+  ceiling, single and double wall support, moving-block faces included), heads and skulls
+  (powered), big dripleaf and its stem (power resets tilt, survival, leaf to stem, the stem's
+  1 gt break), TNT (refused at the moment it would be primed), command blocks with no command
+  or `Searge` (powered edge, conditional chains, success count to comparators, their block
+  entity through the clone pass), dry potent sulfur and uprooted creaking hearts (refused where
+  they would wake), and unlit redstone ore as plain. Ported but never reached without
+  entities, so not proven: the dripleaf's tilt ticks.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
@@ -74,6 +91,7 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
     (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --sats dsat4)   # inputs profile against a dsat
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 1000 --profile actuators --sats dsat5)
 
 ## Status (2026-12-01)
 - Plain blocks, shapes and support (2026-12-02): eight mechanics specs
@@ -104,6 +122,23 @@ run against the real classes).
 - Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
   target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
   match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
+- Actuators (2026-12-02): nine mechanics specs (door, fence gate, bell, heads and note
+  instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 25
+  tests, run on dsat5 in mechanics_5: 24 match every frame, 1 refused by design (TNT priming).
+  Oracle `actuators` profile (`py/oracle_fuzz.py`, seeds 1 and 2, 1,000 cases each): 1,999
+  match every captured cell of every frame (122,000 frames), 1 skipped (a block left its box),
+  no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
+  inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
+  way (a wall bell beside a moving piston base) was fixed first.
+- Sculk (2026-12-02): the five sculk mechanics specs that need no entity (strength by
+  distance, the tuned sensor's filter, amethyst relay, note block and trapdoor frequencies,
+  wool occlusion) plus two new ones (block events heard, the inert shrieker), and the amethyst
+  bud spec, run on dsat4: 26 tests match every frame; 4 more of the wool spec are refused
+  (carpets, item entities). Oracle `sculk` profile, 21 seeds of 96 cases (2,016): 2,014 match
+  every captured cell of every frame, 2 refused (moving trapdoor and honey shapes), no
+  mismatch; 2,184 sensor activations in 1,167 cases (oracle/results/redsim_sculk_*.json).
+  With it, `--all-supported` against the main checkout's traces: 1,717 agree, none disagree,
+  654 match every frame, no test that agreed before changed.
 - Whole library (`--all-supported`, 2026-12-02, with plain blocks, shapes and support and the
   power sources and inputs): 1874 tests agree, none disagree; 698 of them match every frame and
   1176 have a server trace older than their spec, so only their verdict is compared (979 and

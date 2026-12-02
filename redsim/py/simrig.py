@@ -94,6 +94,25 @@ def _block_entity(nbt: str) -> dict:
     raise Unsupported(f"NBT not modelled: {nbt}")
 
 
+SENSORS = {"sculk_sensor", "calibrated_sculk_sensor"}
+COMMAND_BLOCKS = ("command_block", "repeating_command_block", "chain_command_block")
+COMMAND_KEYS = {"Command": "s", "auto": "b", "powered": "b", "conditionMet": "b", "SuccessCount": "i"}
+
+
+def _command_block(nbt: str) -> dict:
+    """A command block's NBT, as far as it is modelled: no command or "Searge", and its flags."""
+    data = _snbt(nbt)
+    if not isinstance(data, dict) or any(k not in COMMAND_KEYS or v[0] != COMMAND_KEYS[k] for k, v in data.items()):
+        raise Unsupported(f"NBT not modelled: {nbt}")
+    command = data.get("Command", ("s", ""))[1]
+    if command.lower() not in ("", "searge"):
+        raise Unsupported(f"command block commands are not modelled: {command}")
+    return {"searge": command != "", "auto": bool(data.get("auto", ("b", 0))[1]),
+            "powered": bool(data.get("powered", ("b", 0))[1]),
+            "condition_met": bool(data.get("conditionMet", ("b", 0))[1]),
+            "success_count": data.get("SuccessCount", ("i", 0))[1]}
+
+
 FLOOR = "sandstone"  # the world's top layer (server.properties generator-settings), y <= 55
 FLOOR_Y = 55
 
@@ -107,6 +126,8 @@ class SimRig:
     on_tick = None
     # The game time when the build is placed: test tick 0.
     base = 0
+    # Whether a sculk sensor is in the build, so every block's game events must be ported.
+    listening = False
 
     def __init__(self, origin=MAIN.origin, size=MAIN.size, plot=MAIN.name):
         self.origin, self.size, self.plot = tuple(origin), tuple(size), plot
@@ -128,6 +149,12 @@ class SimRig:
         bad = sorted({parse_state(s)[0] for s in build.blocks.values() if not redsim.Sim.supported(s.split("{", 1)[0])})
         if bad:
             raise Unsupported("blocks not ported: " + ", ".join(bad))
+        names = {parse_state(s)[0].removeprefix("minecraft:") for s in build.blocks.values()}
+        self.listening = bool(names & SENSORS)
+        if self.listening:
+            mute = sorted(n for n in names if not redsim.Sim.events_modelled(n))
+            if mute:
+                raise Unsupported("game events not ported beside a sculk sensor: " + ", ".join(mute))
         (lo, hi) = build.bounds()
         for a, b, s in zip(lo, hi, self.size):
             if a < 0 or b >= s:
@@ -177,8 +204,14 @@ class SimRig:
             block, _, nbt = t[4].partition("{")
             if not redsim.Sim.supported(block):
                 raise Unsupported(f"block not ported: {t[4]}")
+            if block.removeprefix("minecraft:").split("[")[0] in SENSORS:
+                self.listening = True
+            if self.listening and not redsim.Sim.events_modelled(block):
+                raise Unsupported(f"game events not ported beside a sculk sensor: {t[4]}")
             strict = len(t) > 5 and t[5] == "strict"
-            if nbt:
+            if nbt and parse_state(block)[0].removeprefix("minecraft:") in COMMAND_BLOCKS:
+                ok = self.sim.setblock_command(rel(1), block, strict, **_command_block("{" + nbt))
+            elif nbt:
                 ok = self.sim.setblock_nbt(rel(1), block, strict, **_block_entity("{" + nbt))
             else:
                 ok = self.sim.setblock(rel(1), block, strict)
@@ -204,6 +237,11 @@ class SimRig:
             # A chain of `if|unless block <x y z> <predicate>` clauses, optionally then `run ...`.
             i = 0
             while i < len(t) and t[i] in ("if", "unless"):
+                if t[i + 1:i + 3] == ["data", "block"]:
+                    if self._data_matches(rel(i + 3), t[i + 6]) != (t[i] == "if"):
+                        return False, "Test failed"
+                    i += 7
+                    continue
                 if t[i + 1] != "block":
                     raise Unsupported(f"command not modelled: {command}")
                 if self._matches(rel(i + 2), t[i + 5]) != (t[i] == "if"):
@@ -214,6 +252,14 @@ class SimRig:
             if t[i] == "run":
                 return self._local(" ".join(t[i + 1:]))
         raise Unsupported(f"command not modelled: {command}")
+
+    def _data_matches(self, pos, nbt: str) -> bool:
+        """`if data block <pos> <nbt>`: the block-entity NBT redsim models, a sculk sensor's frequency."""
+        frequency = self.sim.sculk_frequency(pos)
+        want = _snbt(nbt)
+        if frequency is None or set(want) != {"last_vibration_frequency"}:
+            raise Unsupported(f"block entity data not modelled: {nbt}")
+        return _nbt_subset(want, {"last_vibration_frequency": ("i", frequency)})
 
     def _matches(self, pos, predicate: str) -> bool:
         """A block predicate, with an NBT part read from a moving piston's block entity."""
@@ -270,6 +316,11 @@ class SimRig:
 
     def level(self, pos) -> int:
         state = self.build.blocks.get(pos, "")
+        if state and parse_state(state)[0].removeprefix("minecraft:") == "comparator":
+            out = self.sim.comparator_output(self._at(pos))
+            if out is None:
+                raise Unsupported(f"no comparator at {pos} to read")
+            return out
         sig = signal(state) if state else None
         if not sig or sig[1] != "analog":
             raise Unsupported(f"level of {state or 'air'} is not modelled")

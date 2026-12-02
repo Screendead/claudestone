@@ -105,7 +105,7 @@ fn moving_piston_state(direction: Direction, sticky: bool) -> BlockState {
 
 fn new_moving_entity(level: &mut Level, pos: BlockPos, state: BlockState, moved_state: BlockState, direction: Direction, extending: bool, source: bool) {
     let piston = PistonData { moved_state, direction, extending, source, progress: 0.0, progress_o: 0.0, last_ticked: 0 };
-    level.add_block_entity(BlockEntity { pos, state, removed: false, piston: Some(piston), output: 0, item: 0 });
+    level.add_block_entity(BlockEntity { pos, state, removed: false, piston: Some(piston), output: 0, item: 0, sculk: None, command: None });
 }
 
 fn get_neighbor_signal(level: &Level, pos: BlockPos, push_direction: Direction) -> bool {
@@ -144,6 +144,7 @@ pub fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, b0: i3
             return;
         }
         level.set_block_flags(pos, extended_state, 67);
+        crate::vibration::game_event(level, crate::vibration::Ev::BlockActivate, pos, Some(extended_state));
     } else if b0 == 1 || b0 == 2 {
         if let Some(id) = moving_entity(level, pos.relative(direction)) {
             final_tick(level, id);
@@ -182,6 +183,7 @@ pub fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, b0: i3
         } else {
             level.remove_block(pos.relative(direction), false);
         }
+        crate::vibration::game_event(level, crate::vibration::Ev::BlockDeactivate, pos, Some(moving));
     }
 }
 
@@ -223,6 +225,7 @@ fn move_blocks(level: &mut Level, piston_pos: BlockPos, direction: Direction, ex
     for &p in to_destroy.iter().rev() {
         let s = level.get_block_state(p);
         level.set_block_flags(p, BlockState::AIR, 18);
+        crate::vibration::game_event(level, crate::vibration::Ev::BlockDestroy, p, Some(s));
         to_update.push(s);
     }
     for i in (0..to_push.len()).rev() {

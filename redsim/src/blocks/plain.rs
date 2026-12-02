@@ -2,7 +2,7 @@
 //! their neighbours (stairs, fences, panes and bars, walls, snowy dirt, mushroom blocks), blocks
 //! that break when their support goes (carpets, torches, lanterns, ladders, plants, signs,
 //! banners), blocks that fall (sand, gravel, concrete powder, anvils, the dragon egg),
-//! scaffolding, dirt paths and heads (powered by a signal). Which rule a block follows comes
+//! scaffolding and dirt paths. Which rule a block follows comes
 //! from its class (state::classes); a fall would make an entity, which is not modelled, so it
 //! is refused.
 
@@ -36,7 +36,6 @@ pub enum Rule {
     ConcretePowder,
     Scaffolding,
     Path,
-    Skull,
 }
 
 /// The ported classes, the rule each follows, and the overrides it is ported for (as the
@@ -72,13 +71,6 @@ pub const PORTED: &[(&str, Rule, &[&str])] = &[
     ("ConcretePowderBlock", Rule::ConcretePowder, &["getDelayAfterPlace@FallingBlock", "onPlace@FallingBlock", "tick@FallingBlock", "updateShape@ConcretePowderBlock", "updateShape@FallingBlock"]),
     ("ScaffoldingBlock", Rule::Scaffolding, &["canSurvive@ScaffoldingBlock", "isBottom@ScaffoldingBlock", "onPlace@ScaffoldingBlock", "tick@ScaffoldingBlock", "updateShape@ScaffoldingBlock"]),
     ("PathBlock", Rule::Path, &["canSurvive@PathBlock", "tick@PathBlock", "turnToBaseBlock@PathBlock", "updateShape@PathBlock"]),
-    ("SkullBlock", Rule::Skull, &["neighborChanged@AbstractSkullBlock"]),
-    ("WallSkullBlock", Rule::Skull, &["neighborChanged@AbstractSkullBlock"]),
-    ("PlayerHeadBlock", Rule::Skull, &["neighborChanged@AbstractSkullBlock"]),
-    ("PlayerWallHeadBlock", Rule::Skull, &["neighborChanged@AbstractSkullBlock"]),
-    ("PiglinWallSkullBlock", Rule::Skull, &["neighborChanged@AbstractSkullBlock"]),
-    ("WitherSkullBlock", Rule::Skull, &["neighborChanged@AbstractSkullBlock"]),
-    ("WitherWallSkullBlock", Rule::Skull, &["neighborChanged@AbstractSkullBlock"]),
 ];
 
 /// Overrides that do nothing in a world with no entities, players, weather, explosions,
@@ -105,8 +97,6 @@ pub const IGNORED: &[&str] = &[
     "newBlockEntity@SignBlock",
     "getTicker@SignBlock",
     "newBlockEntity@AbstractBannerBlock",
-    "newBlockEntity@AbstractSkullBlock",
-    "getTicker@AbstractSkullBlock",
     "newBlockEntity@EnchantingTableBlock",
     "getTicker@EnchantingTableBlock",
     "newBlockEntity@EnderChestBlock",
@@ -401,7 +391,6 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
             }
             state
         }
-        Rule::Skull => state,
         _ => {
             if support_side(state).is_none_or(|s| s == d) && !can_survive(level, state, pos) {
                 BlockState::AIR
@@ -444,15 +433,5 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
             level.set_block_and_update(pos, Block::by_name("dirt").unwrap().default_state());
         }
         _ => {}
-    }
-}
-
-/// AbstractSkullBlock.neighborChanged.
-pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos) {
-    if rule_of(state) == Rule::Skull {
-        let signal = level.has_neighbor_signal(pos);
-        if signal != state.get_bool("powered") {
-            level.set_block_flags(pos, state.set_bool("powered", signal), 2);
-        }
     }
 }

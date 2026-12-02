@@ -82,8 +82,9 @@ pub enum CloneMode {
 }
 
 /// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
-/// in one dimension: the number of blocks set, or None where the command fails. Block-entity
-/// data is not copied (no ported block entity carries any yet).
+/// in one dimension: the number of blocks set, or None where the command fails. A block entity's
+/// data (a comparator's output, a dispenser's item, a sculk sensor's vibration, a command
+/// block's) is copied as its NBT would be, and setChanged runs as the command does.
 pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
     let (min, max) = (
         BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
@@ -96,16 +97,14 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         return None; // ERROR_OVERLAP
     }
     let offset = (dest.x - min.x, dest.y - min.y, dest.z - min.z);
-    for (p, &id) in &level.block_entities {
-        let inside = p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z;
-        if inside && level.be_arena[id].output != 0 {
-            unimplemented!("clone of a comparator holding an output (block-entity data is not copied)");
-        }
-    }
     struct Info {
         pos: BlockPos,
         state: BlockState,
         previous: BlockState,
+        /// The source's block entity as saved: (output, item, sculk data).
+        saved: Option<(i32, u8, Option<Box<crate::vibration::Sculk>>)>,
+        /// The source's block-entity data the copy loads (saveCustomOnly): a command block's.
+        command: Option<crate::blocks::actuator::CommandData>,
     }
     let (mut solid, mut with_be, mut other) = (Vec::new(), Vec::new(), Vec::new());
     let mut clear: std::collections::VecDeque<BlockPos> = std::collections::VecDeque::new();
@@ -118,8 +117,11 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
                 if masked && state.is_air() {
                     continue;
                 }
-                let info = Info { pos: dpos, state, previous: level.get_block_state(dpos) };
-                if level.block_entities.contains_key(&source) {
+                let command = level.get_block_entity(source).and_then(|be| level.be_arena[be].command);
+                let mut info = Info { pos: dpos, state, previous: level.get_block_state(dpos), saved: None, command };
+                if let Some(id) = level.get_block_entity(source) {
+                    let be = &level.be_arena[id];
+                    info.saved = Some((be.output, be.item, be.sculk.clone()));
                     with_be.push(info);
                     clear.push_back(source);
                 } else if !state.is_solid_render() && !state.is_collision_shape_full_block() {
@@ -158,6 +160,18 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     for info in &list[be_start..be_start + n_be] {
+        if let (Some((output, item, sculk)), Some(id)) = (&info.saved, level.get_block_entity(info.pos)) {
+            let be = &mut level.be_arena[id];
+            (be.output, be.item, be.sculk) = (*output, *item, sculk.clone());
+            if let Some(data) = info.command {
+                crate::blocks::actuator::command_load(level, id, data);
+            }
+            // BlockEntity.setChanged.
+            let state = level.be_arena[id].state;
+            if !state.is_air() {
+                level.update_neighbour_for_output_signal(info.pos, state.block());
+            }
+        }
         level.set_block_flags(info.pos, info.state, default_flags);
     }
     if !strict {

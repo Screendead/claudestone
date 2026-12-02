@@ -60,6 +60,10 @@ pub struct BlockEntity {
     pub output: i32,
     /// A dispenser's one item, in slot 0: 0 none, ITEM_WATER_BUCKET or ITEM_BUCKET.
     pub item: u8,
+    /// A sculk sensor's vibration data.
+    pub sculk: Option<Box<crate::vibration::Sculk>>,
+    /// A command block's entity.
+    pub command: Option<crate::blocks::actuator::CommandData>,
 }
 
 pub const ITEM_WATER_BUCKET: u8 = 1;
@@ -124,6 +128,9 @@ pub struct Level {
     pub torch_toggles: Vec<(BlockPos, i64)>,
     /// The causal log (cause.rs); None unless asked for.
     pub cause: Option<Box<crate::cause::CauseLog>>,
+    /// Each chunk section's game event listeners (sculk sensors' block entities), in the order
+    /// they registered: EuclideanGameEventListenerRegistry, keyed by (chunk x, section y, chunk z).
+    pub listeners: HashMap<(i32, i32, i32), Vec<usize>>,
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -168,6 +175,7 @@ impl Level {
             on_landing: Vec::new(),
             torch_toggles: Vec::new(),
             cause: None,
+            listeners: HashMap::new(),
         }
     }
 
@@ -286,6 +294,7 @@ impl Level {
     /// LevelChunk.addAndRegisterBlockEntity (the chunk is loaded).
     fn add_and_register_block_entity(&mut self, id: usize) {
         self.set_block_entity(id);
+        crate::vibration::register(self, id);
         self.update_block_entity_ticker(id);
     }
 
@@ -347,6 +356,7 @@ impl Level {
     /// LevelChunk.removeBlockEntity.
     pub fn remove_block_entity(&mut self, pos: BlockPos) {
         if let Some(id) = self.block_entities.remove(&pos) {
+            crate::vibration::unregister(self, id);
             self.be_arena[id].removed = true;
         }
         self.remove_block_entity_ticker(pos);
@@ -417,7 +427,11 @@ impl Level {
         if state.is_air() {
             return false;
         }
-        self.set_block(pos, BlockState::AIR, 3, update_limit)
+        let destroyed = self.set_block(pos, BlockState::AIR, 3, update_limit);
+        if destroyed {
+            crate::vibration::game_event(self, crate::vibration::Ev::BlockDestroy, pos, Some(state));
+        }
+        destroyed
     }
 
     /// BlockStateBase.updateNeighbourShapes.

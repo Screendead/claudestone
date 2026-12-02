@@ -1,0 +1,73 @@
+name: block_entity_blocks_conduct_inert
+description: 'Full blocks that do nothing with power: dry potent sulfur, unlit redstone ore and an uprooted creaking heart are conductors (a repeater into one lights a lamp beside it), a waxed copper grate is not. Redstone ore stays unlit under power (only players and entities light it). A comparator reading a powered creaking heart gives 0: its analog output wins over its power. Potent sulfur and creaking hearts have block entities, so a piston cannot move them; it moves the ore and the grate.'
+traits: [piston_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  r: {block: 'repeater[facing=west]', fixture: true}
+  S: potent_sulfur
+  R: redstone_ore
+  G: waxed_copper_grate
+  H: creaking_heart[axis=y]
+  0: {name: l0, block: redstone_lamp}
+  1: {name: l1, block: redstone_lamp}
+  2: {name: l2, block: redstone_lamp}
+  3: {name: l3, block: redstone_lamp}
+  c: {name: hc, block: 'comparator[facing=north]'}
+  6: {name: p0, block: 'piston[facing=east]'}
+  7: {name: p1, block: 'piston[facing=east]'}
+  8: {name: p2, block: 'piston[facing=east]'}
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+  1: |
+    arS0..
+    ......
+    arR1..
+    ......
+    arG2..
+    ......
+    arH3..
+    ..c...
+    6S....
+    7R....
+    8G....
+  2: |
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    b.....
+    b.....
+    b.....
+tests:
+- name: conductors light the lamp beyond, the grate does not; the ore stays unlit
+  steps:
+  - drive: {a: 1}
+  - wave: {l0: '00111', l1: '00111', l2: '00000', l3: '00111', hc: '00000'}
+  - check: if block ~2 ~1 ~2 redstone_ore[lit=false]
+  - level: {hc: 0}
+- name: a piston moves the ore and the grate, not the block-entity blocks
+  steps:
+  - drive: {b: 1}
+  - wait: 3
+  - expect: {p0: 0, p1: 1, p2: 1}
+  - check: if block ~2 ~1 ~9 redstone_ore
+  - check: if block ~2 ~1 ~10 waxed_copper_grate
+  - check: if block ~1 ~1 ~8 potent_sulfur

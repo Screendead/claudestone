@@ -42,7 +42,7 @@ fn every_ported_class_still_has_its_overrides() {
     }
     for n in ["stone_stairs", "oak_fence", "nether_brick_fence", "glass_pane", "iron_bars", "cobblestone_wall", "podzol",
               "red_mushroom_block", "white_carpet", "moss_carpet", "torch", "wall_torch", "lantern", "ladder", "poppy",
-              "oak_sign", "oak_wall_sign", "white_banner", "skeleton_skull", "sand", "gravel", "anvil", "dragon_egg",
+              "oak_sign", "oak_wall_sign", "white_banner", "sand", "gravel", "anvil", "dragon_egg",
               "white_concrete_powder", "scaffolding", "dirt_path"] {
         assert_eq!(k(n), Kind::PlainRule, "{n}");
     }
