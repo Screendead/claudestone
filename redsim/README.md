@@ -140,8 +140,9 @@ run against the real classes).
   mismatch; 2,184 sensor activations in 1,167 cases (oracle/results/redsim_sculk_*.json).
   With it, `--all-supported` against the main checkout's traces: 1,717 agree, none disagree,
   654 match every frame, no test that agreed before changed.
-- Whole library (`--all-supported`, 2026-12-02, with plain blocks, shapes and support and the
-  power sources and inputs): 1874 tests agree, none disagree; 698 of them match every frame and
-  1176 have a server trace older than their spec, so only their verdict is compared (979 and
-  614 on 2026-12-01). A trace now
+- Whole library (`--all-supported`, 2026-12-02, with plain blocks, shapes and support, inputs,
+  actuators and sculk; this checkout's traces, then the inputs family's, then the main
+  checkout's): 1908 tests agree, none disagree; 717 of them match every frame and 1191 have a
+  server trace older than their spec, so only their verdict is compared. No test that agreed
+  or matched every frame before (979 and 614 on 2026-12-01) changed. A trace now
   names the plot it ran in, and run_specs replays it there.
