@@ -331,9 +331,14 @@ pub fn pre_remove_side_effects(level: &mut Level, be: usize, _pos: BlockPos, _ol
     if level.be_arena[be].piston.is_some() {
         piston::final_tick(level, be);
     }
-    // Containers.dropContents and the like: item entities.
-    if level.be_arena[be].inv.as_ref().is_some_and(|i| !i.is_empty()) {
-        level.items_dropped = true;
+    // Containers.dropContents, a jukebox's disc, a lectern's book: item entities. A shulker box
+    // keeps its contents (its override does nothing; its item is a loot drop).
+    let e = &level.be_arena[be];
+    if let Some(i) = e.inv.as_ref().filter(|i| !i.is_empty()) {
+        let lectern_without = i.kind == inventory::InvKind::Lectern && !e.state.get_bool("has_book");
+        if i.kind != inventory::InvKind::Shulker && !lectern_without {
+            level.items_dropped = true;
+        }
     }
 }
 pub fn is_rail(_b: Block) -> bool {

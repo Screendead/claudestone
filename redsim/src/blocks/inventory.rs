@@ -757,7 +757,8 @@ impl Cont {
                             self.remove_item(level, slot, 1);
                         }
                     }
-                    InvKind::Brewing | InvKind::Jukebox | InvKind::Lectern => {
+                    InvKind::Jukebox => jukebox_set(level, b, s),
+                    InvKind::Brewing | InvKind::Lectern => {
                         unimplemented!("items moved into or out of a {kind:?}")
                     }
                 }
@@ -778,6 +779,12 @@ impl Cont {
             _ => {
                 let (b, i) = self.locate(level, slot);
                 let kind = inv_ref(level, b).kind;
+                if kind == InvKind::Jukebox {
+                    // splitTheItem: the whole disc, then setTheItem(EMPTY).
+                    let taken = inv_ref(level, b).items[i];
+                    jukebox_set(level, b, Stack::EMPTY);
+                    return taken;
+                }
                 if kind == InvKind::Bookshelf {
                     // The whole stack, unsplit, whatever the count.
                     let taken = inv_ref(level, b).items[i];
@@ -879,7 +886,11 @@ impl Cont {
                 let cur = inv_ref(level, b).items[slot];
                 !s.is_empty() && tag(s.item, 1) && (cur.is_empty() || cur.count < 1)
             }
-            Some(InvKind::Jukebox | InvKind::Brewing) => unimplemented!("items moved into a jukebox or brewing stand"),
+            Some(InvKind::Jukebox) => {
+                let Cont::Be(b) = *self else { unreachable!() };
+                ITEMS[s.kind() as usize].3 > 0 && inv_ref(level, b).items[slot].is_empty()
+            }
+            Some(InvKind::Brewing) => unimplemented!("items moved into a brewing stand"),
             Some(InvKind::Furnace) => match slot {
                 2 => false,
                 1 => {
@@ -929,6 +940,28 @@ fn furnace_recipe_bit(state: BlockState) -> u8 {
         "smoker" => 32,
         _ => 8,
     }
+}
+
+/// JukeboxBlockEntity.setTheItem: the has_record state, then play or stop, each a neighbour
+/// update and setChanged (onSongChanged).
+fn jukebox_set(level: &mut Level, be: usize, s: Stack) {
+    inv_mut(level, be).items[0] = s;
+    let inserted = !s.is_empty();
+    let (pos, state) = (level.be_arena[be].pos, level.be_arena[be].state);
+    if level.get_block_state(pos) == state {
+        level.set_block_flags(pos, state.set_bool("has_record", inserted), 2);
+    }
+    let playing = inv_ref(level, be).song.is_some();
+    if inserted && ITEMS[s.kind() as usize].3 > 0 {
+        inv_mut(level, be).song = Some(0);
+    } else if playing {
+        inv_mut(level, be).song = None;
+    } else {
+        return;
+    }
+    let block = level.be_arena[be].state.block();
+    level.update_neighbors_at(pos, block);
+    set_changed_be(level, be);
 }
 
 /// ChiseledBookShelfBlockEntity.updateState: the last slot, then the occupied slots as states.
@@ -1151,8 +1184,8 @@ fn suck(level: &mut Level, me: &Cont, pos: BlockPos) -> bool {
         if st.is_empty() {
             continue;
         }
-        if matches!(source.kind(level), Some(InvKind::Jukebox)) {
-            unimplemented!("a hopper under a jukebox");
+        if source.kind(level) == Some(InvKind::Jukebox) && !inv_ref(level, hb).items.iter().any(|t| t.is_empty()) {
+            continue; // JukeboxBlockEntity.canTakeItem: the hopper needs an empty slot
         }
         if source.kind(level) == Some(InvKind::Bookshelf) && !bookshelf_can_take(level, hb, st) {
             continue;
