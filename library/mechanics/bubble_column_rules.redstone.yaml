@@ -1,0 +1,101 @@
+name: bubble_column_rules
+description: Water sources over soul sand become an upward bubble column, and over magma a downward one, 20 ticks after the bottom water is placed (the water schedules a block tick when soul sand or magma is under it); swapping the soul sand for stone turns the column back to water 5 ticks later; flowing water hosts no column. Every cell that changes is checked right after each setblock and in the tick before and the tick it changes.
+traits: [pistonless, entityless, lightless]
+palette:
+  .: air
+  G: glass
+  s: soul_sand
+  m: magma_block
+layers:
+  0: |
+    GGGGGGG
+    GsGmGsG
+    GGGGGGG
+  1: |
+    GGGGGGG
+    G.G.G.G
+    GGGGGGG
+  2: |
+    GGGGGGG
+    G.G.G.G
+    GGGGGGG
+  3: |
+    GGGGGGG
+    G.G.G.G
+    GGGGGGG
+tests:
+- name: soul sand makes an upward column
+  settle: 4
+  steps:
+  - run: setblock ~1 ~3 ~1 water
+  - check: if block ~1 ~3 ~1 water[level=0]
+  - run: setblock ~1 ~2 ~1 water
+  - check: if block ~1 ~2 ~1 water[level=0]
+  - run: setblock ~1 ~1 ~1 water
+  - check: if block ~1 ~1 ~1 water[level=0]
+  - wait: 19
+  - check: if block ~1 ~1 ~1 water[level=0]
+  - check: if block ~1 ~2 ~1 water[level=0]
+  - check: if block ~1 ~3 ~1 water[level=0]
+  - wait: 1
+  - check: if block ~1 ~1 ~1 bubble_column[drag=false]
+  - check: if block ~1 ~2 ~1 bubble_column[drag=false]
+  - check: if block ~1 ~3 ~1 bubble_column[drag=false]
+  - wait: 10
+- name: magma makes a downward column
+  settle: 4
+  steps:
+  - run: setblock ~3 ~3 ~1 water
+  - check: if block ~3 ~3 ~1 water[level=0]
+  - run: setblock ~3 ~2 ~1 water
+  - check: if block ~3 ~2 ~1 water[level=0]
+  - run: setblock ~3 ~1 ~1 water
+  - check: if block ~3 ~1 ~1 water[level=0]
+  - wait: 19
+  - check: if block ~3 ~1 ~1 water[level=0]
+  - check: if block ~3 ~2 ~1 water[level=0]
+  - check: if block ~3 ~3 ~1 water[level=0]
+  - wait: 1
+  - check: if block ~3 ~1 ~1 bubble_column[drag=true]
+  - check: if block ~3 ~2 ~1 bubble_column[drag=true]
+  - check: if block ~3 ~3 ~1 bubble_column[drag=true]
+  - wait: 10
+- name: the column turns back to water without its soul sand
+  settle: 4
+  steps:
+  - run: setblock ~1 ~3 ~1 water
+  - check: if block ~1 ~3 ~1 water[level=0]
+  - run: setblock ~1 ~2 ~1 water
+  - check: if block ~1 ~2 ~1 water[level=0]
+  - run: setblock ~1 ~1 ~1 water
+  - check: if block ~1 ~1 ~1 water[level=0]
+  - wait: 19
+  - check: if block ~1 ~1 ~1 water[level=0]
+  - check: if block ~1 ~2 ~1 water[level=0]
+  - check: if block ~1 ~3 ~1 water[level=0]
+  - wait: 1
+  - check: if block ~1 ~1 ~1 bubble_column[drag=false]
+  - check: if block ~1 ~2 ~1 bubble_column[drag=false]
+  - check: if block ~1 ~3 ~1 bubble_column[drag=false]
+  - wait: 10
+  - run: setblock ~1 ~0 ~1 glass
+  - check: if block ~1 ~0 ~1 glass
+  - wait: 4
+  - check: if block ~1 ~1 ~1 bubble_column[drag=false]
+  - check: if block ~1 ~2 ~1 bubble_column[drag=false]
+  - check: if block ~1 ~3 ~1 bubble_column[drag=false]
+  - wait: 1
+  - check: if block ~1 ~1 ~1 water[level=0]
+  - check: if block ~1 ~2 ~1 water[level=0]
+  - check: if block ~1 ~3 ~1 water[level=0]
+  - wait: 15
+- name: flowing water hosts no column
+  settle: 4
+  steps:
+  - run: setblock ~5 ~1 ~1 water[level=1]
+  - check: if block ~5 ~1 ~1 water[level=1]
+  - wait: 4
+  - check: if block ~5 ~1 ~1 water[level=1]
+  - wait: 1
+  - check: if block ~5 ~1 ~1 air
+  - wait: 25

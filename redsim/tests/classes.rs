@@ -26,9 +26,10 @@ fn plain_blocks_follow_from_their_classes() {
     ] {
         assert_eq!(k(n), Kind::Plain, "{n}");
     }
-    for n in ["spawner", "vault", "trial_spawner", "carved_pumpkin", "water", "daylight_detector"] {
+    for n in ["spawner", "vault", "trial_spawner", "carved_pumpkin", "daylight_detector"] {
         assert_eq!(k(n), Kind::Unported, "{n}");
     }
+    assert_eq!(k("water"), Kind::Liquid);
     for n in ["chest", "end_portal_frame", "hopper", "lectern", "cake"] {
         assert_eq!(k(n), Kind::Inventory, "{n}");
     }
@@ -55,8 +56,10 @@ fn every_ported_class_still_has_its_overrides() {
 fn refusals_hold() {
     let s = |t: &str| BlockState::parse(t).unwrap();
     assert!(!supported(s("grass_block")), "randomly ticking");
-    assert!(!supported(s("stone_stairs[waterlogged=true]")));
+    assert!(supported(s("smooth_stone_slab[waterlogged=true]")), "its updateShape schedules the water tick first");
+    assert!(supported(s("stone_stairs[waterlogged=true]")), "so does StairBlock's");
+    assert!(!supported(s("ladder[facing=north,waterlogged=true]")), "a ladder's water tick comes after its survival check");
     assert!(supported(s("stone_stairs")));
-    assert!(!supported(s("powder_snow")), "a plain block with a dynamic shape");
+    assert!(supported(s("powder_snow")), "its shape depends only on the collision context");
     assert!(supported(s("scaffolding")));
 }

@@ -10,19 +10,29 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.LiquidBlockContainer;
+import net.minecraft.world.level.block.BucketPickup;
+import net.minecraft.world.level.material.FlowingFluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Ground truth from the real 26.3 classes, run on a real JVM.
  *  hash <cases> <seed> <out>: random add/remove sequences on HashSet<BlockPos> / HashMap<BlockPos,_>,
  *    each followed by its iteration order.
  *  states <out>: every block state in id order with the static properties the simulator tables need.
  *  classes <out>: every block's class chain and the behaviour methods its classes override, then per state
- *    the extra static properties shape updates read. */
+ *    the extra static properties shape updates read.
+ *  fluids <out>: every block state's fluid state, fluid-related predicates and collision-face masks. */
 public class Oracle {
     public static void main(String[] a) throws Exception {
         switch (a[0]) {
             case "hash" -> hash(Integer.parseInt(a[1]), Long.parseLong(a[2]), a[3]);
             case "states" -> states(a[1]);
             case "classes" -> classes(a[1]);
+            case "fluids" -> fluids(a[1]);
             default -> throw new IllegalArgumentException(a[0]);
         }
     }
@@ -169,5 +179,95 @@ public class Oracle {
 
     static <T extends Comparable<T>> String name(BlockState s, Property<T> p) {
         return p.getName(s.getValue(p));
+    }
+
+    /** One row per state: fluid type, amount, falling, legacy block id; isSolid, canBeReplaced(),
+     *  canBeReplaced(WATER), canBeReplaced(LAVA), liquid(), ignitedByLava, LiquidBlockContainer,
+     *  canPlaceLiquid for water/flowing_water/lava/flowing_lava, BucketPickup, dynamic shape,
+     *  offset function; collision shape is Shapes.block(), is Shapes.empty(); then per Direction
+     *  (D,U,N,S,W,E) the face slice that Shapes.mergedFaceOccludes takes of the collision shape,
+     *  as 1024 bits (32x32 cells, hex), or "-" for none; then the collision shape's boxes in
+     *  1/32 units (x0,y0,z0,x1,y1,z1;...), or "-"; then the class that declares the block's
+     *  updateShape. Anything off the 1/32 grid fails. */
+    static void fluids(String out) throws IOException {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        var empty = EmptyBlockGetter.INSTANCE;
+        try (PrintWriter w = new PrintWriter(new BufferedWriter(new FileWriter(out), 1 << 20))) {
+            w.println("# id\tfluid\tamount\tfalling\tlegacy\tsolid\treplaceable\trepl_water\trepl_lava\tliquid\tignited_by_lava\tcontainer\tplace_water\tplace_flowing_water\tplace_lava\tplace_flowing_lava\tpickup\tdynamic\toffset\tcol_block\tcol_empty\tfaces(D,U,N,S,W,E)\tboxes\tupdate_shape_class");
+            for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
+                BlockState s = Block.BLOCK_STATE_REGISTRY.byId(id);
+                FluidState f = s.getFluidState();
+                String fluid = BuiltInRegistries.FLUID.getKey(f.getType()).getPath();
+                boolean falling = !f.isEmpty() && f.getValue(FlowingFluid.FALLING);
+                int legacy = Block.BLOCK_STATE_REGISTRY.getId(f.createLegacyBlock());
+                boolean container = s.getBlock() instanceof LiquidBlockContainer;
+                String place = "";
+                for (var t : new net.minecraft.world.level.material.Fluid[]{Fluids.WATER, Fluids.FLOWING_WATER, Fluids.LAVA, Fluids.FLOWING_LAVA})
+                    place += "\t" + b(container && ((LiquidBlockContainer) s.getBlock()).canPlaceLiquid(null, empty, BlockPos.ZERO, s, t));
+                VoxelShape c = s.getCollisionShape(empty, BlockPos.ZERO);
+                StringBuilder faces = new StringBuilder();
+                for (Direction d : Direction.values()) faces.append('\t').append(face(c, d, id));
+                StringBuilder boxes = new StringBuilder();
+                for (AABB box : c.toAabbs()) {
+                    if (boxes.length() > 0) boxes.append(';');
+                    double[] v = {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ};
+                    for (int i = 0; i < 6; i++) {
+                        double g = v[i] * 32;
+                        if (Math.abs(g - Math.rint(g)) > 1e-6) throw new IllegalStateException("state " + id + " box off the 1/32 grid: " + box);
+                        boxes.append(i > 0 ? "," : "").append((int) Math.rint(g));
+                    }
+                }
+                w.println(id + "\t" + fluid + "\t" + f.getAmount() + "\t" + b(falling) + "\t" + legacy + "\t" + b(s.isSolid()) + "\t"
+                    + b(s.canBeReplaced()) + "\t" + b(s.canBeReplaced(Fluids.WATER)) + "\t" + b(s.canBeReplaced(Fluids.LAVA)) + "\t"
+                    + b(s.liquid()) + "\t" + b(s.ignitedByLava()) + "\t" + b(container) + place + "\t" + b(s.getBlock() instanceof BucketPickup) + "\t"
+                    + b(s.getBlock().hasDynamicShape()) + "\t" + b(s.hasOffsetFunction()) + "\t" + b(c == Shapes.block()) + "\t" + b(c == Shapes.empty()) + faces + "\t" + (boxes.length() > 0 ? boxes : "-") + "\t" + declaring(s.getBlock().getClass(), "updateShape"));
+            }
+        }
+    }
+
+    static String b(boolean v) {
+        return v ? "1" : "0";
+    }
+
+    /** The slice of `shape` that mergedFaceOccludes uses on side `d`: the boxes reaching that
+     *  face, projected onto it, if the shape reaches it at all. */
+    static String face(VoxelShape shape, Direction d, int id) {
+        if (shape.isEmpty()) return "-";
+        Direction.Axis axis = d.getAxis();
+        boolean pos = d.getAxisDirection() == Direction.AxisDirection.POSITIVE;
+        if (pos ? Math.abs(shape.max(axis) - 1.0) > 1e-7 : Math.abs(shape.min(axis)) > 1e-7) return "-";
+        long[] bits = new long[16];
+        boolean any = false;
+        for (AABB box : shape.toAabbs()) {
+            double lo = box.min(axis), hi = box.max(axis);
+            if (pos ? Math.abs(hi - 1.0) > 1e-7 : Math.abs(lo) > 1e-7) continue;
+            Direction.Axis[] uv = switch (axis) { case X -> new Direction.Axis[]{Direction.Axis.Y, Direction.Axis.Z};
+                case Y -> new Direction.Axis[]{Direction.Axis.X, Direction.Axis.Z}; case Z -> new Direction.Axis[]{Direction.Axis.X, Direction.Axis.Y}; };
+            int[] r = new int[4];
+            double[] v = {box.min(uv[0]), box.max(uv[0]), box.min(uv[1]), box.max(uv[1])};
+            for (int i = 0; i < 4; i++) {
+                double g = v[i] * 32;
+                if (Math.abs(g - Math.rint(g)) > 1e-6) throw new IllegalStateException("state " + id + " face off the 1/32 grid: " + box);
+                r[i] = Math.max(0, Math.min(32, (int) Math.rint(g))); // only the unit square counts
+            }
+            for (int u = r[0]; u < r[1]; u++) for (int t = r[2]; t < r[3]; t++) {
+                int k = u * 32 + t;
+                bits[k >> 6] |= 1L << (k & 63);
+                any = true;
+            }
+        }
+        if (!any) return "-";
+        StringBuilder h = new StringBuilder();
+        for (long x : bits) h.append(String.format("%016x", x));
+        return h.toString();
+    }
+
+    /** The simple name of the nearest class from `c` up that declares a method `name`. */
+    static String declaring(Class<?> c, String name) {
+        for (; c != null; c = c.getSuperclass())
+            for (var m : c.getDeclaredMethods())
+                if (m.getName().equals(name)) return c.getSimpleName();
+        return "-";
     }
 }

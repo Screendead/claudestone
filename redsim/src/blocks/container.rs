@@ -1,10 +1,6 @@
-//! DispenserBlock with a water bucket or an empty bucket (DispenseItemBehavior's bucket
-//! behaviours, BucketItem.emptyContents, SimpleWaterloggedBlock), ComposterBlock and
-//! CopperBulbBlock: the blocks a comparator reads here.
-//!
-//! Fluids are not ticked: water only ever enters a waterlogged mangrove root here, whose full
-//! collision shape keeps it from spreading, so its fluid ticks change nothing. A dispense that
-//! would place a water block, spit an item or need more than one slot panics instead.
+//! DispenserBlock holding one bucket (its bucket behaviours are in liquid.rs), ComposterBlock and
+//! CopperBulbBlock: the blocks a comparator reads here. A dispense that would spit an item or
+//! need more than one slot panics.
 
 use super::kinds;
 use crate::core::{BlockPos, Direction};
@@ -37,8 +33,6 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     };
     let target = pos.relative(state.get_dir("facing"));
     let ts = level.get_block_state(target);
-    let roots = ts.is(kinds().mangrove_roots);
-    let wet = roots && ts.get_bool("waterlogged");
     let item = super::inventory::item_name(stack.item);
     if item.ends_with("shulker_box") || item == "glowstone" {
         let left = if item == "glowstone" { charge_anchor(level, target, ts, stack) } else { place_shulker_box(level, state, target, ts, stack) };
@@ -46,21 +40,10 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         super::inventory::dispenser_set(level, be, slot, left);
         return;
     }
-    let new_item = match item {
-        "water_bucket" if stack.count == 1 && roots && !wet => {
-            // SimpleWaterloggedBlock.placeLiquid; its fluid tick is not modelled (module comment).
-            level.set_block_and_update(target, ts.set_bool("waterlogged", true));
-            crate::vibration::game_event(level, crate::vibration::Ev::FluidPlace, target, None);
-            "bucket"
-        }
-        "bucket" if stack.count == 1 && wet => {
-            // pickupBlock; mangrove roots always survive.
-            level.set_block_and_update(target, ts.set_bool("waterlogged", false));
-            crate::vibration::game_event(level, crate::vibration::Ev::FluidPickup, target, None);
-            "water_bucket"
-        }
-        _ => unimplemented!("dispensing {} {item} into {}", stack.count, ts.block().name()),
-    };
+    if stack.count != 1 {
+        unimplemented!("dispensing {} {item}: the remainder goes back into the inventory", stack.count);
+    }
+    let new_item = super::liquid::dispense_bucket(level, target, item);
     // setItem: setChanged updates comparators reading the dispenser.
     let be = level.get_block_entity(pos).expect("dispenser block entity");
     let id = super::inventory::item_id(new_item).unwrap();
@@ -139,7 +122,9 @@ pub fn bulb_check_and_flip(level: &mut Level, state: BlockState, pos: BlockPos) 
 /// getAnalogOutputSignal of the blocks ported here and in inventory.rs.
 pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
     let k = kinds();
-    if let Some(v) = super::inventory::analog_output(level, state, pos, d) {
+    if let Some(v) = super::liquid::cauldron_analog_output(state) {
+        v
+    } else if let Some(v) = super::inventory::analog_output(level, state, pos, d) {
         v
     } else if state.is(k.composter) {
         state.get_int("level")

@@ -1,5 +1,9 @@
 """Seeded random cases, one block thick in a vertical plane, and the slots they are packed in.
 
+The fluids profile adds water, lava, waterlogged blocks, cauldrons and bucket dispensers, and
+walls each case in: obsidian sheets on both sides of the plane and a ring at the edge of its box,
+so the fluid stays in the box (pistons cannot move obsidian). Its box is three cells thick.
+
 The `inputs` profile adds levers, buttons, pressure plates, lightning rods and tripwire lines,
 and inputs that flip them by setblock as Rig.use does. A tripwire hook scans 41 cells along its
 row, so its cases stand STRIDE slots (45 cells) apart along that row. The `sculk` profile adds
@@ -25,14 +29,21 @@ AXIS = {"x": ("east", "west"), "z": ("south", "north")}
 SOLIDS = {"full": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian", "target", "redstone_lamp", "note_block",
                    "oak_log", "oak_leaves[persistent=true]", "slime_block", "honey_block"],
           "basic": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian"],
+          "fluids": ["stone", "cobblestone", "smooth_stone", "glass", "redstone_lamp", "slime_block", "honey_block",
+                     "stone_slab[type=bottom]", "stone_slab[type=top]", "oak_leaves[persistent=true]", "soul_sand",
+                     "magma_block", "waxed_copper_grate[waterlogged=true]"],
           "actuators": ["stone", "smooth_stone", "glass", "dirt", "note_block", "redstone_lamp", "redstone_ore", "waxed_copper_grate",
                         "waxed_copper_bulb", "waxed_oxidized_copper_bulb", "potent_sulfur", "creaking_heart", "command_block"]}
 PAYLOADS = {"full": ["stone", "slime_block", "honey_block", "redstone_block", "observer", "glass", "target", "note_block",
                      "obsidian", "redstone_lamp", "oak_leaves[persistent=true]"],
             "basic": ["stone", "cobblestone", "redstone_block", "glass", "obsidian"],
+            "fluids": ["stone", "slime_block", "honey_block", "redstone_block", "glass", "obsidian", "observer",
+                       "stone_slab[type=bottom,waterlogged=true]", "stone_slab[type=top]", "mangrove_roots[waterlogged=true]",
+                       "water_cauldron[level=3]", "oak_leaves[persistent=true,waterlogged=true]"],
             "actuators": ["stone", "slime_block", "redstone_block", "observer", "glass", "note_block", "redstone_lamp", "dirt",
                           "redstone_ore", "waxed_copper_grate", "waxed_exposed_copper_bulb", "oak_fence_gate", "zombie_head",
                           "big_dripleaf", "iron_door", "bell"]}
+BUCKETS = ["water_bucket", "water_bucket", "lava_bucket", "bucket", "powder_snow_bucket"]
 # Blocks of the actuators profile (redsim/src/blocks/actuator.rs) that stand on their own.
 DOORS = ["oak_door", "iron_door", "waxed_copper_door", "spruce_door"]
 GATES = ["oak_fence_gate", "crimson_fence_gate"]
@@ -268,6 +279,49 @@ class Plane:
             if (p := self.spot()) is not None:
                 self.cells[p] = self.rng.choice(parts)
 
+    def fluids(self) -> None:
+        """Fluids, waterlogged blocks, cauldrons and bucket dispensers in free cells."""
+        along = AXIS[self.wall]
+        for _ in range(self.rng.randint(2, 6)):
+            if (p := self.spot()) is None:
+                return
+            r = self.rng.random()
+            if r < 0.3:
+                block = "water"
+            elif r < 0.45:
+                block = f"water[level={self.rng.randint(1, 15)}]"
+            elif r < 0.53:
+                block = self.rng.choice(["lava", f"lava[level={self.rng.randint(1, 15)}]"])
+            elif r < 0.65:
+                block = f"stone_slab[type={self.rng.choice(['bottom', 'top', 'double'])},waterlogged=true]"
+            elif r < 0.73:
+                block = (f"iron_trapdoor[facing={self.facing(True)},half={self.rng.choice(['top', 'bottom'])},"
+                         f"open={self.rng.choice(['true', 'false'])},waterlogged={self.rng.choice(['true', 'false'])}]")
+            elif r < 0.85:
+                block = self.rng.choice(["cauldron", "lava_cauldron", f"water_cauldron[level={self.rng.randint(1, 3)}]",
+                                         f"powder_snow_cauldron[level={self.rng.randint(1, 3)}]"])
+            elif r < 0.9:
+                block = self.rng.choice(["mangrove_roots[waterlogged=true]", "powder_snow", "sponge", "white_concrete_powder",
+                                         "oak_leaves[persistent=true,waterlogged=true]", f"iron_chain[axis={self.rng.choice('xyz')},waterlogged=true]",
+                                         "bubble_column[drag=false]", "heavy_core[waterlogged=true]", "light[waterlogged=true]",
+                                         f"waxed_lightning_rod[facing={self.facing()},waterlogged=true]",
+                                         f"ender_chest[facing={self.facing(True)},waterlogged=true]",
+                                         f"waxed_copper_trapdoor[facing={self.facing(True)},open=true,waterlogged=true]",
+                                         f"stone_stairs[facing={self.facing(True)},waterlogged=true]", "oak_fence[waterlogged=true]",
+                                         "glass_pane[waterlogged=true]", "iron_bars[waterlogged=true]", "cobblestone_wall[waterlogged=true]",
+                                         "lantern[waterlogged=true]", "scaffolding[waterlogged=true]"])
+            else:
+                item = self.rng.choice(BUCKETS)
+                block = (f"dispenser[facing={self.rng.choice([*along, 'up', 'down'])}]"
+                         f'{{Items:[{{Slot:0b,id:"minecraft:{item}",count:1}}]}}')
+            self.cells[p] = block
+
+    def walls(self) -> set[tuple[int, int]]:
+        """The ring of obsidian at the edge of the box, in the plane."""
+        ring = {(a, b) for a in range(-MARGIN, CORE[0] + MARGIN) for b in range(-MARGIN, CORE[1] + MARGIN)
+                if a in (-MARGIN, CORE[0] + MARGIN - 1) or b == -MARGIN}
+        return {c for c in ring if c not in self.cells}
+
     def actuators(self) -> None:
         """Doors (both halves), gates, bells, heads, dripleaf, command blocks and bulbs, each
         facing within the plane, some placed powered or open."""
@@ -433,6 +487,9 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
         plane.rails()
     plane.surface()
     plane.extras()
+    if profile == "fluids":
+        plane.fluids()
+        ring = plane.walls()
     if profile == "plain":
         for a in range(-MARGIN, CORE[0] + MARGIN):
             plane.cells[(a, -1)] = "obsidian"
@@ -447,13 +504,21 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
         events = [e for e in events if (e[0], e[1]) not in taken] + flipped
     place = "all" if profile == "basic" or rng.random() < (0.6 if profile == "actuators" else 0.4) else "strict"
 
-    def pos(a, b):
-        return [a, b, 0] if wall == "x" else [0, b, a]
+    def pos(a, b, c=0):
+        return [a, b, c] if wall == "x" else [c, b, a]
 
     # One cell thick: nothing in it moves across the plane, and the shell on either side would show it.
     lo, hi = pos(-MARGIN, -MARGIN), pos(CORE[0] - 1 + MARGIN, CORE[1] - 1 + MARGIN)
+    blocks = [[*pos(a, b), state] for (a, b), state in plane.cells.items()]
+    if profile == "fluids":
+        # Three thick: obsidian on both sides of the plane, and the ring in it.
+        lo, hi = pos(-MARGIN, -MARGIN, -1), pos(CORE[0] - 1 + MARGIN, CORE[1] - 1 + MARGIN, 1)
+        blocks += [[*pos(a, b), "obsidian"] for a, b in ring]
+        blocks += [[*pos(a, b, c), "obsidian"] for c in (-1, 1) for a in range(-MARGIN, CORE[0] + MARGIN)
+                   for b in range(-MARGIN, CORE[1] + MARGIN)]
+        events = [e for e in events if e[1] not in ring]
     return {"origin": list(origin), "place": place, "ticks": ticks, "seed": seed, "wall": wall,
-            "blocks": sorted([*pos(a, b), state] for (a, b), state in plane.cells.items()),
+            "blocks": sorted(blocks),
             "inputs": sorted([t, *pos(*cell), state, False] for t, cell, state in events), "box": [lo, hi]}
 
 

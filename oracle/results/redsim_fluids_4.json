@@ -1,0 +1,20 @@
+{
+ "buckets": {},
+ "cells": 216000,
+ "count": 500,
+ "frames": 30500,
+ "mismatched": 0,
+ "profile": "fluids",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a full bucket dispensed as an item": 9,
+  "unsupported: simulator refused: not implemented: an empty bucket dispensed as an it": 3,
+  "unsupported: simulator refused: not implemented: scaffolding falls: falling block e": 2
+ },
+ "refused": 14,
+ "same": 486,
+ "sats": [
+  "dsat2"
+ ],
+ "seed": 4,
+ "server_s": 71.2
+}

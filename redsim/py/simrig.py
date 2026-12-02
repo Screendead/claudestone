@@ -104,6 +104,7 @@ def _command_block(nbt: str) -> dict:
 
 FLOOR = "sandstone"  # the world's top layer (server.properties generator-settings), y <= 55
 FLOOR_Y = 55
+FLOOR_REACH = 12
 
 
 class SimRig:
@@ -150,8 +151,9 @@ class SimRig:
                 raise ValueError(f"build bounds {lo}..{hi} exceed rig size {self.size}")
         self.sim = redsim.Sim()
         ox, oy, oz = self.origin
-        for x in range(lo[0] - 3, hi[0] + 4):
-            for z in range(lo[2] - 3, hi[2] + 4):
+        # Water spreads 7 cells and looks 4 further for a way down, all over the world's floor.
+        for x in range(lo[0] - FLOOR_REACH, hi[0] + FLOOR_REACH + 1):
+            for z in range(lo[2] - FLOOR_REACH, hi[2] + FLOOR_REACH + 1):
                 for y in range(min(FLOOR_Y, oy - 1) - 1, FLOOR_Y + 1):
                     self.sim.setblock((ox + x, y, oz + z), FLOOR, True)
         self.sim.tick(FLUSH_TICKS)  # Rig.clear waits FLUSH_TICKS after clearing

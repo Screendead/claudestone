@@ -20,6 +20,10 @@ NS = "o"
 STORE = f"{NS}:f"
 # Blocks a case can come to hold without placing them.
 DERIVED = ("piston_head", "moving_piston", "big_dripleaf_stem", "dirt")
+# Blocks that make fluids, and what fluids can leave in a cell.
+FLUID_SOURCES = ("water", "lava", "dispenser", "mangrove_roots", "bubble_column")
+FLUID_DERIVED = ("water", "lava", "obsidian", "cobblestone", "stone", "powder_snow", "bubble_column", "wet_sponge",
+                 "white_concrete")
 # Decoders that also copy the block entity: its NBT is part of the cell's value.
 BLOCK_ENTITIES = ("moving_piston", "comparator", "chest", "trapped_chest", "barrel", "white_shulker_box", "hopper", "dropper",
                   "dispenser", "furnace", "smoker", "decorated_pot", "crafter")
@@ -60,7 +64,10 @@ def vocabulary(cases: list[dict]) -> list[str]:
         seen.update(states.split(b[3])[0] for b in case["blocks"])
         seen.update(states.split(e[4])[0] for e in case["inputs"])
     seen.pop("air", None)
-    return [name for name, _ in seen.most_common()] + [d for d in DERIVED if d not in seen]
+    derived = DERIVED
+    if any(name in FLUID_SOURCES for name in seen) or any("waterlogged=true" in b[3] for c in cases for b in c["blocks"]):
+        derived += FLUID_DERIVED
+    return [name for name, _ in seen.most_common()] + [d for d in derived if d not in seen]
 
 
 def decoders(vocab: list[str]) -> dict[str, str]:

@@ -1,0 +1,257 @@
+name: piston_water_interactions
+description: A piston pushing a block into a water source destroys the water (fluids pop when pushed) and the flow around it dries back; a pushed waterlogged slab lands dry, leaving no water behind; a sticky piston pulling its block out of a channel lets the water flow on. Every cell that changes is checked right after each drive and in the tick before and the tick it changes.
+traits: [entityless]
+palette:
+  .: air
+  S: stone
+  P: piston[facing=east]
+  Q: sticky_piston[facing=east]
+  w: stone_slab[type=bottom,waterlogged=true]
+  a: {input: push}
+  b: {input: slab}
+  c: {input: pull}
+layers:
+  0: |
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+  1: |
+    SSSSSSSSS
+    aPS.....S
+    SSSSSSSSS
+    bPw.....S
+    SSSSSSSSS
+    cQS.....S
+    SSSSSSSSS
+tests:
+- name: a pushed block destroys a water source
+  settle: 4
+  steps:
+  - run: setblock ~3 ~1 ~1 water
+  - check: if block ~3 ~1 ~1 water[level=0]
+  - check: if block ~3 ~1 ~3 air
+  - wait: 1
+  - check: if block ~3 ~1 ~3 water[level=1]
+  - wait: 3
+  - check: if block ~4 ~1 ~1 air
+  - wait: 1
+  - check: if block ~4 ~1 ~1 water[level=1]
+  - check: if block ~4 ~1 ~3 air
+  - wait: 1
+  - check: if block ~4 ~1 ~3 water[level=2]
+  - wait: 3
+  - check: if block ~5 ~1 ~1 air
+  - wait: 1
+  - check: if block ~5 ~1 ~1 water[level=2]
+  - check: if block ~5 ~1 ~3 air
+  - wait: 1
+  - check: if block ~5 ~1 ~3 water[level=3]
+  - wait: 3
+  - check: if block ~6 ~1 ~1 air
+  - wait: 1
+  - check: if block ~6 ~1 ~1 water[level=3]
+  - check: if block ~6 ~1 ~3 air
+  - wait: 1
+  - check: if block ~6 ~1 ~3 water[level=4]
+  - wait: 3
+  - check: if block ~7 ~1 ~1 air
+  - wait: 1
+  - check: if block ~7 ~1 ~1 water[level=4]
+  - drive:
+      push: 1
+  - check: if block ~1 ~1 ~1 piston[extended=false,facing=east]
+  - check: if block ~2 ~1 ~1 stone
+  - check: if block ~3 ~1 ~1 water[level=0]
+  - check: if block ~7 ~1 ~3 air
+  - wait: 1
+  - check: if block ~1 ~1 ~1 piston[extended=true,facing=east]
+  - check: if block ~2 ~1 ~1 moving_piston[facing=east,type=normal]
+  - check: if block ~3 ~1 ~1 moving_piston[facing=east,type=normal]
+  - check: if block ~7 ~1 ~3 water[level=5]
+  - wait: 1
+  - check: if block ~2 ~1 ~1 moving_piston[facing=east,type=normal]
+  - check: if block ~3 ~1 ~1 moving_piston[facing=east,type=normal]
+  - wait: 1
+  - check: if block ~2 ~1 ~1 piston_head[facing=east,short=false,type=normal]
+  - check: if block ~3 ~1 ~1 stone
+  - wait: 2
+  - check: if block ~4 ~1 ~1 water[level=1]
+  - wait: 1
+  - check: if block ~4 ~1 ~1 water[level=3]
+  - wait: 4
+  - check: if block ~5 ~1 ~1 water[level=2]
+  - wait: 1
+  - check: if block ~5 ~1 ~1 water[level=4]
+  - wait: 4
+  - check: if block ~4 ~1 ~1 water[level=3]
+  - check: if block ~6 ~1 ~1 water[level=3]
+  - wait: 1
+  - check: if block ~4 ~1 ~1 water[level=5]
+  - check: if block ~6 ~1 ~1 water[level=5]
+  - wait: 4
+  - check: if block ~5 ~1 ~1 water[level=4]
+  - check: if block ~7 ~1 ~1 water[level=4]
+  - wait: 1
+  - check: if block ~5 ~1 ~1 water[level=6]
+  - check: if block ~7 ~1 ~1 water[level=6]
+  - wait: 4
+  - check: if block ~4 ~1 ~1 water[level=5]
+  - check: if block ~6 ~1 ~1 water[level=5]
+  - check: if block ~7 ~1 ~1 water[level=6]
+  - wait: 1
+  - check: if block ~4 ~1 ~1 water[level=7]
+  - check: if block ~6 ~1 ~1 water[level=7]
+  - check: if block ~7 ~1 ~1 air
+  - wait: 4
+  - check: if block ~5 ~1 ~1 water[level=6]
+  - check: if block ~6 ~1 ~1 water[level=7]
+  - wait: 1
+  - check: if block ~5 ~1 ~1 air
+  - check: if block ~6 ~1 ~1 air
+  - wait: 4
+  - check: if block ~4 ~1 ~1 water[level=7]
+  - wait: 1
+  - check: if block ~4 ~1 ~1 air
+  - wait: 4
+- name: a pushed waterlogged slab lands dry
+  settle: 4
+  steps:
+  - check: if block ~3 ~1 ~3 air
+  - wait: 1
+  - check: if block ~3 ~1 ~3 water[level=1]
+  - wait: 4
+  - check: if block ~4 ~1 ~3 air
+  - wait: 1
+  - check: if block ~4 ~1 ~3 water[level=2]
+  - wait: 4
+  - check: if block ~5 ~1 ~3 air
+  - wait: 1
+  - check: if block ~5 ~1 ~3 water[level=3]
+  - wait: 4
+  - check: if block ~6 ~1 ~3 air
+  - wait: 1
+  - check: if block ~6 ~1 ~3 water[level=4]
+  - wait: 4
+  - drive:
+      slab: 1
+  - check: if block ~1 ~1 ~3 piston[extended=false,facing=east]
+  - check: if block ~2 ~1 ~3 stone_slab[type=bottom,waterlogged=true]
+  - check: if block ~3 ~1 ~3 water[level=1]
+  - check: if block ~7 ~1 ~3 air
+  - wait: 1
+  - check: if block ~1 ~1 ~3 piston[extended=true,facing=east]
+  - check: if block ~2 ~1 ~3 moving_piston[facing=east,type=normal]
+  - check: if block ~3 ~1 ~3 moving_piston[facing=east,type=normal]
+  - check: if block ~7 ~1 ~3 water[level=5]
+  - wait: 1
+  - check: if block ~2 ~1 ~3 moving_piston[facing=east,type=normal]
+  - check: if block ~3 ~1 ~3 moving_piston[facing=east,type=normal]
+  - wait: 1
+  - check: if block ~2 ~1 ~3 piston_head[facing=east,short=false,type=normal]
+  - check: if block ~3 ~1 ~3 stone_slab[type=bottom,waterlogged=false]
+  - wait: 2
+  - check: if block ~4 ~1 ~3 water[level=2]
+  - wait: 1
+  - check: if block ~4 ~1 ~3 water[level=4]
+  - wait: 4
+  - check: if block ~5 ~1 ~3 water[level=3]
+  - wait: 1
+  - check: if block ~5 ~1 ~3 water[level=5]
+  - wait: 4
+  - check: if block ~4 ~1 ~3 water[level=4]
+  - check: if block ~6 ~1 ~3 water[level=4]
+  - wait: 1
+  - check: if block ~4 ~1 ~3 water[level=6]
+  - check: if block ~6 ~1 ~3 water[level=6]
+  - wait: 4
+  - check: if block ~5 ~1 ~3 water[level=5]
+  - check: if block ~7 ~1 ~3 water[level=5]
+  - wait: 1
+  - check: if block ~5 ~1 ~3 water[level=7]
+  - check: if block ~7 ~1 ~3 water[level=7]
+  - wait: 4
+  - check: if block ~4 ~1 ~3 water[level=6]
+  - check: if block ~6 ~1 ~3 water[level=6]
+  - check: if block ~7 ~1 ~3 water[level=7]
+  - wait: 1
+  - check: if block ~4 ~1 ~3 air
+  - check: if block ~6 ~1 ~3 air
+  - check: if block ~7 ~1 ~3 air
+  - wait: 4
+  - check: if block ~5 ~1 ~3 water[level=7]
+  - wait: 1
+  - check: if block ~5 ~1 ~3 air
+  - wait: 9
+- name: a pulled block lets the water through
+  settle: 4
+  steps:
+  - drive:
+      pull: 1
+  - check: if block ~1 ~1 ~5 sticky_piston[extended=false,facing=east]
+  - check: if block ~2 ~1 ~5 stone
+  - check: if block ~3 ~1 ~3 air
+  - check: if block ~3 ~1 ~5 air
+  - wait: 1
+  - check: if block ~1 ~1 ~5 sticky_piston[extended=true,facing=east]
+  - check: if block ~2 ~1 ~5 moving_piston[facing=east,type=sticky]
+  - check: if block ~3 ~1 ~3 water[level=1]
+  - check: if block ~3 ~1 ~5 moving_piston[facing=east,type=normal]
+  - wait: 1
+  - check: if block ~2 ~1 ~5 moving_piston[facing=east,type=sticky]
+  - check: if block ~3 ~1 ~5 moving_piston[facing=east,type=normal]
+  - wait: 1
+  - check: if block ~2 ~1 ~5 piston_head[facing=east,short=false,type=sticky]
+  - check: if block ~3 ~1 ~5 stone
+  - wait: 2
+  - check: if block ~4 ~1 ~3 air
+  - wait: 1
+  - check: if block ~4 ~1 ~3 water[level=2]
+  - wait: 4
+  - run: setblock ~4 ~1 ~5 water
+  - check: if block ~4 ~1 ~5 water[level=0]
+  - check: if block ~5 ~1 ~3 air
+  - wait: 1
+  - check: if block ~5 ~1 ~3 water[level=3]
+  - wait: 3
+  - check: if block ~5 ~1 ~5 air
+  - wait: 1
+  - check: if block ~5 ~1 ~5 water[level=1]
+  - check: if block ~6 ~1 ~3 air
+  - wait: 1
+  - check: if block ~6 ~1 ~3 water[level=4]
+  - wait: 3
+  - check: if block ~6 ~1 ~5 air
+  - wait: 1
+  - check: if block ~6 ~1 ~5 water[level=2]
+  - check: if block ~7 ~1 ~3 air
+  - wait: 1
+  - check: if block ~7 ~1 ~3 water[level=5]
+  - wait: 3
+  - check: if block ~7 ~1 ~5 air
+  - wait: 1
+  - check: if block ~7 ~1 ~5 water[level=3]
+  - wait: 5
+  - drive:
+      pull: 0
+  - check: if block ~1 ~1 ~5 sticky_piston[extended=true,facing=east]
+  - check: if block ~2 ~1 ~5 piston_head[facing=east,short=false,type=sticky]
+  - check: if block ~3 ~1 ~5 stone
+  - wait: 1
+  - check: if block ~1 ~1 ~5 moving_piston[facing=east,type=sticky]
+  - check: if block ~2 ~1 ~5 moving_piston[facing=east,type=normal]
+  - check: if block ~3 ~1 ~5 air
+  - wait: 1
+  - check: if block ~1 ~1 ~5 moving_piston[facing=east,type=sticky]
+  - check: if block ~2 ~1 ~5 moving_piston[facing=east,type=normal]
+  - wait: 1
+  - check: if block ~1 ~1 ~5 sticky_piston[extended=false,facing=east]
+  - check: if block ~2 ~1 ~5 stone
+  - wait: 2
+  - check: if block ~3 ~1 ~5 air
+  - wait: 1
+  - check: if block ~3 ~1 ~5 water[level=1]
+  - wait: 24
