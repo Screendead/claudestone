@@ -263,9 +263,9 @@ def cycles(spec, off, e, n: int, start: float = 1.5) -> tuple[list, float]:
 
 ANGLES = [
     # id suffix, title, framing, (az0, az1, el0, el1, margin, zoom), cycles
-    ("F", "front", "whole", (0, 0, 0, 0, 0.7, 0.85), 2),
+    ("F", "front", "whole", (0, 0, 0, 0, 0.7, 0.85), 1),
     ("O", "orbit", "whole", (-50, 50, 14, 9, 0.75, 1.0), 2),
-    ("C", "close", "focus", (25, 10, 0, 0, 0.8, 0.9), 2),
+    ("C", "close", "whole", (35, 20, 0, 0, 0.9, 0.85), 2),
     ("B", "back, high", "whole", (215, 145, 26, 20, 0.8, 1.0), 1),
 ]
 

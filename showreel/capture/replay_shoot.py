@@ -10,6 +10,7 @@ showcase's own path, sampled every SAMPLE s) and a time path over its window, th
 """
 import json
 import math
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -26,9 +27,11 @@ from tools.client_bridge.client import Bridge  # noqa: E402
 OUT = ROOT / "showreel" / "out" / "replay"
 SESSION = OUT / "session.json"
 SAMPLE = 0.5
+EYE = 1.62  # Replay Mod's camera sees from this far above the position it is given
 GAP = 2.0  # seconds between shots in the recording
 LEAD = 4.0  # the replay's first seconds, before the world has reached it
 PLAYER = "Screendead"
+SURFACE = "180 57 1640 0 0"
 VANTAGE = "180 30 1680 0 0"  # under the site's ground: every build's chunks reach the client, and the recorded player stays out of shot
 
 
@@ -42,25 +45,37 @@ def wait_for(b: Bridge, pred, limit: float, what: str) -> dict:
     raise SystemExit(f"timed out waiting for {what}: {s}")
 
 
-def record() -> int:
+def record(only: list[str]) -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     r = Rcon()
     with Bridge() as b:
-        if not b("status").get("in_world"):
-            b("connect", address="localhost")
-            wait_for(b, lambda s: s.get("in_world"), 90, "the world")
+        if b("status").get("in_world"):
+            leave(b)
+        # A replay that began with the player joining in spectator mode inside the ground played back with
+        # undecodable packets, so a throwaway join first puts the player in creative on the surface.
+        stray = set(b("replay_list")["replays"])
+        join(b)
+        r.cmd(f"gamemode creative {PLAYER}")
+        r.cmd(f"tp {PLAYER} {SURFACE}")
+        time.sleep(2)
+        leave(b)
+        # Replay Mod records from the moment of joining, so replay time is counted from this join
+        before = set(b("replay_list")["replays"])
+        for f in before - stray:
+            subprocess.run(["trash", f], check=False)
+        t0 = join(b)
         b("hud", hidden=True)
-        mode = r.cmd(f"data get entity {PLAYER} playerGameType")
         r.cmd(f"gamemode spectator {PLAYER}")
-        r.cmd(f"tp {PLAYER} {VANTAGE}")
         r.cmd("tick rate 20")
-        time.sleep(8)  # chunks arrive
-        b("record_start")
-        t0 = time.monotonic()
         time.sleep(LEAD)
         windows = {}
         try:
-            for shot in showcase.shots():
+            centres = {e.key: showcase.watch.centre(showcase.world_box(spec, off)) for e, spec, off in showcase.layout()}
+            for shot in [s for s in showcase.shots() if not only or s.id in only]:
+                # park the player under this build: the client only receives changes in chunks it can see
+                cx, _, cz = centres[shot.id[:-1]]
+                r.cmd(f"tp {PLAYER} {cx:.1f} 30 {cz:.1f}")
+                time.sleep(3)
                 start = time.monotonic() - t0
                 acts = sorted((a for a in shot.actions if a[1] == "rcon"), key=lambda a: a[0])
                 for t, _, cmd in acts:
@@ -72,16 +87,31 @@ def record() -> int:
                 print(f"{shot.id}: {start:.1f}-{start + dur:.1f} s", flush=True)
                 time.sleep(GAP)
         finally:
-            b("record_stop")
-            time.sleep(3)
-            replay = max(r for r in b("replay_list")["replays"] if r.endswith(".mcpr"))
-            SESSION.write_text(json.dumps({"_meta": {"replay": replay}, **windows}, indent=1))
-            game = mode.rsplit(" ", 1)[-1]
-            # spectator at the start means an earlier run was cut short before it could restore the player;
-            # restored before leaving, since an offline player's game mode can't be set
-            r.cmd(f"gamemode {['survival', 'creative', 'adventure', 'creative'][int(game)] if game.isdigit() else 'creative'} {PLAYER}")
-            b("disconnect")
+            # back to creative on the surface before leaving: an offline player can't be changed
+            r.cmd(f"gamemode creative {PLAYER}")
+            r.cmd(f"tp {PLAYER} {SURFACE}")
+            time.sleep(1)
+            leave(b)
+            # the .mcpr is written once the connection has closed and Replay Mod has finished saving
+            end, fresh = time.monotonic() + 120, []
+            while time.monotonic() < end and not fresh:
+                time.sleep(2)
+                fresh = [f for f in b("replay_list")["replays"] if f.endswith(".mcpr") and f not in before]
+            SESSION.write_text(json.dumps({"_meta": {"replay": max(fresh) if fresh else None}, **windows}, indent=1))
     return 0
+
+
+def join(b: Bridge) -> float:
+    b("connect", address="localhost")
+    t = time.monotonic()
+    wait_for(b, lambda s: s.get("in_world"), 90, "the world")
+    return t
+
+
+def leave(b: Bridge) -> None:
+    b("disconnect")
+    wait_for(b, lambda s: not s.get("in_world"), 60, "leaving")
+    time.sleep(3)
 
 
 def targets() -> dict:
@@ -104,7 +134,7 @@ def camera(shot, aim) -> list[dict]:
         dx, dy, dz = aim[0] - x, aim[1] - y, aim[2] - z
         yaw = math.degrees(math.atan2(-dx, dz))
         pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
-        out.append({"t": int(t * 1000), "x": x, "y": y, "z": z, "yaw": yaw, "pitch": pitch})
+        out.append({"t": int(t * 1000), "x": x, "y": y - EYE, "z": z, "yaw": yaw, "pitch": pitch})
     return out
 
 
@@ -142,4 +172,4 @@ def render(ids: list[str]) -> int:
 
 if __name__ == "__main__":
     cmd, rest = sys.argv[1], sys.argv[2:]
-    sys.exit(record() if cmd == "record" else render(rest))
+    sys.exit(record(rest) if cmd == "record" else render(rest))
