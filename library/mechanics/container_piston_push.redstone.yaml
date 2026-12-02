@@ -1,0 +1,80 @@
+name: container_piston_push
+description: A piston cannot push a block with a block entity (a chest, a hopper) and stays retracted; it breaks a shulker box or a decorated pot it pushes, contents and all, and a comparator reading the broken one falls to 0.
+traits: [analog, container_based, comparator_based, piston_based, entityless]
+palette:
+  '.': air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  d: {input: d}
+  e: {input: e}
+  P: piston[facing=east]
+  C: 'chest[facing=north]{Items:[{Slot:0b,id:"minecraft:redstone",count:64}]}'
+  H: 'hopper[facing=down]{Items:[{Slot:0b,id:"minecraft:redstone",count:64}]}'
+  X: 'white_shulker_box[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64}]}'
+  O: 'decorated_pot[facing=north]{item:{id:"minecraft:redstone",count:64}}'
+  n: comparator[facing=north]
+  '1': {name: chest, block: redstone_wire}
+  '2': {name: hopper, block: redstone_wire}
+  '3': {name: box, block: redstone_wire}
+  '4': {name: pot, block: redstone_wire}
+layers:
+  0: |
+    ....
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+  1: |
+    ....
+    aPC.
+    ..n.
+    ..1.
+    bPH.
+    ..n.
+    ..2.
+    dPX.
+    ..n.
+    ..3.
+    ePO.
+    ..n.
+    ..4.
+tests:
+- name: a chest stops the piston
+  steps:
+  - level: {chest: 1}
+  - drive: {a: 1}
+  - wait: 4
+  - check: if block ~1 ~1 ~1 piston[extended=false]
+  - check: if block ~2 ~1 ~1 chest
+  - level: {chest: 1}
+- name: a hopper stops the piston
+  steps:
+  - level: {hopper: 3}
+  - drive: {b: 1}
+  - wait: 4
+  - check: if block ~1 ~1 ~4 piston[extended=false]
+  - level: {hopper: 3}
+- name: a shulker box breaks and its reading falls to 0
+  steps:
+  - level: {box: 2}
+  - drive: {d: 1}
+  - wait: 4
+  - check: if block ~1 ~1 ~7 piston[extended=true]
+  - check: if block ~3 ~1 ~7 air
+  - level: {box: 0}
+- name: a decorated pot breaks and its reading falls to 0
+  steps:
+  - level: {pot: 15}
+  - drive: {e: 1}
+  - wait: 4
+  - check: if block ~1 ~1 ~10 piston[extended=true]
+  - level: {pot: 0}

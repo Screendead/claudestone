@@ -17,6 +17,7 @@ use crate::ticks::TickPriority;
 pub enum Ev {
     BlockActivate,
     BlockAttach,
+    BlockChange,
     BlockClose,
     BlockDeactivate,
     BlockDestroy,
@@ -35,6 +36,7 @@ pub fn frequency(e: Ev) -> i32 {
     match e {
         Ev::BlockClose | Ev::BlockDeactivate | Ev::BlockDetach => 9,
         Ev::BlockOpen | Ev::BlockActivate | Ev::BlockAttach | Ev::NoteBlockPlay => 10,
+        Ev::BlockChange => 11,
         Ev::BlockDestroy | Ev::FluidPickup => 12,
         Ev::BlockPlace | Ev::FluidPlace => 13,
         Ev::Resonate(f) => f as i32,

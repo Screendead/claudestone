@@ -2,8 +2,9 @@
 //! commands/arguments/blocks/BlockInput.java), for one block each, as Build.to_commands and
 //! Rig.drive use them.
 
-use crate::blocks;
+use crate::blocks::{self, inventory};
 use crate::core::BlockPos;
+use crate::nbt::Value;
 use crate::level::Level;
 use crate::state::BlockState;
 
@@ -74,6 +75,55 @@ pub fn setblock_with(level: &mut Level, pos: BlockPos, block: &BlockInput, stric
     true
 }
 
+/// The block-entity data `setblock` and `data` load and compare (saveWithoutMetadata).
+pub fn be_save(level: &Level, be: usize) -> Option<Value> {
+    let e = &level.be_arena[be];
+    if let Some(inv) = &e.inv {
+        return Some(inventory::save(inv));
+    }
+    if e.state.is(blocks::kinds().comparator) {
+        return Some(Value::Compound(vec![("OutputSignal".into(), Value::Int(e.output))]));
+    }
+    None
+}
+
+/// BlockEntity.loadWithComponents for the data modelled; anything else is an error.
+pub fn be_load(level: &mut Level, be: usize, v: &Value) -> Result<(), String> {
+    let e = &mut level.be_arena[be];
+    if let Some(inv) = &mut e.inv {
+        return inventory::load(inv, v);
+    }
+    if e.state.is(blocks::kinds().comparator) && v.keys().iter().all(|&k| k == "OutputSignal") {
+        e.output = v.get("OutputSignal").map_or(Some(0), Value::as_int).ok_or("OutputSignal not a number")?;
+        return Ok(());
+    }
+    Err(format!("block-entity data of {} not modelled", e.state.block().name()))
+}
+
+/// `setblock` with block-entity NBT, as BlockInput.place loads it: when the saved data changes,
+/// setChanged updates the comparators reading the block, before the command's neighbour updates.
+pub fn setblock_nbt(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bool, nbt: &Value) -> Result<bool, String> {
+    let old = level.get_block_state(pos);
+    // BlockInput.place: the command succeeds when the block or its saved data changed.
+    let mut affected = block.place(level, pos, 2 | if strict { 816 } else { 256 });
+    if let Some(be) = level.get_block_entity(pos) {
+        let before = be_save(level, be);
+        be_load(level, be, nbt)?;
+        let after = be_save(level, be);
+        if !matches!((&before, &after), (Some(a), Some(b)) if a.same(b)) {
+            affected = true;
+            inventory::set_changed_be(level, be);
+        }
+    }
+    if !affected {
+        return Ok(false);
+    }
+    if !strict {
+        level.update_neighbours_on_block_set(pos, old);
+    }
+    Ok(true)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CloneMode {
     Force,
@@ -83,8 +133,8 @@ pub enum CloneMode {
 
 /// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
 /// in one dimension: the number of blocks set, or None where the command fails. A block entity's
-/// data (a comparator's output, a dispenser's item, a sculk sensor's vibration, a command
-/// block's) is copied as its NBT would be, and setChanged runs as the command does.
+/// data (be_save, a sculk sensor's vibration, a command block's) is copied as its NBT would be,
+/// and setChanged runs as the command does.
 pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
     let (min, max) = (
         BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
@@ -101,8 +151,8 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         pos: BlockPos,
         state: BlockState,
         previous: BlockState,
-        /// The source's block entity as saved: (output, item, sculk data).
-        saved: Option<(i32, u8, Option<Box<crate::vibration::Sculk>>)>,
+        /// saveCustomOnly of the source's block entity: its modelled NBT and a sculk sensor's data.
+        saved: Option<(Option<Value>, Option<Box<crate::vibration::Sculk>>)>,
         /// The source's block-entity data the copy loads (saveCustomOnly): a command block's.
         command: Option<crate::blocks::actuator::CommandData>,
     }
@@ -120,8 +170,7 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
                 let command = level.get_block_entity(source).and_then(|be| level.be_arena[be].command);
                 let mut info = Info { pos: dpos, state, previous: level.get_block_state(dpos), saved: None, command };
                 if let Some(id) = level.get_block_entity(source) {
-                    let be = &level.be_arena[id];
-                    info.saved = Some((be.output, be.item, be.sculk.clone()));
+                    info.saved = Some((be_save(level, id), level.be_arena[id].sculk.clone()));
                     with_be.push(info);
                     clear.push_back(source);
                 } else if !state.is_solid_render() && !state.is_collision_shape_full_block() {
@@ -160,17 +209,15 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     for info in &list[be_start..be_start + n_be] {
-        if let (Some((output, item, sculk)), Some(id)) = (&info.saved, level.get_block_entity(info.pos)) {
-            let be = &mut level.be_arena[id];
-            (be.output, be.item, be.sculk) = (*output, *item, sculk.clone());
+        if let (Some((data, sculk)), Some(id)) = (&info.saved, level.get_block_entity(info.pos)) {
+            if let Some(d) = data {
+                be_load(level, id, d).expect("cloned block-entity data");
+            }
+            level.be_arena[id].sculk = sculk.clone();
             if let Some(data) = info.command {
                 crate::blocks::actuator::command_load(level, id, data);
             }
-            // BlockEntity.setChanged.
-            let state = level.be_arena[id].state;
-            if !state.is_air() {
-                level.update_neighbour_for_output_signal(info.pos, state.block());
-            }
+            inventory::set_changed_be(level, id);
         }
         level.set_block_flags(info.pos, info.state, default_flags);
     }

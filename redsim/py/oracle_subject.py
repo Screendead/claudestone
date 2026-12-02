@@ -1,16 +1,20 @@
 """redsim as a subject of the differential harness (redstone.oracle.diff): every captured cell's
-full state, with a moving piston's and a comparator's block entity as the trace gives them.
+full state, with a moving piston's and a comparator's block entity as the trace gives them, and a
+container's NBT (the blocks pack.BLOCK_ENTITIES captures) as JSON without the empty `components`
+the server adds.
 
 A case's commands run as the pack runs them: its placement (Build.to_commands at the case's
 origin), then per tick the capture, the tick's inputs (setblock, in list order) and the level
 tick. Blocks redsim does not port, and simulator panics, are refusals (Unsupported)."""
 
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import nbtpath  # noqa: E402
 import redsim  # noqa: E402
 from simrig import SimRig, Unsupported as SimUnsupported  # noqa: E402
 from redstone.oracle import pack, states  # noqa: E402
@@ -19,9 +23,24 @@ from redstone.oracle.diff import Unsupported  # noqa: E402
 AIR = ("air", None)
 
 
+def _container_text(data: dict) -> str:
+    return json.dumps({k: v for k, v in data.items() if not (k == "components" and v == {})}, sort_keys=True)
+
+
+def _plain(tag):
+    """A tag as the driver reads `data get` text back: numbers lose their type."""
+    if isinstance(tag, dict):
+        return {k: _plain(v) for k, v in tag.items()}
+    return [_plain(e) for e in tag[1]] if tag[0] == "list" else tag[1]
+
+
 def view(state: str, be: str | None) -> tuple:
     name = states.split(state)[0]
-    return (state, be if name in ("moving_piston", "comparator") else None)
+    if name in ("moving_piston", "comparator"):
+        return (state, be)
+    if be is not None and name in pack.BLOCK_ENTITIES:
+        return (state, _container_text(json.loads(be)))
+    return (state, None)
 
 
 def _be(sim, p, name: str) -> str | None:
@@ -36,6 +55,9 @@ def _be(sim, p, name: str) -> str | None:
     if name == "comparator":
         out = sim.comparator_output(p)
         return None if out is None else str(out)
+    if name in pack.BLOCK_ENTITIES:
+        nbt = sim.be_nbt(p)
+        return None if nbt is None else _container_text(_plain(nbtpath.parse(nbt)))
     return None
 
 
@@ -43,6 +65,7 @@ def run(case: dict) -> list[dict]:
     origin = tuple(case["origin"])
     rig = SimRig(origin, (1, 1, 1), "oracle")
     sim = rig.sim
+    sim.set_block_drops(False)  # the driver's gamerule
     cells = pack.cells(case)
     local = [tuple(a - o for a, o in zip(p, origin)) for p in cells]
     inputs: dict[int, list] = {}

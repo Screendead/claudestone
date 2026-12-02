@@ -1,0 +1,20 @@
+{
+ "buckets": {},
+ "cells": 36000,
+ "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
+ "profile": "containers",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a dispenser or dropper with more t": 1,
+  "unsupported: simulator refused: not implemented: dispensing 1 shears into hopper": 1,
+  "unsupported: simulator refused: not implemented: dispensing 2 ender_pearl into hopp": 1
+ },
+ "refused": 3,
+ "same": 247,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 28,
+ "server_s": 54.5
+}

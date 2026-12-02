@@ -4,6 +4,7 @@
 
 pub mod actuator;
 pub mod container;
+pub mod inventory;
 pub mod inputs;
 pub mod leaves;
 pub mod observer;
@@ -44,6 +45,8 @@ pub enum Kind {
     CopperBulb,
     /// Mangrove roots, which a dispenser waterlogs (see container.rs on fluids).
     Roots,
+    /// Block entities with an inventory, and the blocks a comparator reads (inventory.rs).
+    Inventory,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
     /// Shapes, support, gravity, scaffolding and paths: `plain::rule` says which.
@@ -156,9 +159,13 @@ pub fn kinds() -> &'static Kinds {
         kind[b("redstone_lamp").0 as usize] = Kind::Lamp;
         kind[b("note_block").0 as usize] = Kind::NoteBlock;
         kind[b("dispenser").0 as usize] = Kind::Dispenser;
+        kind[b("dropper").0 as usize] = Kind::Dispenser;
         kind[b("composter").0 as usize] = Kind::Composter;
         kind[b("mangrove_roots").0 as usize] = Kind::Roots;
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
+        for n in ["end_portal_frame", "respawn_anchor", "beehive", "bee_nest"] {
+            kind[b(n).0 as usize] = Kind::Inventory;
+        }
         kind[b("rail").0 as usize] = Kind::Rail;
         kind[b("powered_rail").0 as usize] = Kind::PoweredRail;
         kind[b("activator_rail").0 as usize] = Kind::PoweredRail;
@@ -208,6 +215,15 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::LightningRod; // supported() refuses the randomly ticking ones
             } else if name.ends_with("copper_bulb") {
                 kind[x] = Kind::CopperBulb; // supported() refuses the randomly ticking ones
+            } else if name == "cake" || name.ends_with("candle_cake") {
+                kind[x] = Kind::Inventory; // supported() refuses the randomly ticking ones
+            } else if name.ends_with("copper_golem_statue") {
+                kind[x] = Kind::Inventory; // supported() refuses the randomly ticking ones
+            }
+            if let Some(k) = inventory::InvKind::of(Block(x as u16)) {
+                if k != inventory::InvKind::Dispenser {
+                    kind[x] = Kind::Inventory;
+                }
             }
         }
         let trapdoors = (0..crate::state::BLOCK_COUNT as u16)
@@ -288,6 +304,7 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_signal(state, d),
+        Kind::Inventory => inventory::get_signal(level, state, pos),
         Kind::DetectorRail => rail::detector_signal(state),
         Kind::Lever | Kind::Button => inputs::attached_get_signal(state),
         Kind::PressurePlate => inputs::plate_signal(state),
@@ -305,6 +322,7 @@ pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Dir
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_direct_signal(state, d),
+        Kind::Inventory => inventory::get_direct_signal(state, d),
         Kind::DetectorRail => rail::detector_direct_signal(state, d),
         Kind::Lever | Kind::Button => inputs::attached_get_direct_signal(state, d),
         Kind::PressurePlate => inputs::plate_get_direct_signal(state, d),
@@ -340,6 +358,8 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::NoteBlock => leaves::note_neighbor_changed(level, state, pos),
         Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
         Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
+        Kind::Inventory if state.is(kinds().hopper) => inventory::hopper_check_powered(level, state, pos),
+        Kind::Inventory if state.block().name() == "crafter" => inventory::crafter_neighbor_changed(level, state, pos),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::neighbor_changed(level, state, pos, block, moved_by_piston),
         Kind::Door => actuator::door_neighbor_changed(level, state, pos, block),
         Kind::FenceGate => actuator::gate_neighbor_changed(level, state, pos),
@@ -361,6 +381,8 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::Torch => torch::update_shape(level, state, pos, d),
         Kind::NoteBlock => leaves::note_update_shape(level, state, pos, d),
         Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
+        Kind::Inventory if state.has("type") && state.block().name().ends_with("chest") => inventory::chest_update_shape(state, d, neighbor_state),
+        Kind::Inventory if state.block().name().ends_with("cake") => inventory::cake_update_shape(state, d, neighbor_state),
         Kind::PlainRule => plain::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
         Kind::Door => actuator::door_update_shape(level, state, pos, d, neighbor_state),
         Kind::FenceGate => actuator::gate_update_shape(level, state, pos, d, neighbor_state),
@@ -388,6 +410,7 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Torch => torch::on_place(level, state, pos),
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
+        Kind::Inventory if state.is(kinds().hopper) && !old.is(state.block()) => inventory::hopper_check_powered(level, state, pos),
         Kind::PlainRule => plain::on_place(level, state, pos),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::on_place(level, state, pos, old, moved_by_piston),
         Kind::Tnt => actuator::tnt_on_place(level, state, pos, old),
@@ -414,6 +437,7 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
         Kind::Diode => repeater::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::Observer => observer::affect_neighbors_after_removal(level, state, pos),
         Kind::Torch => torch::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::Inventory | Kind::Dispenser => inventory::affect_neighbors_after_removal(level, state, pos),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         // Containers.updateNeighboursAfterDestroy
         Kind::CreakingHeart => level.update_neighbour_for_output_signal(pos, state.block()),
@@ -461,6 +485,8 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::SculkSensor => crate::vibration::sensor_tick(level, state, pos),
         Kind::AmethystCluster => {}
         Kind::Shrieker => unimplemented!("a shrieker's tick (scheduled only by a shriek a player causes)"),
+        Kind::Inventory if state.block().name() == "crafter" => inventory::crafter_tick(level, pos),
+        Kind::Inventory => unimplemented!("scheduled tick of {}", state.block().name()),
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
@@ -503,6 +529,15 @@ pub fn pre_remove_side_effects(level: &mut Level, be: usize, _pos: BlockPos, _ol
     if level.be_arena[be].piston.is_some() {
         piston::final_tick(level, be);
     }
+    // Containers.dropContents, a jukebox's disc, a lectern's book: item entities. A shulker box
+    // keeps its contents (its override does nothing; its item is a loot drop).
+    let e = &level.be_arena[be];
+    if let Some(i) = e.inv.as_ref().filter(|i| !i.is_empty()) {
+        let lectern_without = i.kind == inventory::InvKind::Lectern && !e.state.get_bool("has_book");
+        if i.kind != inventory::InvKind::Shulker && !lectern_without {
+            level.items_dropped = true;
+        }
+    }
 }
 /// `instanceof BaseRailBlock`.
 pub fn is_rail(b: Block) -> bool {
@@ -518,17 +553,19 @@ pub fn new_block_entity(pos: BlockPos, state: BlockState) -> Option<BlockEntity>
     }
     let sculk = crate::vibration::is_sensor(state).then(Box::default);
     let command = (kind(state) == Kind::CommandBlock).then(|| actuator::CommandData::new(state.is(kinds().chain_command_block)));
-    Some(BlockEntity { pos, state, removed: false, piston: None, output: 0, item: 0, sculk, command })
+    Some(BlockEntity { sculk, command, ..BlockEntity::new(pos, state) })
 }
 /// BlockState.getTicker is non-null (on the server).
 pub fn has_ticker(state: BlockState) -> bool {
-    state.is(kinds().moving_piston) || crate::vibration::is_sensor(state)
+    state.is(kinds().moving_piston) || crate::vibration::is_sensor(state) || inventory::has_ticker(state)
 }
 pub fn tick_block_entity(level: &mut Level, be: usize, pos: BlockPos, state: BlockState) {
     if level.be_arena[be].piston.is_some() {
         piston::tick_moving(level, be, pos);
     } else if level.be_arena[be].sculk.is_some() {
         crate::vibration::tick_listener(level, be);
+    } else if level.be_arena[be].inv.is_some() {
+        inventory::tick(level, be, pos, state);
     } else {
         unimplemented!("block entity ticker for {}", state.block().name());
     }
