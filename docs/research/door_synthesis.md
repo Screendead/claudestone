@@ -267,8 +267,8 @@ least 6 where emptied).
 | k | Model | Result |
 |---|---|---|
 | 8, one draw (18^8 = 1.1e10 refills) | 1.74 M booleans, 6.3 M clauses, 0.49 M linear | found in 2,526 s on one worker, 5.4 GB peak (desktop): the original refill; passes the game (open 34, close 32, volume 81) |
-| 16 | 2.17 M booleans, 7.9 M clauses, 0.62 M linear | not run: by the sizes above it needs more than the 7 GB a desktop container may have |
-| 32 | 3.78 M booleans, 14.1 M clauses, 1.0 M linear | not run, for the same reason |
+| 16, one draw | 2.17 M booleans, 7.9 M clauses, 0.62 M linear | no answer in 3,000 s on one worker, 5.8 GB peak (desktop) |
+| 32 | 3.78 M booleans, 14.1 M clauses, 1.0 M linear | not run: an estimate from the two peaks above puts it past the 7 GB a desktop container may have |
 
 Keeping pistons out of the emptied cells does not help here (1.48 M, 1.94 M and 3.86 M booleans): the door's own
 ten pistons already make most cells movable, and the cells that blocks pass through have up to 25 entries, each
@@ -293,6 +293,11 @@ E.QQ.XN
 ```
 
 The routed door it is measured against is 8x4x1 = 32, open 12, close 10.
+
+Below 21, with every cell free: the 6x3 box (18) is infeasible at all ten doorway positions (19 to 603 s each
+on two workers, 3.6 to 3.9 GB; one position took 295 s in one run and 603 s in another).
+`scripts/synth_events_bounds.sh` runs every position of a box. The boxes of volume 20 (10x2, 5x4, 4x5, 2x10; 42
+positions) and the other boxes under 21 were not run, so there is no bound at 20 for the free class.
 
 **With a skeleton** the same question is small and fast. `--skeleton` pins, by rule, a sticky piston two cells out
 from each doorway cell on its own side and the parking cell between; `--wiring` keeps pistons out of every other
