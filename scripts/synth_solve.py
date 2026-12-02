@@ -71,7 +71,7 @@ def cmd_solve(a):
 def cmd_minimise(a):
     dw, dh = pair(a.door)
     d, results = door.minimise(dw, dh, a.open, a.close, max_area=a.max_area, seconds=a.seconds, conflicts=a.conflicts,
-                               mirror=a.mirror, build_seconds=a.build_seconds)
+                               mirror=a.mirror, build_seconds=a.build_seconds, min_w=a.min_w, min_h=a.min_h)
     unsat = [r for r in results if r["status"] == "unsat"]
     other = [r for r in results if r["status"] not in ("unsat", "sat")]
     print(f"{len(results)} instances: {len(unsat)} unsat, {len(other)} out of budget ({sorted({r['status'] for r in other})})")
@@ -107,6 +107,8 @@ def main():
             s.add_argument("--pins", help='cells fixed in advance: "x,y=KIND;x,y=KIND"')
         else:
             s.add_argument("--max-area", type=int, default=12)
+            s.add_argument("--min-w", type=int)
+            s.add_argument("--min-h", type=int)
             s.add_argument("--mirror", action="store_true")
     ap.add_argument("--stream", action="store_true", help="hand clauses to the solver as they are made instead of keeping them")
     ap.add_argument("--no-verify", action="store_true", help="return the solver's model without the redsim check (where redsim is not at hand)")
