@@ -3,6 +3,7 @@
 //! whose behaviour is fully ported, so a build using anything else can be refused.
 
 pub mod container;
+pub mod inputs;
 pub mod leaves;
 pub mod observer;
 pub mod piston;
@@ -42,6 +43,16 @@ pub enum Kind {
     Roots,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
+    Lever,
+    /// Every button: stone and polished blackstone stay pressed 20 ticks, wooden ones 30.
+    Button,
+    /// Every pressure plate, plain (powered) and weighted (power).
+    PressurePlate,
+    Target,
+    /// Waxed lightning rods and the oxidized one (the others age at random, so are refused).
+    LightningRod,
+    TripwireHook,
+    Tripwire,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -66,6 +77,8 @@ pub struct Kinds {
     pub composter: Block,
     pub mangrove_roots: Block,
     pub copper_bulbs: Vec<Block>,
+    pub tripwire: Block,
+    pub tripwire_hook: Block,
 }
 
 /// Blocks whose default BlockBehaviour is their whole redstone-relevant behaviour.
@@ -105,6 +118,10 @@ pub fn kinds() -> &'static Kinds {
         kind[b("composter").0 as usize] = Kind::Composter;
         kind[b("mangrove_roots").0 as usize] = Kind::Roots;
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
+        kind[b("lever").0 as usize] = Kind::Lever;
+        kind[b("target").0 as usize] = Kind::Target;
+        kind[b("tripwire_hook").0 as usize] = Kind::TripwireHook;
+        kind[b("tripwire").0 as usize] = Kind::Tripwire;
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
         }
@@ -118,6 +135,12 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::Plain; // SlabBlock's only override is for water
             } else if name.ends_with("_concrete") || name.ends_with("_stained_glass") {
                 kind[x] = Kind::Plain;
+            } else if name.ends_with("_button") {
+                kind[x] = Kind::Button;
+            } else if name.ends_with("_pressure_plate") {
+                kind[x] = Kind::PressurePlate;
+            } else if name.ends_with("lightning_rod") {
+                kind[x] = Kind::LightningRod; // supported() refuses the randomly ticking ones
             } else if name.ends_with("copper_bulb") {
                 kind[x] = Kind::CopperBulb; // supported() refuses the randomly ticking ones
             }
@@ -146,6 +169,8 @@ pub fn kinds() -> &'static Kinds {
             composter: b("composter"),
             mangrove_roots: b("mangrove_roots"),
             copper_bulbs: (0..crate::state::BLOCK_COUNT as u16).map(Block).filter(|x| x.name().ends_with("copper_bulb")).collect(),
+            tripwire: b("tripwire"),
+            tripwire_hook: b("tripwire_hook"),
         }
     })
 }
@@ -176,6 +201,11 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_signal(state, d),
+        Kind::Lever | Kind::Button => inputs::attached_get_signal(state),
+        Kind::PressurePlate => inputs::plate_signal(state),
+        Kind::Target => state.get_int("power"),
+        Kind::LightningRod => inputs::rod_get_signal(state),
+        Kind::TripwireHook => inputs::hook_get_signal(state),
         _ => 0,
     }
 }
@@ -186,6 +216,10 @@ pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Dir
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_direct_signal(state, d),
+        Kind::Lever | Kind::Button => inputs::attached_get_direct_signal(state, d),
+        Kind::PressurePlate => inputs::plate_get_direct_signal(state, d),
+        Kind::LightningRod => inputs::rod_get_direct_signal(state, d),
+        Kind::TripwireHook => inputs::hook_get_direct_signal(state, d),
         _ => 0,
     }
 }
@@ -228,6 +262,10 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::Torch => torch::update_shape(level, state, pos, d),
         Kind::NoteBlock => leaves::note_update_shape(level, state, pos, d),
         Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
+        Kind::Lever | Kind::Button => inputs::attached_update_shape(level, state, pos, d),
+        Kind::PressurePlate => inputs::plate_update_shape(level, state, pos, d),
+        Kind::TripwireHook => inputs::hook_update_shape(level, state, pos, d),
+        Kind::Tripwire => inputs::string_update_shape(state, d, neighbor_state),
         _ => state,
     }
 }
@@ -241,6 +279,9 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Torch => torch::on_place(level, state, pos),
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
+        Kind::Target => inputs::target_on_place(level, state, pos, old),
+        Kind::LightningRod => inputs::rod_on_place(level, state, pos, old),
+        Kind::Tripwire => inputs::string_on_place(level, state, pos, old),
         _ => {}
     }
 }
@@ -252,6 +293,11 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
         Kind::Diode => repeater::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::Observer => observer::affect_neighbors_after_removal(level, state, pos),
         Kind::Torch => torch::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::Lever | Kind::Button => inputs::attached_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::PressurePlate => inputs::plate_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::LightningRod => inputs::rod_affect_neighbors_after_removal(level, state, pos),
+        Kind::TripwireHook => inputs::hook_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::Tripwire => inputs::string_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         _ => {}
     }
 }
@@ -273,6 +319,13 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Dispenser => container::dispenser_tick(level, state, pos),
         Kind::Composter => container::composter_tick(level, state, pos),
         Kind::CopperBulb | Kind::Roots => {}
+        Kind::Button => inputs::button_tick(level, state, pos),
+        Kind::PressurePlate => inputs::plate_tick(level, state, pos),
+        Kind::Target => inputs::target_tick(level, state, pos),
+        Kind::LightningRod => inputs::rod_tick(level, state, pos),
+        Kind::TripwireHook => inputs::hook_tick(level, state, pos),
+        Kind::Tripwire => inputs::string_tick(level, pos),
+        Kind::Lever => {}
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
