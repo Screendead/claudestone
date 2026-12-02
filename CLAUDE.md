@@ -36,6 +36,7 @@ python -m scripts.look {trace <spec> <test> [--cells a,b] [--from T --to T] [--l
 python -m scripts.why <spec> [<test>] {"<question>",--cell x,y,z|name [--tick T] [--why-not],--first-diff <spec>}   # cause chain on redsim
 python -m scripts.duty <spec> [--test T] [--json FILE|-]   # each block's jobs (powers, conducts, supports, moved, ...); one-job blocks
 python -m tools.plane_door PICTURE.txt > <spec>.redstone.yaml   # a one-plane door spec (or sketch with holes) from a text picture of the plane
+python -m scripts.grade <spec> [--test T] [--all] [--json]   # a door's door_cycle trace against docs/rules: categories, ranking figures, implied categories, open points
 python -m scripts.patterns [<name> | --for <spec> | --score <spec>... | --check]   # the pattern book (docs/PATTERNS.md): multi-duty idioms, and which fit a spec's one-job blocks
 python -m scripts.why_check --sat dsatN <spec>...   # redsim's causal log against the microscope's update order
 python -m scripts.timing <spec> [--test T] [--png F] [--extract F.json | --edit "x,y,z: 26->28; ..." | --schedule F.json | --trace]   # tick chart of piston firings; replay an edited firing schedule (redsim)
