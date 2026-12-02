@@ -7,6 +7,7 @@ pub mod container;
 pub mod inventory;
 pub mod inputs;
 pub mod leaves;
+pub mod liquid;
 pub mod observer;
 pub mod piston;
 pub mod plain;
@@ -49,6 +50,12 @@ pub enum Kind {
     Inventory,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
+    /// Water and lava blocks (LiquidBlock).
+    Liquid,
+    /// Cauldrons: plain blocks with a comparator output (liquid.rs).
+    Cauldron,
+    BubbleColumn,
+    Sponge,
     /// Shapes, support, gravity, scaffolding and paths: `plain::rule` says which.
     PlainRule,
     /// RailBlock, PoweredRailBlock (powered and activator rails) and DetectorRailBlock.
@@ -163,6 +170,23 @@ pub fn kinds() -> &'static Kinds {
         kind[b("composter").0 as usize] = Kind::Composter;
         kind[b("mangrove_roots").0 as usize] = Kind::Roots;
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
+        kind[b("water").0 as usize] = Kind::Liquid;
+        kind[b("lava").0 as usize] = Kind::Liquid;
+        kind[b("bubble_column").0 as usize] = Kind::BubbleColumn;
+        kind[b("sponge").0 as usize] = Kind::Sponge;
+        for n in ["wet_sponge", "soul_sand", "magma_block"] {
+            kind[b(n).0 as usize] = Kind::Plain; // bubble columns come from the water above them (liquid.rs)
+        }
+        kind[b("powder_snow").0 as usize] = Kind::Plain; // its behaviour is all entities, but for pickupBlock (liquid.rs)
+        for x in 0..crate::state::BLOCK_COUNT {
+            let name = Block(x as u16).name();
+            if name.ends_with("_chain") || name.ends_with("copper_grate") {
+                kind[x] = Kind::Plain; // ChainBlock and WaterloggedTransparentBlock: waterlogging only (liquid.rs)
+            }
+        }
+        for n in ["cauldron", "water_cauldron", "lava_cauldron", "powder_snow_cauldron"] {
+            kind[b(n).0 as usize] = Kind::Cauldron;
+        }
         for n in ["end_portal_frame", "respawn_anchor", "beehive", "bee_nest"] {
             kind[b(n).0 as usize] = Kind::Inventory;
         }
@@ -268,15 +292,17 @@ pub fn kind(state: BlockState) -> Kind {
 }
 
 /// Whether the simulator ports this block's behaviour completely. Randomly ticking states are
-/// refused: the harness runs random_tick_speed 3, and random ticks are not modelled. So are
-/// waterlogged ones: fluids are not modelled. So are plain blocks with a dynamic shape, whose
-/// support the tables (read with an empty level) may not hold.
+/// refused: the harness runs random_tick_speed 3, and random ticks are not modelled; lava is the
+/// exception, since its random tick needs a player nearby (fluid.rs). So are plain blocks with a
+/// dynamic shape, whose support the tables (read with an empty level) may not hold; powder snow's
+/// shape depends only on the collision context. Waterlogged states are admitted block by block
+/// (liquid::waterlogged_ported).
 pub fn supported(state: BlockState) -> bool {
     kind(state) != Kind::Unported
         && actuator::supported(state)
-        && !(kind(state) == Kind::Plain && state.has_dynamic_shape())
-        && !state.is_randomly_ticking()
-        && (state.get("waterlogged") != Some("true") || kind(state) == Kind::Roots)
+        && !(kind(state) == Kind::Plain && state.has_dynamic_shape() && state.block().name() != "powder_snow")
+        && (!state.is_randomly_ticking() || kind(state) == Kind::Liquid)
+        && (state.get("waterlogged") != Some("true") || liquid::waterlogged_ported(state))
 }
 
 /// Whether every game event the block can raise without entities is ported, so a sculk sensor
@@ -358,6 +384,8 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::NoteBlock => leaves::note_neighbor_changed(level, state, pos),
         Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
         Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
+        Kind::Liquid => liquid::liquid_on_place(level, state, pos),
+        Kind::Sponge => liquid::sponge_try_absorb(level, pos),
         Kind::Inventory if state.is(kinds().hopper) => inventory::hopper_check_powered(level, state, pos),
         Kind::Inventory if state.block().name() == "crafter" => inventory::crafter_neighbor_changed(level, state, pos),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::neighbor_changed(level, state, pos, block, moved_by_piston),
@@ -373,7 +401,12 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
 }
 
 pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_pos: BlockPos, neighbor_state: BlockState) -> BlockState {
+    if crate::fluid::water_tick_first(state) {
+        liquid::schedule_if_waterlogged(level, state, pos);
+    }
     match kind(state) {
+        Kind::Liquid => liquid::liquid_update_shape(level, state, pos, d, neighbor_state),
+        Kind::BubbleColumn => liquid::bubble_column_update_shape(level, state, pos, d, neighbor_state),
         Kind::RedstoneWire => wire::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
         Kind::PistonHead => piston::head_update_shape(level, state, pos, d),
         Kind::Diode => repeater::update_shape(level, state, pos, d, neighbor_state),
@@ -390,8 +423,13 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::BigDripleaf => actuator::leaf_update_shape(level, state, pos, d, neighbor_state),
         Kind::DripleafStem => actuator::stem_update_shape(level, state, pos, d),
         Kind::CreakingHeart => actuator::creaking_heart_update_shape(level, state, pos),
-        // PotentSulfurBlock.validBlockState: no water source above (fluids are refused), so dry.
-        Kind::PotentSulfur => state,
+        // PotentSulfurBlock.validBlockState: dry without a water source above; with one it wakes.
+        Kind::PotentSulfur => {
+            if level.get_fluid_state(pos.above()).fluid == crate::fluid::Fluid::Water {
+                unimplemented!("potent sulfur under water at {pos:?}");
+            }
+            state
+        }
         Kind::Lever | Kind::Button => inputs::attached_update_shape(level, state, pos, d),
         Kind::PressurePlate => inputs::plate_update_shape(level, state, pos, d),
         Kind::TripwireHook => inputs::hook_update_shape(level, state, pos, d),
@@ -410,6 +448,8 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Torch => torch::on_place(level, state, pos),
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
+        Kind::Liquid => liquid::liquid_on_place(level, state, pos),
+        Kind::Sponge if !old.is(state.block()) => liquid::sponge_try_absorb(level, pos),
         Kind::Inventory if state.is(kinds().hopper) && !old.is(state.block()) => inventory::hopper_check_powered(level, state, pos),
         Kind::PlainRule => plain::on_place(level, state, pos),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::on_place(level, state, pos, old, moved_by_piston),
@@ -467,6 +507,10 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Leaves => leaves::leaves_tick(level, state, pos),
         Kind::Dispenser => container::dispenser_tick(level, state, pos),
         Kind::Composter => container::composter_tick(level, state, pos),
+        Kind::Liquid => liquid::liquid_tick(level, state, pos),
+        Kind::BubbleColumn => liquid::bubble_column_tick(level, state, pos),
+        Kind::Sponge => {}
+        Kind::Cauldron => unimplemented!("a cauldron's tick (pointed dripstone filling it)"),
         Kind::PlainRule => plain::tick(level, state, pos),
         Kind::DetectorRail => rail::detector_tick(level, state, pos),
         Kind::CopperBulb | Kind::Roots | Kind::Rail | Kind::PoweredRail => {}

@@ -291,10 +291,9 @@ fn delay_after_place(state: BlockState) -> i32 {
     if state.block().name() == "dragon_egg" { 5 } else { 2 }
 }
 
-/// ConcretePowderBlock.canSolidify: the state's fluid is water. Only a waterlogged state can
-/// hold one here (water itself is not ported).
+/// ConcretePowderBlock.canSolidify: the state's fluid is water.
 fn can_solidify(s: BlockState) -> bool {
-    s.get("waterlogged") == Some("true")
+    crate::fluid::FluidState::of(s).is_water()
 }
 
 /// ConcretePowderBlock.touchesLiquid, with its first read of the block's own cell.

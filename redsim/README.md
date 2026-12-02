@@ -13,7 +13,13 @@ run against the real classes).
   `classes.rs` from `tools/gen_classes.py`: each block's class and the behaviour methods its
   classes override (read by reflection from the real classes), the block tags the ported code
   reads (from the jar's tag files: a bare Bootstrap binds none), and per-state isSolid,
-  canBeReplaced, liquid, dynamic shape and WallBlock's cover tests.
+  canBeReplaced, liquid, dynamic shape and WallBlock's cover tests;
+  `fluid_generated.rs` from `tools/gen_fluids.py` (each state's fluid state, isSolid, replaceable,
+  LiquidBlockContainer/canPlaceLiquid, collision boxes and the face slices canPassThroughWall
+  compares, the jar's fluid tags, and which states' updateShape schedules a water tick first).
+- `src/fluid.rs`: FlowingFluid, WaterFluid and LavaFluid (overworld, default game rules): fluid
+  ticks in their own LevelTicks after block ticks, getNewLiquid, spread, getSpread with the slope
+  search, canPassThroughWall (a moving piston's shape from its block entity), source formation.
 - `src/level.rs`: Level.setBlock, LevelChunk.setBlockState side effects, block entities and
   ticker wrappers, block events, the tick loop in ServerLevel.tick's order, SignalGetter.
 - `src/updater.rs`: CollectingNeighborUpdater. `src/ticks.rs`: LevelTicks (equivalent order).
@@ -34,9 +40,8 @@ run against the real classes).
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
   resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator;
   observer; leaves (distance), logs, trapdoors;
-  `container.rs`: dispensers (water and empty buckets into mangrove roots, whose fluid ticks
-  are not run since a full-shape waterlogged block never spreads; shulker boxes placed into
-  air; glowstone into a respawn anchor), composters, waxed copper bulbs;
+  `container.rs`: dispensers (buckets by liquid.rs; shulker boxes placed into air; glowstone
+  into a respawn anchor), composters, waxed copper bulbs;
   `inventory.rs`: every block entity with an inventory (chests single and double, trapped
   chests, barrels, all shulker boxes, dispensers, droppers, hoppers, furnaces, blast furnaces,
   smokers, brewing stands, crafters, decorated pots, chiseled bookshelves, jukeboxes, lecterns)
@@ -88,9 +93,24 @@ run against the real classes).
   each way, along slopes and to a flat rail one block lower; the detector rail as a block: signal 15 all round and
   hard power down while powered, comparator reading 0, and its check, which with no minecart
   only ever switches it off). Minecarts are entities and are not modelled.
-  Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
-  waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
-  behaves as a plain block, so don't trust a raw Level run with one.
+  `liquid.rs`: water and lava blocks (LiquidBlock: spread scheduling, obsidian/cobblestone/
+  basalt, the bubble-column check), waterlogging (SimpleWaterloggedBlock.placeLiquid and
+  pickupBlock), cauldron comparator outputs, bucket dispensing (water, lava, powder snow, empty
+  bucket; a stack of more than one refused), bubble columns, sponges (concrete powder is
+  plain.rs's, hardening on real water now). Soul sand, magma,
+  wet sponges, powder snow, chains and copper grates are plain. Lava is admitted although it ticks
+  at random: its random tick lights fires only near a player, and satellites have none.
+  A waterlogged state is admitted when its block is ported and its updateShape schedules the
+  water tick first thing (`fluid::water_tick_first`, read from the declaring class): blocks::
+  update_shape schedules it, so a block's own port must not.
+  Removal (removeBlock, destroyBlock) leaves the block's fluid, as the game does.
+  Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking states, but
+  below SimRig (Fixture::load, Level) an unported block silently behaves as a plain block, so
+  don't trust a raw Level run with one. Not ported in this family: kelp and seagrass (a broken
+  kelp top gets a random age), waterlogged ladders, hanging roots, coral, dripleaves and sea
+  pickles (their water tick comes after a survival check), candles and campfires taking water,
+  rain and dripstone filling cauldrons (random). Water washing a block counts as dropping items
+  (Level::items_dropped), so a hopper that could take them is refused.
 - `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them;
   `setblock_nbt` loads block-entity NBT as BlockInput.place does (setChanged when the saved
   data changed), and `clone` copies it as CloneCommands does. `src/nbt.rs`: the SNBT they use.
@@ -110,12 +130,20 @@ run against the real classes).
   (profile `containers` in `redstone/oracle/generate.py`).
 - `tools/gen_signal_specs.py`: writes the `container_signal_*` mechanics specs;
   `tools/server_traces.sh`: runs specs on a satellite, one test per process, with dense traces.
-- `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties).
+- `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties;
+  `fluids`: per-state fluid tables).
+- `py/oracle_specs.py`: library spec tests as differential-harness cases (every cell of the box on
+  every tick), judged with `py/oracle_subject.py`, which lays the world's floor under a box on
+  the surface. The `fluids` profile of
+  redstone/oracle/generate.py walls each case in obsidian so its water stays in its box.
+- `tools/expand_checks.py`: turns a spec test's waits into a check of every cell that changes,
+  in the tick before and the tick it changes, from redsim's prediction, for the server to judge.
 
 ## Regenerate and check (all seconds; run from redsim/, the repo's server/ beside it)
     ./check.sh                       # cargo test at low priority; the pre-commit hook runs it
     jvm/run.sh hash 100000 20261201 target/oracle/hash.txt
     jvm/run.sh states target/oracle/states.tsv
+    jvm/run.sh fluids target/oracle/fluids.tsv && python3 tools/gen_fluids.py
     (cd target/reports && java -DbundlerMainClass=net.minecraft.data.Main -jar ../../../server/server.jar --reports --output .)
     python3 tools/gen_states.py
     python3 tools/gen_items.py      # src/items.rs, from the reports and the server jar's data
@@ -125,6 +153,9 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
+    (cd py && REDSIM_PLOT=mechanics_6 ../../.venv/bin/python run_specs.py <spec>...)   # traces taken with REDSTONE_PLOT=mechanics_6
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --profile fluids --sats dsat2)
+    (cd py && ../../.venv/bin/python oracle_specs.py --sats dsat2 <spec>...)
     REDSTONE_PLOT=mechanics_3 py/run_specs.py <spec>...   # a mechanics spec whose traces were taken in that plot
     python -m scripts.oracle fuzz --profile rails --seed N --count N --sats dsatN --judge-here redsim/py/subject.py
                                      # random planar cases on a satellite, every cell of every tick judged here
@@ -182,6 +213,26 @@ run against the real classes).
   no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
   inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
   way (a wall bell beside a moving piston base) was fixed first.
+- Fluids (2026-12-02, after merging containers, rails, sculk and plain shapes): ten mechanics
+  specs (water spread and sources, washing redstone away, waterlogged slabs and trapdoors, lava
+  and water, cauldron levels, bucket dispensers, pistons and water, bubble columns, sponges,
+  concrete powder), 32 tests, run on dsat2 in mechanics_6 (`REDSIM_PLOT=mechanics_6`): each
+  test checks every cell that changes in the tick before and the tick it changes, run_specs
+  matches every frame, and `py/oracle_specs.py` finds every cell of each build's box (grown by 2)
+  the same on every tick in all 32 (the trapdoor test first leaked water past its build, and
+  out of its showroom slot on main; its pocket is now closed). Two more specs prove on the
+  server what redsim refuses: lava lights no fire with no player near (and does with the radius
+  rule off), and a dispenser's empty bucket leaves a full cauldron full and drops as an item.
+  Oracle `fluids` profile, seeds 1-5, 2,500 cases on dsat2: 2,387 match every captured cell of
+  every frame (152,500 frames), 113 refused (a bucket dispensed as an item 97, a falling
+  powder or scaffolding 16), no mismatch (oracle/results/redsim_fluids_*.json); a cell turns
+  to water or lava in 1,470 of them, obsidian, cobblestone or stone appears in 183, a bubble
+  column in 17. On the same build, one seed of the neighbouring profiles: containers 250 the
+  same, inputs 500, actuators 499 and 1 refused, no mismatch.
+- Whole library with fluids (`--all-supported`, traces of this checkout, then the containers,
+  plain shapes, inputs and actuators checkouts', then main's): 2301 tests agree, none disagree,
+  none differ in frames; 933 match every frame, 1368 compare their verdict only. Every test that
+  agreed on 2026-12-01 still agrees.
 - Sculk (2026-12-02): the five sculk mechanics specs that need no entity (strength by
   distance, the tuned sensor's filter, amethyst relay, note block and trapdoor frequencies,
   wool occlusion) plus two new ones (block events heard, the inert shrieker), and the amethyst
@@ -210,3 +261,17 @@ run against the real classes).
   2205 tests agree, none disagree, none differ in frames; 847 match every frame, 1358 compare
   their verdict only. The containers fuzz above was rerun on this build: the same 1,986, 14
   refused, none differing.
+- Integration check after all six families merged (2026-12-02, master at fdeb409): check.sh
+  passes. `--all-supported` used to skip every spec whose palette carries block-entity NBT
+  (comparators with OutputSignal, filled containers: 138 specs, 640 tests, the `container_*`
+  specs among them), because it asked `Sim.supported` with the NBT still on the state; it now
+  strips it as SimRig does. Against the main checkout's traces: 2216 tests agree without them and
+  458 more with them (173 of those refused), so 2674 agree, none disagree, none differ in frames
+  (1013 match every frame). Piston tier: 281 agree, 277 match every frame, none differ; 30 refused.
+- Fresh seeds on the merged build, every profile with the new blocks, on dsat1-6
+  (oracle/results/redsim_*_30x.json, _31x, _32x): 5,538 cases. containers 1,000 (994 the same, 6
+  refused: two filled dispenser slots, cookable furnace items, items dispensed as entities),
+  fluids 1,000 (955, 45 refused: buckets dispensed as items 35, falling blocks 10), plain 750
+  (743, 7 refused: walls under moving blocks, a dragon egg falling, a moving iron trapdoor's
+  shape), actuators 750, inputs 750, rails 500, rail_floor 500, sculk 288 all the same. No
+  mismatch.

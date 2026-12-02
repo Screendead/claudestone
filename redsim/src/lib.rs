@@ -6,6 +6,7 @@ pub mod cause;
 pub mod commands;
 pub mod core;
 pub mod fixture;
+pub mod fluid;
 pub mod items;
 pub mod javahash;
 pub mod level;

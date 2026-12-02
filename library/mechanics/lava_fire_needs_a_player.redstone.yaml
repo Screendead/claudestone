@@ -1,0 +1,119 @@
+name: lava_fire_needs_a_player
+description: Lava's random tick lights fires only within fire_spread_radius_around_player (128) of a player. On a satellite, with no player, lava in a pit ringed by wool lights nothing in 200 ticks even at random_tick_speed 1000; with the radius rule at -1 (anywhere) the same lava sets fire around it. The lava is placed by setblock and removed afterwards (the control's fire with it), so the showroom copy holds neither. Run it on a satellite only.
+traits: [pistonless, entityless, lightless]
+palette:
+  .: air
+  S: stone
+  W: white_wool
+layers:
+  0: |
+    SSSSS
+    SSSSS
+    SSSSS
+    SSSSS
+    SSSSS
+  1: |
+    SSSSS
+    SSSSS
+    SS.SS
+    SSSSS
+    SSSSS
+  2: |
+    .....
+    ..W..
+    .W.W.
+    ..W..
+    .....
+tests:
+- name: no fire without a player near
+  settle: 4
+  steps:
+  - run: gamerule random_tick_speed 1000
+  - run: setblock ~2 ~1 ~2 lava
+  - wait: 200
+  - check: unless block ~0 ~2 ~0 fire
+  - check: unless block ~0 ~2 ~1 fire
+  - check: unless block ~0 ~2 ~2 fire
+  - check: unless block ~0 ~2 ~3 fire
+  - check: unless block ~0 ~2 ~4 fire
+  - check: unless block ~0 ~3 ~0 fire
+  - check: unless block ~0 ~3 ~1 fire
+  - check: unless block ~0 ~3 ~2 fire
+  - check: unless block ~0 ~3 ~3 fire
+  - check: unless block ~0 ~3 ~4 fire
+  - check: unless block ~0 ~4 ~0 fire
+  - check: unless block ~0 ~4 ~1 fire
+  - check: unless block ~0 ~4 ~2 fire
+  - check: unless block ~0 ~4 ~3 fire
+  - check: unless block ~0 ~4 ~4 fire
+  - check: unless block ~1 ~2 ~0 fire
+  - check: unless block ~1 ~2 ~1 fire
+  - check: unless block ~1 ~2 ~3 fire
+  - check: unless block ~1 ~2 ~4 fire
+  - check: unless block ~1 ~3 ~0 fire
+  - check: unless block ~1 ~3 ~1 fire
+  - check: unless block ~1 ~3 ~2 fire
+  - check: unless block ~1 ~3 ~3 fire
+  - check: unless block ~1 ~3 ~4 fire
+  - check: unless block ~1 ~4 ~0 fire
+  - check: unless block ~1 ~4 ~1 fire
+  - check: unless block ~1 ~4 ~2 fire
+  - check: unless block ~1 ~4 ~3 fire
+  - check: unless block ~1 ~4 ~4 fire
+  - check: unless block ~2 ~2 ~0 fire
+  - check: unless block ~2 ~2 ~2 fire
+  - check: unless block ~2 ~2 ~4 fire
+  - check: unless block ~2 ~3 ~0 fire
+  - check: unless block ~2 ~3 ~1 fire
+  - check: unless block ~2 ~3 ~2 fire
+  - check: unless block ~2 ~3 ~3 fire
+  - check: unless block ~2 ~3 ~4 fire
+  - check: unless block ~2 ~4 ~0 fire
+  - check: unless block ~2 ~4 ~1 fire
+  - check: unless block ~2 ~4 ~2 fire
+  - check: unless block ~2 ~4 ~3 fire
+  - check: unless block ~2 ~4 ~4 fire
+  - check: unless block ~3 ~2 ~0 fire
+  - check: unless block ~3 ~2 ~1 fire
+  - check: unless block ~3 ~2 ~3 fire
+  - check: unless block ~3 ~2 ~4 fire
+  - check: unless block ~3 ~3 ~0 fire
+  - check: unless block ~3 ~3 ~1 fire
+  - check: unless block ~3 ~3 ~2 fire
+  - check: unless block ~3 ~3 ~3 fire
+  - check: unless block ~3 ~3 ~4 fire
+  - check: unless block ~3 ~4 ~0 fire
+  - check: unless block ~3 ~4 ~1 fire
+  - check: unless block ~3 ~4 ~2 fire
+  - check: unless block ~3 ~4 ~3 fire
+  - check: unless block ~3 ~4 ~4 fire
+  - check: unless block ~4 ~2 ~0 fire
+  - check: unless block ~4 ~2 ~1 fire
+  - check: unless block ~4 ~2 ~2 fire
+  - check: unless block ~4 ~2 ~3 fire
+  - check: unless block ~4 ~2 ~4 fire
+  - check: unless block ~4 ~3 ~0 fire
+  - check: unless block ~4 ~3 ~1 fire
+  - check: unless block ~4 ~3 ~2 fire
+  - check: unless block ~4 ~3 ~3 fire
+  - check: unless block ~4 ~3 ~4 fire
+  - check: unless block ~4 ~4 ~0 fire
+  - check: unless block ~4 ~4 ~1 fire
+  - check: unless block ~4 ~4 ~2 fire
+  - check: unless block ~4 ~4 ~3 fire
+  - check: unless block ~4 ~4 ~4 fire
+  finally:
+  - gamerule random_tick_speed 3
+  - setblock ~2 ~1 ~2 air
+- name: control fire anywhere with the radius rule off
+  settle: 4
+  steps:
+  - run: gamerule random_tick_speed 1000
+  - run: gamerule fire_spread_radius_around_player -1
+  - run: setblock ~2 ~1 ~2 lava
+  - wait: 200
+  - run: fill ~-3 ~0 ~-3 ~7 ~8 ~7 air replace fire
+  finally:
+  - gamerule random_tick_speed 3
+  - gamerule fire_spread_radius_around_player 128
+  - setblock ~2 ~1 ~2 air

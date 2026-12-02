@@ -6,7 +6,7 @@ Combinations of these where one block does several jobs are in `docs/PATTERNS.md
 
 Conventions: `gt` is a game tick; `+N` means N gt after the stimulus. "Strong" power is hard power from a block driven by a repeater, torch, etc.; "weak" power is what dust or a comparator gives a block it points into. Statements marked "inferred" or "not tested" in an entry were not proven; treat them as leads only. Unless an entry says otherwise, measurements were made by command-placed blocks, so player-only interactions (right-click, shearing, page turns) are usually not covered.
 
-Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; 16 Power sources and player inputs, set by command; 17 Doors, gates, bells, heads and other actuators; 18 Plain blocks, shapes and support; then Build ideas.
+Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; 16 Power sources and player inputs, set by command; 17 Doors, gates, bells, heads and other actuators; 18 Plain blocks, shapes and support; 19 Fluids, waterlogging and cauldrons; then Build ideas.
 
 ---
 
@@ -976,6 +976,72 @@ All of these are ported in redsim and match the server frame for frame (Docker s
 **Verdict:** confirmed
 **Behaviour:** Above a dust that steps up onto stone, persistent leaves, an observer or tinted glass do not cut the step (it carries both ways); stone does. Dust cannot lie on leaves (their support shape is empty) and breaks when its step becomes leaves. An observer as the step carries power up only, as glass does.
 **Use:** Leaves, observers and tinted glass are safe caps over a dust riser; an observer can be the step of a one-way dust diode.
+
+---
+
+## 19. Fluids, waterlogging and cauldrons
+
+Each test here places its fluid with `setblock` and checks every cell of the build that changes, in the tick before and the tick it changes (the checks are written from redsim's prediction by `redsim/tools/expand_checks.py`; the server judges them). Ticks count from the setblock or pulse.
+
+### water_spread_rules
+**Verdict:** confirmed
+**Behaviour:** A water source on stone spreads one cell every 5 gt: level 1 at +5, 2 at +10, ... 7 at +35, then stops. Removing the source dries the flow back one cell per 5 gt from the source end. Two sources two apart on a solid floor make the cell between them a source at +5, their first spread; over a hole (air under that cell) it becomes flowing water (level 1) and falls into the hole at +10. A source in a channel with drops 3 cells west and 4 east flows only west: flowing water heads only for the nearest way down within 4 cells (slope search).
+**Use:** Timing for water-driven contraptions (5 gt per cell); infinite-source rules; a hole steers a flow.
+
+### water_washes_redstone
+**Verdict:** confirmed
+**Behaviour:** Flowing water replaces dust, a repeater and a redstone torch the tick it reaches their cell (they are in `washed_away_by_fluids`); the removal updates their neighbours, and lamps they powered go dark 4 gt later.
+**Use:** Water as a one-shot redstone breaker; keep fluids away from wiring.
+
+### waterlogged_slab_trapdoor_flow
+**Verdict:** confirmed
+**Behaviour:** A waterlogged slab, top or bottom, is a water source to its sides: a side face of a half slab is half open, so water passes (from +5 like any source). Flowing water stops at a dry slab and never waterlogs it (only a source fills a waterloggable block). A closed waterlogged bottom trapdoor leaks through its open side faces; powering it open closes that face and the leak dries back; a trapdoor schedules its water tick on every power change.
+**Use:** Waterlogged slabs as hidden water sources; a trapdoor as a powered water valve.
+
+### lava_meets_water
+**Verdict:** confirmed
+**Behaviour:** Lava (overworld) spreads one cell per 30 gt and two levels a cell (3 cells from a source). Water flowing into a lava source turns it to obsidian; flowing lava touching water turns to cobblestone; lava falling onto water makes stone in the water's cell. All on the lava block's neighbour update or its spread tick.
+**Use:** Block generators; lava is 6x slower than water. Inferred from the code, not tested: lava's random tick starts fires only within `fire_spread_radius_around_player` (128) of a player.
+
+### cauldron_comparator_levels
+**Verdict:** confirmed
+**Behaviour:** A comparator reads an empty cauldron 0, water and powder snow cauldrons their level 1..3, and a lava cauldron 3, directly or through a solid block behind it; the comparator changes 2 gt after the cauldron is set.
+**Use:** Item-free analog constants 1..3; a dispenser or player changing the level is an analog input.
+
+### dispenser_buckets
+**Verdict:** confirmed
+**Behaviour:** Pulsed, a dispenser holding a water or lava bucket places a source in front of it at +4 (it keeps the empty bucket), or waterlogs a slab there; the next pulse's empty bucket takes the source back (or dries the slab) at +4. A powder snow bucket places powder snow into air, and the empty bucket takes it back.
+**Use:** A two-pulse fluid valve; a toggleable source for water-driven designs.
+
+### piston_water_interactions
+**Verdict:** confirmed
+**Behaviour:** A piston pushing a block into a water source destroys the water (fluids pop when pushed) and the flow around it dries back. A pushed waterlogged slab lands dry and leaves no water behind. A sticky piston pulling its block out of a channel lets water flow into the cell.
+**Use:** Pistons as water gates; waterlogged blocks lose their water when moved.
+
+### bubble_column_rules
+**Verdict:** confirmed
+**Behaviour:** A column of water sources over soul sand becomes an upward bubble column (`drag=false`), over magma a downward one (`drag=true`), 20 gt after the bottom water is placed: the water block schedules a block tick when soul sand or magma is under it. Replacing the soul sand turns the column back to water 5 gt later (the column's own tick). Flowing water hosts no column.
+**Use:** Item and entity elevators start 1 s after the water is placed; a piston swapping the base block switches a column within 5 gt.
+
+### sponge_absorbs_water
+**Verdict:** confirmed
+**Behaviour:** A sponge placed in water takes every water cell it reaches within 6 steps (65 cells at most): sources, flowing water, and waterlogged blocks, which it dries; then it becomes a wet sponge. A dry sponge already in place absorbs the moment water flows up to it, on the neighbour update.
+**Use:** A one-shot water eraser; a sponge in a channel stops a flow.
+
+### lava_fire_needs_a_player
+**Verdict:** confirmed
+**Behaviour:** Lava in a stone pit ringed by wool, at random_tick_speed 1000 for 200 gt on a satellite with no player online, lights no fire in any cell around it. With `fire_spread_radius_around_player` at -1 (anywhere) the same lava sets fire around it within the same 200 gt. So lava's random tick lights fires only within 128 blocks of a player (the rule's default).
+**Use:** On an unattended server lava beside wood is safe; near a player it is not. A simulator that leaves lava's random tick out is exact only with no player near.
+
+### basalt_and_bucket_at_cauldron
+**Verdict:** confirmed
+**Behaviour:** Lava set over soul soil with blue ice beside it becomes basalt at once (on placement). A dispenser's empty bucket facing a full water cauldron does not take its water: the cauldron stays at level 3 and the bucket drops as an item (filling a bucket from a cauldron is a player interaction only).
+**Use:** Basalt generators need no flow. Emptying a cauldron by redstone needs another way (a player, or replacing the block).
+
+### concrete_powder_hardens
+**Verdict:** confirmed
+**Behaviour:** Concrete powder turns to concrete when water reaches its side or top, on its shape update, the tick the water arrives. Water under it (a waterlogged top slab) does not harden it; powder on a solid floor stays (its fall check, 2 gt after any update, finds nothing free below).
+**Use:** Water-triggered block conversion (powder to a solid conductor).
 
 ---
 

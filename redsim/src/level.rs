@@ -5,10 +5,11 @@
 //!
 //! Assumptions, each asserted or documented where it applies: every chunk is loaded and
 //! block-ticking (the harness force-loads its plot), redstone experiments are off (so
-//! Orientation is always null), no fluids, no entities, the world is not frozen while a tick runs.
+//! Orientation is always null), no entities, the world is not frozen while a tick runs.
 
 use crate::blocks;
 use crate::core::{BlockPos, Direction};
+use crate::fluid::{Fluid, FluidState};
 use crate::state::{Block, BlockState};
 use crate::ticks::{LevelTicks, TickPriority};
 use crate::updater::NeighborUpdater;
@@ -104,6 +105,7 @@ pub struct Level {
     pub block_events: VecDeque<BlockEventData>,
     block_event_set: HashSet<BlockEventData>,
     pub block_ticks: LevelTicks,
+    pub fluid_ticks: LevelTicks<Fluid>,
     /// Every block entity ever created; LevelChunk.blockEntities maps positions into it.
     pub be_arena: Vec<BlockEntity>,
     pub block_entities: HashMap<BlockPos, usize>,
@@ -234,6 +236,7 @@ impl Level {
             block_events: VecDeque::new(),
             block_event_set: HashSet::new(),
             block_ticks: LevelTicks::default(),
+            fluid_ticks: LevelTicks::default(),
             be_arena: Vec::new(),
             block_entities: HashMap::new(),
             tickers_in_level: HashMap::new(),
@@ -285,6 +288,11 @@ impl Level {
             Some(s) => BlockState(s.states[local_index(p)]),
             None => BlockState::AIR,
         }
+    }
+
+    /// Level.getFluidState.
+    pub fn get_fluid_state(&self, p: BlockPos) -> FluidState {
+        FluidState::of(self.get_block_state(p))
     }
 
     /// LevelChunk.setBlockState: the old state, or None when nothing changed.
@@ -507,19 +515,22 @@ impl Level {
         self.set_block(pos, state, flags::UPDATE_ALL, flags::UPDATE_LIMIT)
     }
 
-    /// Level.removeBlock (no fluids).
+    /// Level.removeBlock: the block's fluid stays.
     pub fn remove_block(&mut self, pos: BlockPos, moved_by_piston: bool) -> bool {
-        self.set_block(pos, BlockState::AIR, 3 | if moved_by_piston { 64 } else { 0 }, flags::UPDATE_LIMIT)
+        let legacy = self.get_fluid_state(pos).create_legacy_block();
+        self.set_block(pos, legacy, 3 | if moved_by_piston { 64 } else { 0 }, flags::UPDATE_LIMIT)
     }
 
     /// Level.destroyBlock: drops are entities, out of scope, but a hopper must not run after one.
+    /// The block's fluid stays.
     pub fn destroy_block(&mut self, pos: BlockPos, drop: bool, update_limit: i32) -> bool {
         let state = self.get_block_state(pos);
         if state.is_air() {
             return false;
         }
         self.items_dropped |= drop && self.block_drops;
-        let destroyed = self.set_block(pos, BlockState::AIR, 3, update_limit);
+        let legacy = FluidState::of(state).create_legacy_block();
+        let destroyed = self.set_block(pos, legacy, 3, update_limit);
         if destroyed {
             crate::vibration::game_event(self, crate::vibration::Ev::BlockDestroy, pos, Some(state));
         }
@@ -582,6 +593,13 @@ impl Level {
             self.cause_schedule(pos, block, delay, priority as i32, sub, dropped);
         }
         self.block_ticks.schedule(block, pos, t, priority, sub);
+    }
+
+    /// LevelAccessor.scheduleTick(pos, fluid, delay): the same sub-tick counter as block ticks.
+    pub fn schedule_fluid_tick(&mut self, pos: BlockPos, fluid: Fluid, delay: i32, priority: TickPriority) {
+        let sub = self.next_sub_tick_count();
+        let t = self.game_time + delay as i64;
+        self.fluid_ticks.schedule(fluid, pos, t, priority, sub);
     }
 
     pub fn has_scheduled_tick(&self, pos: BlockPos, block: Block) -> bool {
@@ -693,7 +711,18 @@ impl Level {
                 }
             }
             self.block_ticks.cleanup_after_tick();
-            // fluidTicks.tick: no fluids are modelled; a build with fluids is refused at load.
+            let ticks = self.fluid_ticks.collect(t, 65536);
+            for (pos, fluid) in ticks {
+                self.fluid_ticks.mark_run(pos, fluid);
+                // ServerLevel.tickFluid
+                let state = self.get_block_state(pos);
+                let fs = FluidState::of(state);
+                if fs.fluid == fluid {
+                    self.note(|| format!("fluid tick {} {:?}", fluid.name(), pos));
+                    crate::fluid::tick(self, pos, state, fs);
+                }
+            }
+            self.fluid_ticks.cleanup_after_tick();
         }
         // raids.tick; chunkSource.tick (random ticks, spawning): a build with randomly ticking
         // blocks is refused at load, since the harness runs random_tick_speed 3.

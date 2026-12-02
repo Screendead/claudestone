@@ -1,0 +1,21 @@
+{
+ "buckets": {},
+ "cells": 13824,
+ "count": 96,
+ "frames": 5856,
+ "mismatched": 0,
+ "profile": "sculk",
+ "refusals": {},
+ "refused": 0,
+ "same": 96,
+ "sats": [
+  "dsat6",
+  "dsat5",
+  "dsat4",
+  "dsat3",
+  "dsat2",
+  "dsat1"
+ ],
+ "seed": 328,
+ "server_s": 61.7
+}

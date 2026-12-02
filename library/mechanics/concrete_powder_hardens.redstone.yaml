@@ -1,0 +1,63 @@
+name: concrete_powder_hardens
+description: Concrete powder turns to concrete when water reaches a side or the top of it (on its shape update), but not when the water only lies under it, and powder on a solid floor stays put (its fall check finds nothing free below). Every cell that changes is checked in the tick before and the tick it changes.
+traits: [pistonless, entityless, lightless]
+palette:
+  .: air
+  S: stone
+  c: white_concrete_powder
+  h: stone_slab[type=top,waterlogged=true]
+layers:
+  0: |
+    SSSSSS
+    SSSSSS
+    SSSSSS
+    SSSSSS
+    SSSSSS
+  1: |
+    SSSSSS
+    S..c.S
+    SSSSSS
+    S..h.S
+    SSSSSS
+  2: |
+    ......
+    ......
+    ......
+    ...c..
+    ......
+tests:
+- name: flowing water hardens powder at its side
+  settle: 4
+  steps:
+  - check: if block ~2 ~1 ~3 air
+  - check: if block ~4 ~1 ~3 air
+  - wait: 1
+  - check: if block ~2 ~1 ~3 water[level=1]
+  - check: if block ~4 ~1 ~3 water[level=1]
+  - wait: 4
+  - check: if block ~1 ~1 ~3 air
+  - wait: 1
+  - check: if block ~1 ~1 ~3 water[level=2]
+  - wait: 4
+  - run: setblock ~1 ~1 ~1 water
+  - check: if block ~1 ~1 ~1 water[level=0]
+  - wait: 4
+  - check: if block ~2 ~1 ~1 air
+  - check: if block ~3 ~1 ~1 white_concrete_powder
+  - wait: 1
+  - check: if block ~2 ~1 ~1 water[level=1]
+  - check: if block ~3 ~1 ~1 white_concrete
+  - wait: 15
+- name: water under the powder does not harden it
+  settle: 4
+  steps:
+  - check: if block ~2 ~1 ~3 air
+  - check: if block ~4 ~1 ~3 air
+  - wait: 1
+  - check: if block ~2 ~1 ~3 water[level=1]
+  - check: if block ~4 ~1 ~3 water[level=1]
+  - wait: 4
+  - check: if block ~1 ~1 ~3 air
+  - wait: 1
+  - check: if block ~1 ~1 ~3 water[level=2]
+  - wait: 34

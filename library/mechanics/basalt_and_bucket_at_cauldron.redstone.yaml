@@ -1,0 +1,39 @@
+name: basalt_and_bucket_at_cauldron
+description: Lava over soul soil beside blue ice turns to basalt; and a dispenser's empty bucket facing a full water cauldron does not take its water (filling a bucket from a cauldron is a player interaction) but drops the bucket as an item, leaving the cauldron full.
+traits: [pistonless]
+palette:
+  .: air
+  S: stone
+  o: soul_soil
+  i: blue_ice
+  C: water_cauldron[level=3]
+  d: {name: disp, block: 'dispenser[facing=east]{Items:[{Slot:0b,id:"minecraft:bucket",count:1}]}'}
+  a: {input: pulse}
+layers:
+  0: |
+    SSSSS
+    SoSSS
+    SSSSS
+    SSSSS
+  1: |
+    SSSSS
+    S.iSS
+    SSSSS
+    adC.S
+tests:
+- name: lava over soul soil beside blue ice makes basalt
+  settle: 4
+  steps:
+  - run: setblock ~1 ~1 ~1 lava
+  - check: if block ~1 ~1 ~1 basalt[axis=y]
+  - wait: 40
+- name: an empty bucket does not take a cauldron's water
+  settle: 4
+  steps:
+  - drive:
+      pulse: 1
+  - wait: 10
+  - check: if block ~2 ~1 ~3 water_cauldron[level=3]
+  - check: positioned ~2.5 ~1.5 ~3 if entity @e[type=item,distance=..2,nbt={Item:{id:"minecraft:bucket"}}]
+  finally:
+  - kill @e[type=item,distance=..20]

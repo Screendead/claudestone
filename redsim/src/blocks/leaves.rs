@@ -97,6 +97,7 @@ pub fn trapdoor_neighbor_changed(level: &mut Level, state: BlockState, pos: Bloc
             crate::vibration::game_event(level, if signal { crate::vibration::Ev::BlockOpen } else { crate::vibration::Ev::BlockClose }, pos, None);
         }
         level.set_block_flags(pos, s.set_bool("powered", signal), 2);
+        super::liquid::schedule_if_waterlogged(level, s, pos);
     }
 }
 

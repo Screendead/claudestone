@@ -1,0 +1,196 @@
+name: lava_meets_water
+description: Lava spreads one cell per 30 ticks, two levels a cell; water reaching a lava source turns it to obsidian, lava flowing next to water turns to cobblestone, and lava falling onto water makes stone. Each test places its fluids with setblock and checks every cell that changes, in the tick before and the tick it changes; the build holds no fluid, so its showroom copy holds none.
+traits: [pistonless, entityless, lightless]
+palette:
+  .: air
+  S: stone
+layers:
+  0: |
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+    SSSSSSSSS
+  1: |
+    SSSSSSSSS
+    S.......S
+    SSSSSSSSS
+    S.......S
+    SSSSSSSSS
+    S.......S
+    SSSSSSSSS
+  2: |
+    .........
+    .........
+    .........
+    .........
+    .........
+    .....S...
+    .........
+tests:
+- name: lava spreads one cell per 30 ticks
+  settle: 2
+  steps:
+  - run: setblock ~1 ~1 ~1 lava
+  - wait: 29
+  - check: if block ~2 ~1 ~1 air
+  - wait: 1
+  - check: if block ~2 ~1 ~1 lava[level=2]
+  - wait: 29
+  - check: if block ~3 ~1 ~1 air
+  - wait: 1
+  - check: if block ~3 ~1 ~1 lava[level=4]
+  - wait: 29
+  - check: if block ~4 ~1 ~1 air
+  - wait: 1
+  - check: if block ~4 ~1 ~1 lava[level=6]
+  - wait: 10
+  - run: setblock ~1 ~1 ~1 air
+  - wait: 29
+  - check: if block ~2 ~1 ~1 lava[level=2]
+  - wait: 1
+  - check: if block ~2 ~1 ~1 lava[level=6]
+  - wait: 29
+  - check: if block ~3 ~1 ~1 lava[level=4]
+  - wait: 1
+  - check: if block ~3 ~1 ~1 air
+  - wait: 29
+  - check: if block ~2 ~1 ~1 lava[level=6]
+  - check: if block ~4 ~1 ~1 lava[level=6]
+  - wait: 1
+  - check: if block ~2 ~1 ~1 air
+  - check: if block ~4 ~1 ~1 air
+  - wait: 10
+- name: water reaching a lava source makes obsidian
+  settle: 2
+  steps:
+  - run: setblock ~7 ~1 ~3 lava
+  - run: setblock ~1 ~1 ~3 water
+  - wait: 4
+  - check: if block ~2 ~1 ~3 air
+  - wait: 1
+  - check: if block ~2 ~1 ~3 water[level=1]
+  - wait: 4
+  - check: if block ~3 ~1 ~3 air
+  - wait: 1
+  - check: if block ~3 ~1 ~3 water[level=2]
+  - wait: 4
+  - check: if block ~4 ~1 ~3 air
+  - wait: 1
+  - check: if block ~4 ~1 ~3 water[level=3]
+  - wait: 4
+  - check: if block ~5 ~1 ~3 air
+  - wait: 1
+  - check: if block ~5 ~1 ~3 water[level=4]
+  - wait: 4
+  - check: if block ~6 ~1 ~3 air
+  - check: if block ~7 ~1 ~3 lava[level=0]
+  - wait: 1
+  - check: if block ~6 ~1 ~3 water[level=5]
+  - check: if block ~7 ~1 ~3 obsidian
+  - wait: 35
+- name: lava flowing beside water makes cobblestone
+  settle: 2
+  steps:
+  - run: setblock ~1 ~1 ~3 lava
+  - wait: 29
+  - check: if block ~2 ~1 ~3 air
+  - wait: 1
+  - check: if block ~2 ~1 ~3 lava[level=2]
+  - wait: 29
+  - check: if block ~3 ~1 ~3 air
+  - wait: 1
+  - check: if block ~3 ~1 ~3 lava[level=4]
+  - wait: 10
+  - run: setblock ~7 ~1 ~3 water
+  - wait: 4
+  - check: if block ~6 ~1 ~3 air
+  - wait: 1
+  - check: if block ~6 ~1 ~3 water[level=1]
+  - wait: 4
+  - check: if block ~5 ~1 ~3 air
+  - wait: 1
+  - check: if block ~5 ~1 ~3 water[level=2]
+  - wait: 4
+  - check: if block ~3 ~1 ~3 lava[level=4]
+  - check: if block ~4 ~1 ~3 air
+  - wait: 1
+  - check: if block ~3 ~1 ~3 cobblestone
+  - check: if block ~4 ~1 ~3 water[level=3]
+  - wait: 35
+- name: lava falling onto water makes stone
+  settle: 2
+  steps:
+  - run: setblock ~2 ~1 ~5 water
+  - run: setblock ~5 ~3 ~5 lava
+  - wait: 4
+  - check: if block ~1 ~1 ~5 air
+  - check: if block ~3 ~1 ~5 air
+  - wait: 1
+  - check: if block ~1 ~1 ~5 water[level=1]
+  - check: if block ~3 ~1 ~5 water[level=1]
+  - wait: 4
+  - check: if block ~4 ~1 ~5 air
+  - wait: 1
+  - check: if block ~4 ~1 ~5 water[level=2]
+  - wait: 4
+  - check: if block ~5 ~1 ~5 air
+  - wait: 1
+  - check: if block ~5 ~1 ~5 water[level=3]
+  - wait: 4
+  - check: if block ~6 ~1 ~5 air
+  - wait: 1
+  - check: if block ~6 ~1 ~5 water[level=4]
+  - wait: 4
+  - check: if block ~7 ~1 ~5 air
+  - wait: 1
+  - check: if block ~7 ~1 ~5 water[level=5]
+  - wait: 4
+  - check: if block ~4 ~3 ~5 air
+  - check: if block ~5 ~3 ~4 air
+  - check: if block ~5 ~3 ~6 air
+  - check: if block ~6 ~3 ~5 air
+  - wait: 1
+  - check: if block ~4 ~3 ~5 lava[level=2]
+  - check: if block ~5 ~3 ~4 lava[level=2]
+  - check: if block ~5 ~3 ~6 lava[level=2]
+  - check: if block ~6 ~3 ~5 lava[level=2]
+  - wait: 29
+  - check: if block ~4 ~2 ~5 air
+  - check: if block ~5 ~2 ~4 air
+  - check: if block ~5 ~2 ~6 air
+  - check: if block ~6 ~2 ~5 air
+  - wait: 1
+  - check: if block ~4 ~2 ~5 lava[level=8]
+  - check: if block ~5 ~2 ~4 lava[level=8]
+  - check: if block ~5 ~2 ~6 lava[level=8]
+  - check: if block ~6 ~2 ~5 lava[level=8]
+  - wait: 29
+  - check: if block ~4 ~1 ~5 water[level=2]
+  - check: if block ~5 ~2 ~3 air
+  - check: if block ~5 ~2 ~7 air
+  - check: if block ~6 ~1 ~5 water[level=4]
+  - wait: 1
+  - check: if block ~4 ~1 ~5 stone
+  - check: if block ~5 ~2 ~3 lava[level=2]
+  - check: if block ~5 ~2 ~7 lava[level=2]
+  - check: if block ~6 ~1 ~5 stone
+  - wait: 4
+  - check: if block ~5 ~1 ~5 water[level=3]
+  - check: if block ~7 ~1 ~5 water[level=5]
+  - wait: 1
+  - check: if block ~5 ~1 ~5 air
+  - check: if block ~7 ~1 ~5 air
+  - wait: 24
+  - check: if block ~3 ~2 ~5 air
+  - check: if block ~5 ~1 ~3 air
+  - check: if block ~5 ~1 ~7 air
+  - check: if block ~7 ~2 ~5 air
+  - wait: 1
+  - check: if block ~3 ~2 ~5 lava[level=2]
+  - check: if block ~5 ~1 ~3 lava[level=8]
+  - check: if block ~5 ~1 ~7 lava[level=8]
+  - check: if block ~7 ~2 ~5 lava[level=2]
+  - wait: 20
