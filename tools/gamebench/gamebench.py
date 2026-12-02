@@ -37,7 +37,8 @@ class Game:
         self.p = subprocess.Popen([str(HERE / "run.sh"), "serve", str(Path(self.universe) / "u"), str(SERVER / "server.properties")],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
                                   env=os.environ | {"SERVER": str(SERVER)})
-        assert self.p.stdout.readline().strip() == "ready"
+        line = self.p.stdout.readline().strip()
+        assert line == "ready", line
         self.loaded = set()
 
     def ask(self, line: str) -> str:
@@ -171,6 +172,10 @@ def exact(names: list[str]) -> int:
     sys.path.insert(0, str(REPO / "redsim" / "py"))
     import run_specs
     spec_module.TRACE_DIR = HERE / "target" / "game-traces"
+    if names == ["--piston-tier"]:
+        names = list(run_specs.piston_tier_specs())
+    elif names == ["--all-supported"]:
+        names = list(run_specs.supported_specs())
     game = Game()
     tally = {"agree": 0, "disagree": 0, "unsupported": 0, "no trace": 0, "frames equal": 0, "frames differ": 0, "stale": 0}
     try:
