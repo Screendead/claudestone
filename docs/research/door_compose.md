@@ -19,7 +19,7 @@ game between the candidate and the simulator, so nothing the game does is outsid
 pulls, same-tick cancels, quasi-connectivity and any block redsim has ported behave as they do in the game
 because the game's own logic runs them.
 
-**Touch log.** `Level.touch` (opt-in) records every read and write of a block state in a box, with the tick and
+**Touch log.** `Level.touch` (opt-in) logs every read and write of a block state in a box, with the tick and
 the order of each cell's first touch. A cell the run never touched cannot have changed it, whatever stood there.
 So the cells worth deciding are the ones the run has reached, in the order it reached them, and quasi-connectivity,
 push lines and updates sent to air need no hand-written neighbourhood: the simulator names the cells.
@@ -127,7 +127,7 @@ What "from an empty box" does not cover: the box size, the doorway's place and t
 and they were chosen after a hand design in that same box (`I<N<<<<K` over `..E.QQ.X` twice, also 24, also
 passing on the game), which the search did not reproduce. A sweep of every box, doorway place and input place
 of areas 21 and 22 and of every 8x3 placement (354 cases, one single-threaded search each, 400 s at most) runs
-on the desktop as job `synth_compose_sweep2`; its log is the record of which placements give a door.
+on the desktop as job `synth_compose_sweep2`; its log shows which placements give a door.
 
 ## What does not work yet
 
