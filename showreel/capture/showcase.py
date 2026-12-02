@@ -44,11 +44,14 @@ class Entry:
 
 
 ENTRIES = [
+    Entry("P33", 159, "door_3x3_plane", "3x3 flush door", 60, 60),
+    Entry("X4", 256, "extender_up4_compact", "4-block upward extender", 40, 70),
     Entry("C21", 64, "door_2x2_plane_7x3", "2x2 door, solver-designed", 40, 40),
     Entry("C24", 111, "door_2x2_plane_composed", "2x2 door, composed by search", 40, 40),
-    Entry("P33", 159, "door_3x3_plane", "3x3 flush door", 60, 60),
-    Entry("X4", 256, "extender_up4_rod", "4-block upward extender", 100, 200),
 ]
+# An extender's moving column, in its spec's cells: the centre the close shots frame, and the cell its block
+# reaches when extended.
+EXTENDERS = {"extender_up4_rod": ((18, 13, 15), (18, 17, 15)), "extender_up4_compact": ((6, 10, 2), (6, 12, 2))}
 
 
 def load(e: Entry):
@@ -71,6 +74,12 @@ def layout() -> list[tuple[Entry, object, tuple]]:
         (lx, _, lz), _ = spec.build.bounds()
         out.append((e, spec, (e.x - lx, ORIGIN[1], ORIGIN[2] - lz)))
     return out
+
+
+def frame_box(spec, off) -> tuple:
+    """What a whole-build shot frames: the box at rest, and for an extender the 4 cells its block rises."""
+    b = world_box(spec, off)
+    return (*b[:4], b[4] + 4, b[5]) if spec.name in EXTENDERS else b
 
 
 def world_box(spec, off) -> tuple:
@@ -98,7 +107,7 @@ def focus_box(spec, off) -> tuple:
         d = spec.door["doorway"]
         x, y, z = at(off, d["origin"])
         return (x - 1, y - 1, z, x + d["width"] + 1, y + d["height"] + 1, z + 1)
-    x, y, z = at(off, (18, 13, 15))
+    x, y, z = at(off, EXTENDERS[spec.name][0])
     return (x - 2, y - 2, z - 2, x + 3, y + 6, z + 3)
 
 
@@ -185,7 +194,7 @@ def cmd_verify(args) -> int:
             x, y, z = at(off, d["origin"])
             cells = [(x + i, y + j, z) for i in range(d["width"]) for j in range(d["height"])]
         else:
-            cells = [at(off, (18, 17, 15))]
+            cells = [at(off, EXTENDERS[spec.name][1])]
         def state(c):
             return r.cmd(f"execute if block {c[0]} {c[1]} {c[2]} minecraft:air").startswith("Test passed")
         before = [state(c) for c in cells]
@@ -254,10 +263,10 @@ def cycles(spec, off, e, n: int, start: float = 1.5) -> tuple[list, float]:
 
 ANGLES = [
     # id suffix, title, framing, (az0, az1, el0, el1, margin, zoom), cycles
-    ("F", "front", "whole", (0, 0, 10, 10, 0.7, 0.85), 2),
-    ("O", "orbit", "whole", (-50, 50, 28, 22, 0.75, 1.0), 2),
-    ("C", "close", "focus", (25, 10, 8, 4, 0.8, 0.9), 2),
-    ("B", "back, high", "whole", (215, 145, 40, 32, 0.8, 1.0), 1),
+    ("F", "front", "whole", (0, 0, 0, 0, 0.7, 0.85), 2),
+    ("O", "orbit", "whole", (-50, 50, 14, 9, 0.75, 1.0), 2),
+    ("C", "close", "focus", (25, 10, 0, 0, 0.8, 0.9), 2),
+    ("B", "back, high", "whole", (215, 145, 26, 20, 0.8, 1.0), 1),
 ]
 
 
@@ -268,7 +277,7 @@ def shots() -> list:
         box = world_box(spec, off)
         for sfx, name, frame, (az0, az1, el0, el1, m, zoom), n in ANGLES:
             if frame == "whole":
-                fb = box
+                fb = frame_box(spec, off)
             else:
                 fb = focus_box(spec, off)
             acts, dur = cycles(spec, off, e, n)

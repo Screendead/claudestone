@@ -18,13 +18,13 @@ FONT = "/System/Library/Fonts/Avenir Next.ttc"
 W, H, FPS = 1920, 1080, 60
 
 BUILDS = [
+    ("P33", "3x3 piston door", "one block thick", 1.0),
+    ("X4", "4-block upward extender", "62 blocks in one 9x9 slice", 1.0),
     ("C21", "2x2 piston door", "designed by Claude's solver from the doorway alone", 1.0),
     ("C24", "2x2 piston door", "found by Claude's search, run on its own simulator", 1.0),
-    ("P33", "3x3 piston door", "one block thick", 1.0),
-    ("X4", "4-block upward extender", "every piston and wire below the floor", 2.0),
 ]
 ANGLES = ["F", "O", "C", "B"]
-SKIP = {"C21F": 1.8}  # seconds before the world had reached the client at the recording's start
+SKIP = {}  # seconds before the world had reached the client at the recording's start
 
 
 def font(size, bold=False):

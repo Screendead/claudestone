@@ -27,6 +27,7 @@ OUT = ROOT / "showreel" / "out" / "replay"
 SESSION = OUT / "session.json"
 SAMPLE = 0.5
 GAP = 2.0  # seconds between shots in the recording
+LEAD = 4.0  # the replay's first seconds, before the world has reached it
 PLAYER = "Screendead"
 VANTAGE = "180 30 1680 0 0"  # under the site's ground: every build's chunks reach the client, and the recorded player stays out of shot
 
@@ -56,6 +57,7 @@ def record() -> int:
         time.sleep(8)  # chunks arrive
         b("record_start")
         t0 = time.monotonic()
+        time.sleep(LEAD)
         windows = {}
         try:
             for shot in showcase.shots():
@@ -71,10 +73,14 @@ def record() -> int:
                 time.sleep(GAP)
         finally:
             b("record_stop")
-            SESSION.write_text(json.dumps(windows, indent=1))
-            b("disconnect")
+            time.sleep(3)
+            replay = max(r for r in b("replay_list")["replays"] if r.endswith(".mcpr"))
+            SESSION.write_text(json.dumps({"_meta": {"replay": replay}, **windows}, indent=1))
             game = mode.rsplit(" ", 1)[-1]
-            r.cmd(f"gamemode {['survival', 'creative', 'adventure', 'spectator'][int(game)] if game.isdigit() else 'creative'} {PLAYER}")
+            # spectator at the start means an earlier run was cut short before it could restore the player;
+            # restored before leaving, since an offline player's game mode can't be set
+            r.cmd(f"gamemode {['survival', 'creative', 'adventure', 'creative'][int(game)] if game.isdigit() else 'creative'} {PLAYER}")
+            b("disconnect")
     return 0
 
 
@@ -83,7 +89,7 @@ def targets() -> dict:
     out = {}
     for e, spec, off in showcase.layout():
         for sfx, _, frame, *_ in showcase.ANGLES:
-            box = showcase.world_box(spec, off) if frame == "whole" else showcase.focus_box(spec, off)
+            box = showcase.frame_box(spec, off) if frame == "whole" else showcase.focus_box(spec, off)
             out[f"{e.key}{sfx}"] = showcase.watch.centre(box)
     return out
 
@@ -109,10 +115,12 @@ def showcase_pose(keys, t):
 
 def render(ids: list[str]) -> int:
     windows = json.loads(SESSION.read_text())
+    meta = windows.pop("_meta")
     aims = targets()
     todo = [s for s in showcase.shots() if s.id in windows and (not ids or s.id in ids)]
     with Bridge(timeout=120) as b:
-        b("replay_open")
+        # the session's own replay: Replay Mod also records every other join, and rewrites a replay when edited
+        b("replay_open", path=meta["replay"])
         wait_for(b, lambda s: s.get("replay_open"), 120, "the replay")
         b("hud", hidden=True)
         for shot in todo:
