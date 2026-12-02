@@ -1,0 +1,74 @@
+name: fence_gate_power_and_in_wall
+description: 'Fence gates under power, as trapdoors: a repeater opens one in the repeater''s own tick and closes it the same way, an observer on it pulses 2 gt after each edge, and it passes no power to a piston behind it. Pushed by a sticky piston onto a cell beside a redstone block it opens as it lands; onto an unpowered cell it lands closed (control). in_wall is recomputed only by shape updates along the gate''s own line (the axis clockwise of its facing): a block set in front of a gate placed with in_wall=true leaves it, a block set beside it clears it, as neither is a wall.'
+traits: [piston_based, observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  r: {block: 'repeater[facing=west]', fixture: true}
+  F: {name: gate, block: 'oak_fence_gate[facing=north]'}
+  G: {name: gobs, block: 'observer[facing=down]'}
+  N: {name: behind, block: 'piston[facing=east]'}
+  P: sticky_piston[facing=east]
+  U: {name: moved, block: 'spruce_fence_gate[facing=north]'}
+  V: {name: moved2, block: 'spruce_fence_gate[facing=north]'}
+  R: redstone_block
+  W: {name: wallgate, block: 'crimson_fence_gate[facing=north,in_wall=true]'}
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+  1: |
+    arFN..
+    ......
+    bPU...
+    ...R..
+    ......
+    cPV...
+    ......
+    ...W..
+  2: |
+    ..G...
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+tests:
+- name: a repeater opens it in its own tick, observer +2, no power through
+  steps:
+  - drive: {a: 1}
+  - wave: {gate: '001111111', gobs: '000011000', behind: '000000000'}
+  - drive: {a: 0}
+  - wave: {gate: '110000000', gobs: '000011000', behind: '000000000'}
+- name: pushed beside a redstone block it opens as it lands
+  steps:
+  - drive: {b: 1}
+  - wait: 1
+  - check: if block ~3 ~1 ~2 moving_piston
+  - wait: 2
+  - check: if block ~3 ~1 ~2 spruce_fence_gate[open=true,powered=true]
+- name: pushed onto an unpowered cell it lands closed (control)
+  steps:
+  - drive: {c: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~5 spruce_fence_gate[open=false,powered=false]
+- name: in_wall is recomputed only along the gate's line
+  steps:
+  - check: if block ~3 ~1 ~7 crimson_fence_gate[in_wall=true]
+  - run: setblock ~3 ~1 ~6 stone
+  - wait: 1
+  - check: if block ~3 ~1 ~7 crimson_fence_gate[in_wall=true]
+  - run: setblock ~4 ~1 ~7 stone
+  - wait: 1
+  - check: if block ~3 ~1 ~7 crimson_fence_gate[in_wall=false]

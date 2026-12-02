@@ -547,7 +547,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--count", type=int, default=250)
     parser.add_argument("--subject", default=None, help="a subject module, e.g. scripts.door2.subject")
-    parser.add_argument("--profile", default="full", choices=("full", "basic", "rails", "rail_floor"))
+    parser.add_argument("--profile", default="full", choices=("full", "basic", "inputs", "actuators", "rails", "rail_floor"))
     parser.add_argument("--judge-here", default=None, help="judge the server's traces on this machine with this subject module")
     parser.add_argument("--reuse", action="store_true", help="with --judge-here: the traces kept from the last run of these cases")
     parser.add_argument("--shrink", type=int, default=0, help="shrink one case from each of this many buckets")

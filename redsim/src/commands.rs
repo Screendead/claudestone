@@ -82,8 +82,8 @@ pub enum CloneMode {
 }
 
 /// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
-/// in one dimension: the number of blocks set, or None where the command fails. Block-entity
-/// data is not copied (no ported block entity carries any yet).
+/// in one dimension: the number of blocks set, or None where the command fails. Of block-entity
+/// data only a command block's is copied; a comparator holding an output is refused.
 pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
     let (min, max) = (
         BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
@@ -106,6 +106,8 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         pos: BlockPos,
         state: BlockState,
         previous: BlockState,
+        /// The source's block-entity data the copy loads (saveCustomOnly): a command block's.
+        command: Option<crate::blocks::actuator::CommandData>,
     }
     let (mut solid, mut with_be, mut other) = (Vec::new(), Vec::new(), Vec::new());
     let mut clear: std::collections::VecDeque<BlockPos> = std::collections::VecDeque::new();
@@ -118,7 +120,8 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
                 if masked && state.is_air() {
                     continue;
                 }
-                let info = Info { pos: dpos, state, previous: level.get_block_state(dpos) };
+                let command = level.get_block_entity(source).and_then(|be| level.be_arena[be].command);
+                let info = Info { pos: dpos, state, previous: level.get_block_state(dpos), command };
                 if level.block_entities.contains_key(&source) {
                     with_be.push(info);
                     clear.push_back(source);
@@ -158,6 +161,9 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     for info in &list[be_start..be_start + n_be] {
+        if let (Some(data), Some(be)) = (info.command, level.get_block_entity(info.pos)) {
+            crate::blocks::actuator::command_load(level, be, data);
+        }
         level.set_block_flags(info.pos, info.state, default_flags);
     }
     if !strict {

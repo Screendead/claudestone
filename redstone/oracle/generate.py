@@ -22,10 +22,20 @@ ARENA = ((128, 64, 128), (192, 96, 192))  # origin and size; the reference air i
 AXIS = {"x": ("east", "west"), "z": ("south", "north")}
 SOLIDS = {"full": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian", "target", "redstone_lamp", "note_block",
                    "oak_log", "oak_leaves[persistent=true]", "slime_block", "honey_block"],
-          "basic": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian"]}
+          "basic": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian"],
+          "actuators": ["stone", "smooth_stone", "glass", "dirt", "note_block", "redstone_lamp", "redstone_ore", "waxed_copper_grate",
+                        "waxed_copper_bulb", "waxed_oxidized_copper_bulb", "potent_sulfur", "creaking_heart", "command_block"]}
 PAYLOADS = {"full": ["stone", "slime_block", "honey_block", "redstone_block", "observer", "glass", "target", "note_block",
                      "obsidian", "redstone_lamp", "oak_leaves[persistent=true]"],
-            "basic": ["stone", "cobblestone", "redstone_block", "glass", "obsidian"]}
+            "basic": ["stone", "cobblestone", "redstone_block", "glass", "obsidian"],
+            "actuators": ["stone", "slime_block", "redstone_block", "observer", "glass", "note_block", "redstone_lamp", "dirt",
+                          "redstone_ore", "waxed_copper_grate", "waxed_exposed_copper_bulb", "oak_fence_gate", "zombie_head",
+                          "big_dripleaf", "iron_door", "bell"]}
+# Blocks of the actuators profile (redsim/src/blocks/actuator.rs) that stand on their own.
+DOORS = ["oak_door", "iron_door", "waxed_copper_door", "spruce_door"]
+GATES = ["oak_fence_gate", "crimson_fence_gate"]
+HEADS = ["zombie_head", "dragon_head", "piglin_head", "player_head", "skeleton_skull"]
+WALL_HEADS = ["zombie_wall_head", "piglin_wall_head", "creeper_wall_head"]
 # "rails": the full profile's blocks that redsim ports, with rails laid on the floors and
 # carried by pistons.
 SOLIDS["rails"] = [b for b in SOLIDS["full"] if b != "target"]
@@ -68,7 +78,15 @@ class Plane:
     def oriented(self, block: str) -> str:
         if block.endswith("rail"):
             return f"{block}[shape={self.flat()}]"
-        return f"observer[facing={self.facing()}]" if block == "observer" else block
+        if block == "observer":
+            return f"observer[facing={self.facing()}]"
+        if block == "oak_fence_gate":
+            return f"oak_fence_gate[facing={self.facing(True)}]"
+        if block == "iron_door":
+            return f"iron_door[facing={self.facing(True)},half={self.rng.choice(['lower', 'upper'])}]"
+        if block == "bell":
+            return f"bell[facing={self.facing(True)},attachment={self.rng.choice(['floor', 'ceiling'])}]"
+        return block
 
     def floors(self) -> None:
         for _ in range(self.rng.randint(2, 4)):
@@ -138,6 +156,44 @@ class Plane:
             if (p := self.spot()) is not None:
                 self.cells[p] = self.rng.choice(parts)
 
+    def actuators(self) -> None:
+        """Doors (both halves), gates, bells, heads, dripleaf, command blocks and bulbs, each
+        facing within the plane, some placed powered or open."""
+        for _ in range(self.rng.randint(2, 6)):
+            if (p := self.spot()) is None:
+                return
+            a, b = p
+            kind = self.rng.choice(["door", "door", "gate", "bell", "head", "wall_head", "note", "leaf", "command", "bulb"])
+            powered = self.rng.choice(["true", "false", "false"])
+            h = self.facing(True)
+            if kind == "door" and self.free(a, b + 1):
+                block, hinge, open_ = self.rng.choice(DOORS), self.rng.choice(["left", "right"]), self.rng.choice(["true", "false"])
+                for half, q in (("lower", (a, b)), ("upper", (a, b + 1))):
+                    self.cells[q] = f"{block}[facing={h},half={half},hinge={hinge},open={open_},powered={powered}]"
+            elif kind == "gate":
+                self.cells[p] = f"{self.rng.choice(GATES)}[facing={h},open={self.rng.choice(['true', 'false'])},powered={powered}]"
+            elif kind == "bell":
+                attachment = self.rng.choice(["floor", "ceiling", "single_wall", "double_wall"])
+                self.cells[p] = f"bell[attachment={attachment},facing={h},powered={powered}]"
+            elif kind == "head":
+                self.cells[p] = f"{self.rng.choice(HEADS)}[powered={powered},rotation={self.rng.randrange(16)}]"
+            elif kind == "wall_head":
+                self.cells[p] = f"{self.rng.choice(WALL_HEADS)}[facing={h},powered={powered}]"
+            elif kind == "note" and self.free(a, b + 1):
+                self.cells[p] = "note_block"
+                self.cells[(a, b + 1)] = f"{self.rng.choice(HEADS)}[rotation={self.rng.randrange(16)}]"
+            elif kind == "leaf":
+                tilt = self.rng.choice(["none", "unstable", "partial", "full"])
+                if self.free(a, b - 1) and b > 0:
+                    self.cells[(a, b - 1)] = self.rng.choice(["dirt", "dirt", "stone"])
+                self.cells[p] = f"big_dripleaf[facing={h},tilt={tilt}]"
+                if self.rng.random() < 0.4 and self.free(a, b + 1):
+                    self.cells[(a, b + 1)] = f"big_dripleaf[facing={h}]"
+            elif kind == "command":
+                block = self.rng.choice(["command_block", "repeating_command_block", "chain_command_block"])
+                self.cells[p] = f"{block}[facing={self.facing()},conditional={self.rng.choice(['true', 'false'])}]"
+            elif kind == "bulb":
+                self.cells[p] = f"{self.rng.choice(['waxed_copper_bulb', 'waxed_weathered_copper_bulb'])}[lit={self.rng.choice(['true', 'false'])},powered={powered}]"
     def solid(self, a: int, b: int) -> bool:
         return self.cells.get((a, b), "").split("[")[0] in SOLIDS["full"] or self.cells.get((a, b)) == "target"
 
@@ -246,12 +302,14 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
     plane.extras()
     if profile == "inputs":
         plane.attachments()
+    if profile == "actuators":
+        plane.actuators()
     events = plane.inputs(ticks)
     if profile == "inputs":
         flipped = plane.flips(ticks)
         taken = {(t, cell) for t, cell, _ in flipped}
         events = [e for e in events if (e[0], e[1]) not in taken] + flipped
-    place = "all" if profile == "basic" or rng.random() < 0.4 else "strict"
+    place = "all" if profile == "basic" or rng.random() < (0.6 if profile == "actuators" else 0.4) else "strict"
 
     def pos(a, b):
         return [a, b, 0] if wall == "x" else [0, b, a]

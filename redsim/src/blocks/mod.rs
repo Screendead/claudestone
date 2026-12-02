@@ -2,6 +2,7 @@
 //! Blocks without an entry behave as BlockBehaviour's defaults; `supported` lists the blocks
 //! whose behaviour is fully ported, so a build using anything else can be refused.
 
+pub mod actuator;
 pub mod container;
 pub mod inputs;
 pub mod leaves;
@@ -49,6 +50,21 @@ pub enum Kind {
     Rail,
     PoweredRail,
     DetectorRail,
+    /// Every *_door (actuator.rs); the oxidising copper ones tick at random.
+    Door,
+    FenceGate,
+    Bell,
+    /// Skulls and heads, floor and wall (not the piston head).
+    Head,
+    BigDripleaf,
+    DripleafStem,
+    Tnt,
+    /// Command, repeating and chain command blocks.
+    CommandBlock,
+    /// Dry only (water above makes it a geyser; fluids are not modelled).
+    PotentSulfur,
+    /// Uprooted only.
+    CreakingHeart,
     Lever,
     /// Every button: stone and polished blackstone stay pressed 20 ticks, wooden ones 30.
     Button,
@@ -83,9 +99,20 @@ pub struct Kinds {
     pub composter: Block,
     pub mangrove_roots: Block,
     pub copper_bulbs: Vec<Block>,
+    pub big_dripleaf: Block,
+    pub big_dripleaf_stem: Block,
+    pub repeating_command_block: Block,
+    pub chain_command_block: Block,
     pub tripwire: Block,
     pub tripwire_hook: Block,
 }
+
+/// The skull blocks (AbstractSkullBlock).
+const HEADS: &[&str] = &[
+    "skeleton_skull", "skeleton_wall_skull", "wither_skeleton_skull", "wither_skeleton_wall_skull", "zombie_head",
+    "zombie_wall_head", "player_head", "player_wall_head", "creeper_head", "creeper_wall_head", "dragon_head",
+    "dragon_wall_head", "piglin_head", "piglin_wall_head",
+];
 
 pub fn kinds() -> &'static Kinds {
     static K: OnceLock<Kinds> = OnceLock::new();
@@ -119,6 +146,21 @@ pub fn kinds() -> &'static Kinds {
         kind[b("powered_rail").0 as usize] = Kind::PoweredRail;
         kind[b("activator_rail").0 as usize] = Kind::PoweredRail;
         kind[b("detector_rail").0 as usize] = Kind::DetectorRail;
+        for n in HEADS {
+            kind[b(n).0 as usize] = Kind::Head;
+        }
+        kind[b("bell").0 as usize] = Kind::Bell;
+        kind[b("big_dripleaf").0 as usize] = Kind::BigDripleaf;
+        kind[b("big_dripleaf_stem").0 as usize] = Kind::DripleafStem;
+        kind[b("tnt").0 as usize] = Kind::Tnt;
+        for n in ["command_block", "repeating_command_block", "chain_command_block"] {
+            kind[b(n).0 as usize] = Kind::CommandBlock;
+        }
+        kind[b("potent_sulfur").0 as usize] = Kind::PotentSulfur;
+        kind[b("creaking_heart").0 as usize] = Kind::CreakingHeart;
+        // Lit only by players and entities; lit, it ticks at random and is refused.
+        kind[b("redstone_ore").0 as usize] = Kind::Plain;
+        kind[b("deepslate_redstone_ore").0 as usize] = Kind::Plain;
         kind[b("lever").0 as usize] = Kind::Lever;
         kind[b("target").0 as usize] = Kind::Target;
         kind[b("tripwire_hook").0 as usize] = Kind::TripwireHook;
@@ -132,6 +174,10 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::Leaves;
             } else if name.ends_with("_trapdoor") {
                 kind[x] = Kind::Trapdoor;
+            } else if name.ends_with("_door") {
+                kind[x] = Kind::Door; // supported() refuses the randomly ticking ones
+            } else if name.ends_with("_fence_gate") {
+                kind[x] = Kind::FenceGate;
             } else if name.ends_with("_button") {
                 kind[x] = Kind::Button;
             } else if name.ends_with("_pressure_plate") {
@@ -166,6 +212,10 @@ pub fn kinds() -> &'static Kinds {
             composter: b("composter"),
             mangrove_roots: b("mangrove_roots"),
             copper_bulbs: (0..crate::state::BLOCK_COUNT as u16).map(Block).filter(|x| x.name().ends_with("copper_bulb")).collect(),
+            big_dripleaf: b("big_dripleaf"),
+            big_dripleaf_stem: b("big_dripleaf_stem"),
+            repeating_command_block: b("repeating_command_block"),
+            chain_command_block: b("chain_command_block"),
             tripwire: b("tripwire"),
             tripwire_hook: b("tripwire_hook"),
         }
@@ -182,6 +232,7 @@ pub fn kind(state: BlockState) -> Kind {
 /// support the tables (read with an empty level) may not hold.
 pub fn supported(state: BlockState) -> bool {
     kind(state) != Kind::Unported
+        && actuator::supported(state)
         && !(kind(state) == Kind::Plain && state.has_dynamic_shape())
         && !state.is_randomly_ticking()
         && (state.get("waterlogged") != Some("true") || kind(state) == Kind::Roots)
@@ -251,6 +302,13 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
         Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::neighbor_changed(level, state, pos, block, moved_by_piston),
+        Kind::Door => actuator::door_neighbor_changed(level, state, pos, block),
+        Kind::FenceGate => actuator::gate_neighbor_changed(level, state, pos),
+        Kind::Bell => actuator::bell_neighbor_changed(level, state, pos),
+        Kind::Head => actuator::head_neighbor_changed(level, state, pos),
+        Kind::BigDripleaf => actuator::leaf_neighbor_changed(level, state, pos),
+        Kind::Tnt => actuator::tnt_neighbor_changed(level, pos),
+        Kind::CommandBlock => actuator::command_neighbor_changed(level, state, pos),
         _ => {}
     }
 }
@@ -264,6 +322,14 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::Torch => torch::update_shape(level, state, pos, d),
         Kind::NoteBlock => leaves::note_update_shape(level, state, pos, d),
         Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
+        Kind::Door => actuator::door_update_shape(level, state, pos, d, neighbor_state),
+        Kind::FenceGate => actuator::gate_update_shape(level, state, pos, d, neighbor_state),
+        Kind::Bell => actuator::bell_update_shape(level, state, pos, d, neighbor_state),
+        Kind::BigDripleaf => actuator::leaf_update_shape(level, state, pos, d, neighbor_state),
+        Kind::DripleafStem => actuator::stem_update_shape(level, state, pos, d),
+        Kind::CreakingHeart => actuator::creaking_heart_update_shape(level, state, pos),
+        // PotentSulfurBlock.validBlockState: no water source above (fluids are refused), so dry.
+        Kind::PotentSulfur => state,
         Kind::Lever | Kind::Button => inputs::attached_update_shape(level, state, pos, d),
         Kind::PressurePlate => inputs::plate_update_shape(level, state, pos, d),
         Kind::TripwireHook => inputs::hook_update_shape(level, state, pos, d),
@@ -282,10 +348,19 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::on_place(level, state, pos, old, moved_by_piston),
+        Kind::Tnt => actuator::tnt_on_place(level, state, pos, old),
         Kind::Target => inputs::target_on_place(level, state, pos, old),
         Kind::LightningRod => inputs::rod_on_place(level, state, pos, old),
         Kind::Tripwire => inputs::string_on_place(level, state, pos, old),
         _ => {}
+    }
+}
+
+/// getAnalogOutputSignal.
+pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
+    match kind(state) {
+        Kind::CommandBlock | Kind::CreakingHeart => actuator::analog_output(level, state, pos),
+        _ => container::analog_output(level, state, pos, d),
     }
 }
 
@@ -297,6 +372,8 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
         Kind::Observer => observer::affect_neighbors_after_removal(level, state, pos),
         Kind::Torch => torch::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        // Containers.updateNeighboursAfterDestroy
+        Kind::CreakingHeart => level.update_neighbour_for_output_signal(pos, state.block()),
         Kind::Lever | Kind::Button => inputs::attached_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::PressurePlate => inputs::plate_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::LightningRod => inputs::rod_affect_neighbors_after_removal(level, state, pos),
@@ -324,6 +401,11 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Composter => container::composter_tick(level, state, pos),
         Kind::DetectorRail => rail::detector_tick(level, state, pos),
         Kind::CopperBulb | Kind::Roots | Kind::Rail | Kind::PoweredRail => {}
+        Kind::BigDripleaf => actuator::leaf_tick(level, state, pos),
+        Kind::DripleafStem => actuator::stem_tick(level, state, pos),
+        Kind::CommandBlock => actuator::command_tick(level, state, pos),
+        Kind::CreakingHeart => actuator::creaking_heart_tick(level, state, pos),
+        Kind::Door | Kind::FenceGate | Kind::Bell | Kind::Head | Kind::Tnt | Kind::PotentSulfur => {}
         Kind::Button => inputs::button_tick(level, state, pos),
         Kind::PressurePlate => inputs::plate_tick(level, state, pos),
         Kind::Target => inputs::target_tick(level, state, pos),
@@ -386,7 +468,8 @@ pub fn new_block_entity(pos: BlockPos, state: BlockState) -> Option<BlockEntity>
     if state.is(kinds().moving_piston) {
         return None; // MovingPistonBlock.newBlockEntity: its entity comes only from setBlockEntity
     }
-    Some(BlockEntity { pos, state, removed: false, piston: None, output: 0, item: 0 })
+    let command = (kind(state) == Kind::CommandBlock).then(|| actuator::CommandData::new(state.is(kinds().chain_command_block)));
+    Some(BlockEntity { pos, state, removed: false, piston: None, output: 0, item: 0, command })
 }
 /// BlockState.getTicker is non-null (on the server).
 pub fn has_ticker(state: BlockState) -> bool {

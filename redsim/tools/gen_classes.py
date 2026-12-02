@@ -39,7 +39,7 @@ def tag(name: str, seen=()) -> set[str]:
 
 # Bits of BLOCK_TAGS: real tags, then class tests (instanceof) the ported code makes.
 TAGS = ["fences", "wooden_fences", "walls", "wall_post_override", "snow", "shulker_boxes", "supports_vegetation",
-        "unstable_bottom_center", "fire"]
+        "unstable_bottom_center", "fire", "supports_big_dripleaf", "pale_oak_logs"]
 INSTANCES = ["StairBlock", "IronBarsBlock", "WallBlock", "FenceGateBlock", "LeavesBlock"]
 members = {t: tag(t) for t in TAGS}
 names = [b[0] for b in blocks]
