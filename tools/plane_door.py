@@ -26,7 +26,7 @@ def main(path):
     wait_open, wait_close = map(int, meta["waits"].split(","))
     y0 = 1  # room for the fixture's support block under the lowest row
     holes = dict(h.strip().split("=", 1) for h in meta["holes"].split(";")) if "holes" in meta else {}
-    used = sorted({g for r in rows for g in r} - {"."} - set(holes))
+    used = sorted({g for r in rows for g in r} - {".", "W"} - set(holes))  # W: surface material standing in the plane
     out = [f"name: {meta['name']}", f"description: {meta['description']}", *([f"traits: [{meta['traits']}]"] if "traits" in meta else []), "update_pass: strict", "palette:",
            "  .: air", "  W: white_concrete"]
     out += [f"  {g!r}: {GLYPHS[g]!r}" if g in "^<>" or "[" in GLYPHS[g] else f"  {g}: {GLYPHS[g]}" for g in used]

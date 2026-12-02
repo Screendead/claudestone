@@ -1,0 +1,17 @@
+name: door_3x3_plane_v2
+description: wip
+doorway: 2,3,3,3
+input: 1,1
+waits: 80,80
+max_open: 40
+max_close: 40
+max_volume: 64
+
+...T....
+..W.W...
+E.QQQ.X.
+E.QQQ.X.
+E.QQQ.X.
+.E..W...
+.I.U....
+...U....

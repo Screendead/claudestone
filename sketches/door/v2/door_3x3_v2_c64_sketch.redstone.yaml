@@ -1,0 +1,102 @@
+name: door_3x3_v2_b64_sketch
+description: wip, left side wired by hand
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  '<': 'observer[facing=west]'
+  '>': 'observer[facing=east]'
+  'E': 'sticky_piston[facing=east]'
+  'I': 'observer[facing=south]'
+  K: stone
+  Q: smooth_quartz
+  'T': 'sticky_piston[facing=down]'
+  'U': 'sticky_piston[facing=up]'
+  'X': 'sticky_piston[facing=west]'
+  '^': 'observer[facing=up]'
+  'v': 'observer[facing=down]'
+  r: {name: rep, block: 'repeater[facing=south]', fixture: true}
+  s: {block: stone, fixture: true}
+  i: {input: door_in}
+layers:
+  0: |
+    ........
+    ........
+    ........
+    ........
+  1: |
+    ........
+    >^.U....
+    .s......
+    ........
+  2: |
+    ........
+    vI<U<...
+    .r......
+    .i......
+  3: |
+    ..WWW...
+    KE..W>..
+    ..WWW...
+    ........
+  4: |
+    .W...W..
+    E.QQQ.X.
+    .W...W..
+    ........
+  5: |
+    .W...W..
+    E.QQQ.X.
+    .W...W..
+    ........
+  6: |
+    .W...W..
+    E.QQQ.X.
+    .W...W..
+    ........
+  7: |
+    ..WWW...
+    ..W.W...
+    ..WWW...
+    ........
+  8: |
+    ........
+    ...T....
+    ........
+    ........
+door:
+  doorway: {origin: [2, 4, 1], width: 3, height: 3, facing: north}
+  depth: 1
+  blocks: closed
+  surface: [white_concrete]
+  input: door_in
+  repeater: rep
+holes:
+  wire: {states: [air, 'observer[facing=up]', 'observer[facing=down]', 'observer[facing=east]', 'observer[facing=west]', note_block, stone, iron_trapdoor], grow: 6, region: {box: [[4, 1, 1], [7, 3, 1]]}}
+tests:
+- name: part
+  steps:
+  - drive: {door_in: 1}
+  - wait: 60
+  - check: if block ~3 ~4 ~1 air
+  - check: if block ~3 ~5 ~1 air
+  - check: if block ~2 ~3 ~1 smooth_quartz
+  - check: if block ~3 ~3 ~1 smooth_quartz
+  - drive: {door_in: 0}
+  - wait: 60
+  - check: if block ~3 ~4 ~1 smooth_quartz
+  - check: if block ~3 ~5 ~1 smooth_quartz
+  - check: if block ~2 ~3 ~1 air
+  - check: if block ~3 ~3 ~1 air
+  - drive: {door_in: 1}
+  - wait: 60
+  - check: if block ~3 ~4 ~1 air
+  - check: if block ~3 ~5 ~1 air
+  - check: if block ~2 ~3 ~1 smooth_quartz
+  - check: if block ~3 ~3 ~1 smooth_quartz
+  - drive: {door_in: 0}
+  - wait: 60
+  - check: if block ~3 ~4 ~1 smooth_quartz
+  - check: if block ~3 ~5 ~1 smooth_quartz
+  - check: if block ~2 ~3 ~1 air
+  - check: if block ~3 ~3 ~1 air

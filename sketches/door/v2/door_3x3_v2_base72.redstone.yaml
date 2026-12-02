@@ -1,0 +1,121 @@
+name: door_3x3_v2_base72
+description: Fixed parts only (pistons, door, hallway, the surface blocks that keep the open doorway's frame whole) of door_3x3_plane without its left column, for scripts.route.
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  'E': 'sticky_piston[facing=east]'
+  Q: smooth_quartz
+  'T': 'sticky_piston[facing=down]'
+  'U': 'sticky_piston[facing=up]'
+  'X': 'sticky_piston[facing=west]'
+  r: {name: rep, block: 'repeater[facing=south]', fixture: true}
+  s: {block: stone, fixture: true}
+  i: {input: door_in}
+layers:
+  0: |
+    ........
+    ........
+    .s......
+    ........
+  1: |
+    ........
+    ........
+    .r......
+    .i......
+  2: |
+    ........
+    ...U....
+    ........
+    ........
+  3: |
+    ........
+    ...U....
+    ........
+    ........
+  4: |
+    ..WWW...
+    .E..W...
+    ..WWW...
+    ........
+  5: |
+    .W...W..
+    E.QQQ.X.
+    .W...W..
+    ........
+  6: |
+    .W...W..
+    E.QQQ.X.
+    .W...W..
+    ........
+  7: |
+    .W...W..
+    E.QQQ.X.
+    .W...W..
+    ........
+  8: |
+    ..WWW...
+    ..W.W...
+    ..WWW...
+    ........
+  9: |
+    ........
+    ...T....
+    ........
+    ........
+door:
+  doorway: {origin: [2, 5, 1], width: 3, height: 3, facing: north}
+  depth: 1
+  blocks: closed
+  surface: [white_concrete]
+  input: door_in
+  repeater: rep
+tests:
+- name: toggles
+  steps:
+  - drive: {door_in: 1}
+  - wait: 80
+  - check: if block ~2 ~5 ~1 air
+  - check: if block ~3 ~5 ~1 air
+  - check: if block ~4 ~5 ~1 air
+  - check: if block ~2 ~6 ~1 air
+  - check: if block ~3 ~6 ~1 air
+  - check: if block ~4 ~6 ~1 air
+  - check: if block ~2 ~7 ~1 air
+  - check: if block ~3 ~7 ~1 air
+  - check: if block ~4 ~7 ~1 air
+  - drive: {door_in: 0}
+  - wait: 80
+  - check: if block ~2 ~5 ~1 smooth_quartz
+  - check: if block ~3 ~5 ~1 smooth_quartz
+  - check: if block ~4 ~5 ~1 smooth_quartz
+  - check: if block ~2 ~6 ~1 smooth_quartz
+  - check: if block ~3 ~6 ~1 smooth_quartz
+  - check: if block ~4 ~6 ~1 smooth_quartz
+  - check: if block ~2 ~7 ~1 smooth_quartz
+  - check: if block ~3 ~7 ~1 smooth_quartz
+  - check: if block ~4 ~7 ~1 smooth_quartz
+  - drive: {door_in: 1}
+  - wait: 80
+  - check: if block ~2 ~5 ~1 air
+  - check: if block ~3 ~5 ~1 air
+  - check: if block ~4 ~5 ~1 air
+  - check: if block ~2 ~6 ~1 air
+  - check: if block ~3 ~6 ~1 air
+  - check: if block ~4 ~6 ~1 air
+  - check: if block ~2 ~7 ~1 air
+  - check: if block ~3 ~7 ~1 air
+  - check: if block ~4 ~7 ~1 air
+  - drive: {door_in: 0}
+  - wait: 80
+  - check: if block ~2 ~5 ~1 smooth_quartz
+  - check: if block ~3 ~5 ~1 smooth_quartz
+  - check: if block ~4 ~5 ~1 smooth_quartz
+  - check: if block ~2 ~6 ~1 smooth_quartz
+  - check: if block ~3 ~6 ~1 smooth_quartz
+  - check: if block ~4 ~6 ~1 smooth_quartz
+  - check: if block ~2 ~7 ~1 smooth_quartz
+  - check: if block ~3 ~7 ~1 smooth_quartz
+  - check: if block ~4 ~7 ~1 smooth_quartz
+- name: cycle
+  door_cycle: {cycles: 3, max_open: 60, max_close: 60, max_volume: 72}

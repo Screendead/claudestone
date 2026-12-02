@@ -1,0 +1,16 @@
+name: door_3x3_xpush_motion
+description: Layout only, no wiring. Centre column worked by a top piston that pushes a spare block X down on the column, a fetcher below and two side pistons that park blocks in the floor line.
+doorway: 2,2,3,3
+input: 0,0
+waits: 80,80
+max_open: 60
+max_close: 60
+max_volume: 99
+
+...T...
+..WQW..
+E.QQQ.X
+E.QQQ.X
+E.QQQ.X
+.E...X.
+...U...

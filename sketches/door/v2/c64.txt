@@ -1,0 +1,17 @@
+name: door_3x3_v2_b64
+description: wip, left side wired by hand
+doorway: 2,3,3,3
+input: 1,1
+waits: 80,80
+max_open: 40
+max_close: 40
+max_volume: 64
+
+...T....
+..W.W...
+E.QQQ.X.
+E.QQQ.X.
+E.QQQ.X.
+KE..W>..
+vI<U<...
+>^.U....

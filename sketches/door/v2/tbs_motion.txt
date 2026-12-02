@@ -1,0 +1,16 @@
+name: door_3x3_tbs_motion
+description: Layout only, no wiring. Centre column worked by a top piston, a fetcher below and one side piston that parks a block in the floor line; the top piston also pushes the top block back down on the centre block to bring it within reach.
+doorway: 2,2,3,3
+input: 0,0
+waits: 80,80
+max_open: 60
+max_close: 60
+max_volume: 99
+
+...T...
+..W.W..
+E.QQQ.X
+E.QQQ.X
+E.QQQ.X
+.E..W..
+...U...

@@ -1,0 +1,136 @@
+name: door_3x3_v2_r72
+description: 'Wired by python -m scripts.route from door_3x3_v2_base72.redstone.yaml and its schedule: 29 cells of wiring, mechanism box 8x9x1 = 72.'
+update_pass: strict
+palette:
+  .: air
+  A: {block: stone, fixture: true}
+  B: observer[facing=south]
+  C: observer[facing=west]
+  r: {name: rep, block: 'repeater[facing=south]', fixture: true}
+  d: {input: door_in}
+  D: iron_trapdoor[half=bottom,facing=north]
+  E: observer[facing=east]
+  F: observer[facing=down]
+  G: sticky_piston[facing=up]
+  H: note_block
+  '#': white_concrete
+  I: sticky_piston[facing=east]
+  J: smooth_quartz
+  K: sticky_piston[facing=west]
+  M: sticky_piston[facing=down]
+  N: repeater[facing=east,delay=1]
+layers:
+  0: |
+    ........
+    ........
+    .A......
+    ........
+  1: |
+    ........
+    .BCCCC..
+    .r......
+    .d......
+  2: |
+    ........
+    DEFGEFCH
+    ........
+    ........
+  3: |
+    ........
+    FFHG..FF
+    ........
+    ........
+  4: |
+    ..###...
+    FI..#EDF
+    ..###...
+    ........
+  5: |
+    .#...#..
+    I.JJJ.KH
+    .#...#..
+    ........
+  6: |
+    .#...#..
+    I.JJJ.KF
+    .#...#..
+    ........
+  7: |
+    .#...#..
+    I.JJJ.KH
+    .#...#..
+    ........
+  8: |
+    ..###...
+    ..#.#..F
+    ..###...
+    ........
+  9: |
+    ........
+    ...MNEEF
+    ........
+    ........
+door:
+  doorway:
+    origin: [2, 5, 1]
+    width: 3
+    height: 3
+    facing: north
+  depth: 1
+  blocks: closed
+  surface: [white_concrete]
+  input: door_in
+  repeater: rep
+tests:
+- name: toggles
+  steps:
+  - drive: {door_in: 1}
+  - {wait: 80}
+  - {check: if block ~2 ~5 ~1 air}
+  - {check: if block ~3 ~5 ~1 air}
+  - {check: if block ~4 ~5 ~1 air}
+  - {check: if block ~2 ~6 ~1 air}
+  - {check: if block ~3 ~6 ~1 air}
+  - {check: if block ~4 ~6 ~1 air}
+  - {check: if block ~2 ~7 ~1 air}
+  - {check: if block ~3 ~7 ~1 air}
+  - {check: if block ~4 ~7 ~1 air}
+  - drive: {door_in: 0}
+  - {wait: 80}
+  - {check: if block ~2 ~5 ~1 smooth_quartz}
+  - {check: if block ~3 ~5 ~1 smooth_quartz}
+  - {check: if block ~4 ~5 ~1 smooth_quartz}
+  - {check: if block ~2 ~6 ~1 smooth_quartz}
+  - {check: if block ~3 ~6 ~1 smooth_quartz}
+  - {check: if block ~4 ~6 ~1 smooth_quartz}
+  - {check: if block ~2 ~7 ~1 smooth_quartz}
+  - {check: if block ~3 ~7 ~1 smooth_quartz}
+  - {check: if block ~4 ~7 ~1 smooth_quartz}
+  - drive: {door_in: 1}
+  - {wait: 80}
+  - {check: if block ~2 ~5 ~1 air}
+  - {check: if block ~3 ~5 ~1 air}
+  - {check: if block ~4 ~5 ~1 air}
+  - {check: if block ~2 ~6 ~1 air}
+  - {check: if block ~3 ~6 ~1 air}
+  - {check: if block ~4 ~6 ~1 air}
+  - {check: if block ~2 ~7 ~1 air}
+  - {check: if block ~3 ~7 ~1 air}
+  - {check: if block ~4 ~7 ~1 air}
+  - drive: {door_in: 0}
+  - {wait: 80}
+  - {check: if block ~2 ~5 ~1 smooth_quartz}
+  - {check: if block ~3 ~5 ~1 smooth_quartz}
+  - {check: if block ~4 ~5 ~1 smooth_quartz}
+  - {check: if block ~2 ~6 ~1 smooth_quartz}
+  - {check: if block ~3 ~6 ~1 smooth_quartz}
+  - {check: if block ~4 ~6 ~1 smooth_quartz}
+  - {check: if block ~2 ~7 ~1 smooth_quartz}
+  - {check: if block ~3 ~7 ~1 smooth_quartz}
+  - {check: if block ~4 ~7 ~1 smooth_quartz}
+- name: cycle
+  door_cycle:
+    cycles: 3
+    max_open: 60
+    max_close: 60
+    max_volume: 72
