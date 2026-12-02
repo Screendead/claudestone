@@ -3,7 +3,7 @@
 The `inputs` profile adds levers, buttons, pressure plates, lightning rods and tripwire lines,
 and inputs that flip them by setblock as Rig.use does. A tripwire hook scans 41 cells along its
 row, so its cases stand STRIDE slots (45 cells) apart along that row. The `sculk` profile adds
-sculk sensors, calibrated sensors, amethyst and wool to it; a calibrated sensor hears 16 blocks,
+sculk sensors of both kinds, amethyst and wool to it; a tuned sensor hears 16 blocks,
 so its cases also stand 30 cells apart vertically and 24 across.
 
 A wall along x and a wall along z are different tests: neighbour updates go west, east,
@@ -116,7 +116,7 @@ class Plane:
         return self.cells.get((a, b), "").split("[")[0] in SOLIDS["full"] or self.cells.get((a, b)) == "target"
 
     def sensors(self) -> None:
-        """Sculk sensors and calibrated sensors (facing along the wall), some beside amethyst."""
+        """Sculk sensors of both kinds (the tuned one facing along the wall), some beside amethyst."""
         along = AXIS[self.wall]
         for _ in range(self.rng.randint(1, 3)):
             if (p := self.spot()) is None:

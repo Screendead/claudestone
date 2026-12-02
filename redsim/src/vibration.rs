@@ -1,6 +1,6 @@
 //! Game events and the vibrations sculk sensors hear: GameEventDispatcher.post over the chunk
 //! sections' EuclideanGameEventListenerRegistry lists, VibrationSystem (Listener, Ticker, the
-//! selector, occlusion by BlockGetter.traverseBlocks), SculkSensorBlock and its calibrated
+//! selector, occlusion by BlockGetter.traverseBlocks), SculkSensorBlock and its tuned
 //! variant, and amethyst resonance.
 //!
 //! No entities exist, so every event's source entity is null. Every chunk a sensor's 3x3 reaches
@@ -184,7 +184,7 @@ fn occludes(state: BlockState) -> bool {
     state.block().name().ends_with("_wool")
 }
 
-/// SculkSensorBlockEntity.VibrationUser.canReceiveVibration, and the calibrated one's filter.
+/// SculkSensorBlockEntity.VibrationUser.canReceiveVibration, and the tuned one's filter.
 fn can_receive(level: &Level, be: usize, pos: BlockPos, event: Ev) -> bool {
     let e = &level.be_arena[be];
     if e.state.is(kinds().calibrated_sculk_sensor) {
@@ -377,7 +377,7 @@ pub fn sensor_affect_neighbors_after_removal(level: &mut Level, state: BlockStat
     }
 }
 
-/// getSignal: the power, except into a calibrated sensor's facing.
+/// getSignal: the power, except into a tuned sensor's facing.
 pub fn sensor_get_signal(state: BlockState, d: Direction) -> i32 {
     if state.is(kinds().calibrated_sculk_sensor) && state.get_dir("facing") == d {
         0

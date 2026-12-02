@@ -54,7 +54,7 @@ pub enum Kind {
     LightningRod,
     TripwireHook,
     Tripwire,
-    /// Sculk sensors and calibrated sensors (vibration.rs).
+    /// Both kinds of sculk sensor (vibration.rs).
     SculkSensor,
     /// The sculk shrieker: its listener answers only players, so with no entities it does nothing.
     Shrieker,

@@ -35,8 +35,15 @@ run against the real classes).
   8-tick pulse), tripwire hooks and string (attach and arm, the 41-cell scan, breaking by
   command or piston). SimRig uses levers and buttons as Rig.use does. Ported but never reached
   without entities or players, so not proven: the button's, plate's, target's and string's
-  release ticks. Refused: sculk sensors, calibrated sensors, shriekers and amethyst (the
-  vibration system), daylight detectors (sky light and the day clock), unwaxed rods that age.
+  release ticks. `vibration.rs`: game events (pistons, popped and piston-destroyed blocks,
+  note blocks, trapdoors, dispensers, tripwire hooks) dispatched to sculk sensors of
+  both kinds through each chunk section's listener list, VibrationSystem's selector,
+  travel and occlusion by wool, the sensors' phases and power by distance, the tuned
+  sensor's frequency filter, amethyst resonance; a clone copies block-entity data. SimRig
+  refuses a sensor beside a block whose game events are not ported (`events_modelled`).
+  The shrieker is inert (its listener answers only players). Refused: daylight detectors (sky
+  light, the day clock and the game time's phase, none of which a trace carries), unwaxed rods
+  that age, carpets (with the plain blocks' family).
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
