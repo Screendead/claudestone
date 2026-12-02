@@ -1,0 +1,77 @@
+name: pressure_plate_block_side
+description: A pressure plate set powered by a command (no entity on it) stays powered, hard-powers the block under it and weakly powers its neighbours with its signal, 15 or a weighted plate's power. A powered plate that loses its support pops and unpowers that block. A plate stands on a top slab, and a bottom slab drops it once updated.
+traits: [compact]
+palette:
+  .: air
+  '=': smooth_stone
+  S: stone
+  a: {name: stone_w, block: redstone_wire}
+  b: {name: stone_e, block: redstone_wire}
+  l: {name: side_lamp, block: redstone_lamp}
+  P: {name: plate, block: stone_pressure_plate}
+  c: {name: heavy_w, block: redstone_wire}
+  d: {name: heavy_e, block: redstone_wire}
+  H: {name: heavy, block: heavy_weighted_pressure_plate}
+  t: 'smooth_stone_slab[type=top]'
+  G: {name: light, block: light_weighted_pressure_plate}
+  s: 'smooth_stone_slab[type=bottom]'
+  O: {name: oak, block: oak_pressure_plate}
+layers:
+  0: |
+    =============
+    =============
+    =============
+  1: |
+    .............
+    aSb.cSS..t.s.
+    .............
+  2: |
+    .l...........
+    .P...Hd..G...
+    .............
+tests:
+- name: a powered stone plate hard-powers the block under it once that block's neighbours are updated
+  steps:
+  - run: setblock ~1 ~2 ~1 stone_pressure_plate[powered=true]
+  - wait: 1
+  - expect: {side_lamp: 1, plate: 1}
+  - level: {stone_w: 0, stone_e: 0}
+  - run: clone ~1 ~1 ~1 ~1 ~1 ~1 ~1 ~1 ~1 replace force
+  - wait: 1
+  - level: {stone_w: 15, stone_e: 15}
+  - wait: 40
+  - expect: {plate: 1}
+  - level: {stone_w: 15}
+- name: a weighted plate's power is its signal, down and sideways
+  steps:
+  - run: setblock ~5 ~2 ~1 heavy_weighted_pressure_plate[power=7]
+  - run: clone ~5 ~1 ~1 ~5 ~1 ~1 ~5 ~1 ~1 replace force
+  - wait: 1
+  - level: {heavy: 7, heavy_w: 7, heavy_e: 7}
+  - run: setblock ~5 ~2 ~1 heavy_weighted_pressure_plate[power=1]
+  - run: clone ~5 ~1 ~1 ~5 ~1 ~1 ~5 ~1 ~1 replace force
+  - wait: 1
+  - level: {heavy_w: 1, heavy_e: 1}
+  - run: setblock ~9 ~2 ~1 light_weighted_pressure_plate[power=15]
+  - wait: 1
+  - level: {light: 15}
+- name: a powered plate pops when its support goes
+  steps:
+  - run: setblock ~1 ~2 ~1 stone_pressure_plate[powered=true]
+  - run: clone ~1 ~1 ~1 ~1 ~1 ~1 ~1 ~1 ~1 replace force
+  - wait: 1
+  - level: {stone_w: 15}
+  - run: setblock ~1 ~1 ~1 air
+  - check: if block ~1 ~2 ~1 air
+  - wait: 1
+  - level: {stone_w: 0, stone_e: 0}
+  - wait: 4
+  - expect: {side_lamp: 0}
+- name: a plate stays on a top slab and an updated bottom slab drops it
+  steps:
+  - run: setblock ~11 ~2 ~1 oak_pressure_plate[powered=true]
+  - check: if block ~11 ~2 ~1 oak_pressure_plate
+  - run: clone ~11 ~1 ~1 ~11 ~1 ~1 ~11 ~1 ~1 replace force
+  - check: if block ~11 ~2 ~1 air
+  - run: clone ~9 ~1 ~1 ~9 ~1 ~1 ~9 ~1 ~1 replace force
+  - check: if block ~9 ~2 ~1 light_weighted_pressure_plate

@@ -1,0 +1,56 @@
+name: lightning_rod_set_powered_pulse
+description: A waxed or oxidized lightning rod placed powered where no rod was stays powered 8 ticks, hard-powering the block behind it, then unpowers and updates that block's neighbours. Set powered over a rod it stays powered.
+traits: [compact]
+palette:
+  .: air
+  '=': smooth_stone
+  S: stone
+  a: {name: up_w, block: redstone_wire}
+  l: {name: up_lamp, block: redstone_lamp}
+  c: {name: east_n, block: redstone_wire}
+  R: {name: rod, block: 'waxed_lightning_rod[facing=up]'}
+  g: {name: rod_w, block: redstone_wire}
+layers:
+  0: |
+    ==========
+    ==========
+    ==========
+  1: |
+    ....c.....
+    aS..S..gS.
+    ..........
+  2: |
+    .l........
+    ........R.
+    ..........
+tests:
+- name: a waxed rod set powered hard-powers its block for 8 ticks
+  steps:
+  - run: setblock ~1 ~2 ~1 waxed_lightning_rod[facing=up,powered=true]
+  - run: clone ~1 ~1 ~1 ~1 ~1 ~1 ~1 ~1 ~1 replace force
+  - expect: {up_lamp: 1}
+  - level: {up_w: 15}
+  - wait: 7
+  - level: {up_w: 15}
+  - check: if block ~1 ~2 ~1 waxed_lightning_rod[powered=true]
+  - wait: 1
+  - level: {up_w: 0}
+  - check: if block ~1 ~2 ~1 waxed_lightning_rod[powered=false]
+  - wait: 4
+  - expect: {up_lamp: 0}
+- name: an oxidized rod facing east set powered hard-powers the block west of it for 8 ticks
+  steps:
+  - run: setblock ~5 ~1 ~1 oxidized_lightning_rod[facing=east,powered=true]
+  - run: clone ~4 ~1 ~1 ~4 ~1 ~1 ~4 ~1 ~1 replace force
+  - level: {east_n: 15}
+  - wait: 7
+  - level: {east_n: 15}
+  - wait: 1
+  - level: {east_n: 0}
+- name: 'control: a rod set powered over a rod stays powered'
+  steps:
+  - run: setblock ~8 ~2 ~1 waxed_lightning_rod[facing=up,powered=true]
+  - run: clone ~8 ~1 ~1 ~8 ~1 ~1 ~8 ~1 ~1 replace force
+  - wait: 20
+  - expect: {rod: 1}
+  - level: {rod_w: 15}
