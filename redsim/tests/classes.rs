@@ -26,7 +26,7 @@ fn plain_blocks_follow_from_their_classes() {
     ] {
         assert_eq!(k(n), Kind::Plain, "{n}");
     }
-    for n in ["spawner", "vault", "trial_spawner", "carved_pumpkin", "water", "lever"] {
+    for n in ["spawner", "vault", "trial_spawner", "carved_pumpkin", "water", "daylight_detector"] {
         assert_eq!(k(n), Kind::Unported, "{n}");
     }
     for n in ["chest", "end_portal_frame", "hopper", "lectern", "cake"] {

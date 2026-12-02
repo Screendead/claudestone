@@ -60,12 +60,16 @@ pub struct BlockEntity {
     pub output: i32,
     /// The inventory and fields of a container or comparator-read block entity (inventory.rs).
     pub inv: Option<Box<crate::blocks::inventory::Inventory>>,
+    /// A sculk sensor's vibration data.
+    pub sculk: Option<Box<crate::vibration::Sculk>>,
+    /// A command block's entity.
+    pub command: Option<crate::blocks::actuator::CommandData>,
 }
 
 impl BlockEntity {
     pub fn new(pos: BlockPos, state: BlockState) -> BlockEntity {
         let inv = crate::blocks::inventory::InvKind::of(state.block()).map(|k| Box::new(crate::blocks::inventory::Inventory::new(k, state)));
-        BlockEntity { pos, state, removed: false, piston: None, output: 0, inv }
+        BlockEntity { pos, state, removed: false, piston: None, output: 0, inv, sculk: None, command: None }
     }
 }
 
@@ -132,6 +136,9 @@ pub struct Level {
     pub items_dropped: bool,
     /// The block_drops gamerule (Block.popResource drops nothing without it).
     pub block_drops: bool,
+    /// Each chunk section's game event listeners (sculk sensors' block entities), in the order
+    /// they registered: EuclideanGameEventListenerRegistry, keyed by (chunk x, section y, chunk z).
+    pub listeners: HashMap<(i32, i32, i32), Vec<usize>>,
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -178,6 +185,7 @@ impl Level {
             cause: None,
             items_dropped: false,
             block_drops: true,
+            listeners: HashMap::new(),
         }
     }
 
@@ -296,6 +304,7 @@ impl Level {
     /// LevelChunk.addAndRegisterBlockEntity (the chunk is loaded).
     fn add_and_register_block_entity(&mut self, id: usize) {
         self.set_block_entity(id);
+        crate::vibration::register(self, id);
         self.update_block_entity_ticker(id);
     }
 
@@ -357,6 +366,7 @@ impl Level {
     /// LevelChunk.removeBlockEntity.
     pub fn remove_block_entity(&mut self, pos: BlockPos) {
         if let Some(id) = self.block_entities.remove(&pos) {
+            crate::vibration::unregister(self, id);
             self.be_arena[id].removed = true;
         }
         self.remove_block_entity_ticker(pos);
@@ -428,7 +438,11 @@ impl Level {
             return false;
         }
         self.items_dropped |= drop && self.block_drops;
-        self.set_block(pos, BlockState::AIR, 3, update_limit)
+        let destroyed = self.set_block(pos, BlockState::AIR, 3, update_limit);
+        if destroyed {
+            crate::vibration::game_event(self, crate::vibration::Ev::BlockDestroy, pos, Some(state));
+        }
+        destroyed
     }
 
     /// BlockStateBase.updateNeighbourShapes.

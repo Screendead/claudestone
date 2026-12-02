@@ -1,0 +1,18 @@
+{
+ "buckets": {},
+ "cells": 13824,
+ "count": 96,
+ "frames": 5856,
+ "mismatched": 0,
+ "profile": "sculk",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: the collision shape of a moving ir": 1
+ },
+ "refused": 1,
+ "same": 95,
+ "sats": [
+  "dsat4"
+ ],
+ "seed": 5,
+ "server_s": 0.0
+}

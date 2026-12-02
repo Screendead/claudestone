@@ -30,7 +30,10 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     }
     let Some(be) = level.get_block_entity(pos) else { return };
     let Some((slot, stack)) = super::inventory::dispenser_slot(level, be) else {
-        return; // levelEvent 1001 and a game event: nothing a block sees
+        // levelEvent 1001, and the game event a sculk sensor hears.
+        let s = level.be_arena[be].state;
+        crate::vibration::game_event(level, crate::vibration::Ev::BlockActivate, pos, Some(s));
+        return;
     };
     let target = pos.relative(state.get_dir("facing"));
     let ts = level.get_block_state(target);
@@ -47,11 +50,13 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         "water_bucket" if stack.count == 1 && roots && !wet => {
             // SimpleWaterloggedBlock.placeLiquid; its fluid tick is not modelled (module comment).
             level.set_block_and_update(target, ts.set_bool("waterlogged", true));
+            crate::vibration::game_event(level, crate::vibration::Ev::FluidPlace, target, None);
             "bucket"
         }
         "bucket" if stack.count == 1 && wet => {
             // pickupBlock; mangrove roots always survive.
             level.set_block_and_update(target, ts.set_bool("waterlogged", false));
+            crate::vibration::game_event(level, crate::vibration::Ev::FluidPickup, target, None);
             "water_bucket"
         }
         _ => unimplemented!("dispensing {} {item} into {}", stack.count, ts.block().name()),
@@ -69,7 +74,9 @@ fn charge_anchor(level: &mut Level, target: BlockPos, ts: BlockState, mut stack:
     }
     let c = ts.get_int("charges");
     if c != 4 {
-        level.set_block_and_update(target, ts.set("charges", &(c + 1).to_string())); // RespawnAnchorBlock.charge
+        let ns = ts.set("charges", &(c + 1).to_string());
+        level.set_block_and_update(target, ns); // RespawnAnchorBlock.charge
+        crate::vibration::game_event(level, crate::vibration::Ev::BlockChange, target, Some(ns));
         stack.count -= 1;
     }
     stack
@@ -93,12 +100,14 @@ fn place_shulker_box(level: &mut Level, dispenser: BlockState, target: BlockPos,
     if !level.set_block_flags(target, state, 11) {
         return stack;
     }
-    if level.get_block_state(target).is(block) {
+    let placed = level.get_block_state(target);
+    if placed.is(block) {
         // updateBlockEntityComponents: the item's empty container copied in, then setChanged.
         if let Some(be) = level.get_block_entity(target) {
             super::inventory::set_changed_be(level, be);
         }
     }
+    crate::vibration::game_event(level, crate::vibration::Ev::BlockPlace, target, Some(placed));
     stack.count -= 1;
     stack
 }
@@ -134,8 +143,12 @@ pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, d: Directi
         v
     } else if state.is(k.composter) {
         state.get_int("level")
+    } else if state.block().name() == "detector_rail" {
+        super::rail::detector_analog_output()
     } else if k.copper_bulbs.contains(&state.block()) {
         if level.get_block_state(pos).get_bool("lit") { 15 } else { 0 }
+    } else if crate::vibration::is_sensor(state) {
+        crate::vibration::sensor_analog_output(level, state, pos)
     } else {
         unimplemented!("analog output of {}", state.block().name())
     }

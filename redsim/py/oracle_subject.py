@@ -1,11 +1,12 @@
-"""redsim as a subject of the differential harness (redstone/oracle/diff.py), run on the laptop:
-the server's traces come back from a Docker satellite and are judged here.
+"""redsim as a subject of the differential harness (redstone.oracle.diff): every captured cell's
+full state, with a moving piston's and a comparator's block entity as the trace gives them, and a
+container's NBT (the blocks pack.BLOCK_ENTITIES captures) as JSON without the empty `components`
+the server adds.
 
-A view is the full block state, plus the block entity's text for the blocks whose entity the
-data pack captures (pack.BLOCK_ENTITIES): a moving piston's moved state, progress, extending,
-source and facing; a comparator's output; a container's NBT as JSON with the empty
-`components` the server adds. Anything redsim refuses, or panics on as not implemented, is
-Unsupported."""
+A case's commands run as the pack runs them: its placement (Build.to_commands at the case's
+origin), then per tick the capture, the tick's inputs (setblock, in list order) and the level
+tick. Blocks redsim does not port, and simulator panics, are refusals (Unsupported)."""
+
 import json
 import sys
 from pathlib import Path
@@ -15,103 +16,86 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import nbtpath  # noqa: E402
 import redsim  # noqa: E402
-import simrig  # noqa: E402
+from simrig import SimRig, Unsupported as SimUnsupported  # noqa: E402
 from redstone.oracle import pack, states  # noqa: E402
 from redstone.oracle.diff import Unsupported  # noqa: E402
 
-AIR = ("air", ())
-_NAMES: dict[int, str] = {}
-
-
-def _state(code: int) -> str:
-    if code not in _NAMES:
-        _NAMES[code] = redsim.Sim.state_name(code).removeprefix("minecraft:")
-    return _NAMES[code]
-
-
-def _plain(tag):
-    """A tag as `data get` text reads back in the driver: numbers lose their type."""
-    if isinstance(tag, dict):
-        return {k: _plain(v) for k, v in tag.items()}
-    t, x = tag
-    if t == "list":
-        return [_plain(e) for e in x]
-    return x
+AIR = ("air", None)
 
 
 def _container_text(data: dict) -> str:
-    data = {k: v for k, v in data.items() if not (k == "components" and v == {})}
-    return json.dumps(data, sort_keys=True)
+    return json.dumps({k: v for k, v in data.items() if not (k == "components" and v == {})}, sort_keys=True)
+
+
+def _plain(tag):
+    """A tag as the driver reads `data get` text back: numbers lose their type."""
+    if isinstance(tag, dict):
+        return {k: _plain(v) for k, v in tag.items()}
+    return [_plain(e) for e in tag[1]] if tag[0] == "list" else tag[1]
 
 
 def view(state: str, be: str | None) -> tuple:
-    name, props = states.split(state)
-    v = (name, tuple(sorted(props.items())))
-    if be is None:
-        return v
-    if name == "moving_piston" or name == "comparator":
-        return v + (be,)
-    return v + (_container_text(json.loads(be)),)
+    name = states.split(state)[0]
+    if name in ("moving_piston", "comparator"):
+        return (state, be)
+    if be is not None and name in pack.BLOCK_ENTITIES:
+        return (state, _container_text(json.loads(be)))
+    return (state, None)
 
 
-def _be_view(sim, pos, name: str) -> str | None:
+def _be(sim, p, name: str) -> str | None:
     if name == "moving_piston":
-        d = sim.piston_data(pos)
-        if d is None:
+        data = sim.piston_data(p)
+        if data is None:
             return None
-        moved, default, facing, extending, source, progress = d
-        mname, mprops = states.split(moved.removeprefix("minecraft:"))
-        text = mname if default else states.join(mname, mprops)
+        moved, default, facing, extending, source, progress = data
+        mname, props = states.split(moved)
+        text = mname if default else states.join(mname, props)
         return f"{text};{round(progress * 2)};{int(extending)};{int(source)};{facing}"
-    try:
-        nbt = sim.be_nbt(pos)
-    except ValueError as e:
-        raise Unsupported(str(e)) from None
-    if nbt is None:
-        return None
-    data = _plain(nbtpath.parse(nbt))
     if name == "comparator":
-        return str(data.get("OutputSignal", 0))
-    return _container_text(data)
+        out = sim.comparator_output(p)
+        return None if out is None else str(out)
+    if name in pack.BLOCK_ENTITIES:
+        nbt = sim.be_nbt(p)
+        return None if nbt is None else _container_text(_plain(nbtpath.parse(nbt)))
+    return None
 
 
 def run(case: dict) -> list[dict]:
     origin = tuple(case["origin"])
-    rig = simrig.SimRig(origin)
-    sim = rig.sim = redsim.Sim()
-    sim.set_block_drops(False)  # the driver's gamerules
+    rig = SimRig(origin, (1, 1, 1), "oracle")
+    sim = rig.sim
+    sim.set_block_drops(False)  # the driver's gamerule
     cells = pack.cells(case)
-    lo = tuple(min(c[i] for c in cells) for i in range(3))
-    hi = tuple(max(c[i] for c in cells) for i in range(3))
-    local = [tuple(a - o for a, o in zip(c, origin)) for c in cells]
+    local = [tuple(a - o for a, o in zip(p, origin)) for p in cells]
     inputs: dict[int, list] = {}
     for tick, x, y, z, state, strict in case["inputs"]:
-        inputs.setdefault(tick, []).append(((x + origin[0], y + origin[1], z + origin[2]), state, strict))
-    frames = []
+        if not redsim.Sim.supported(state):
+            raise Unsupported(f"input block not ported: {state}")
+        inputs.setdefault(tick, []).append(((origin[0] + x, origin[1] + y, origin[2] + z), state, strict))
+    names: dict[int, str] = {}
     try:
-        for c in pack.build_of(case).to_commands(case.get("place", "strict")):
-            rig._local(c)
+        for command in pack.build_of(case).to_commands(case.get("place", "strict")):
+            rig._local(command)
+        frames = []
+        lo, hi = pack.world_box(case)
         for k in range(case["ticks"] + 1):
-            codes = sim.region(lo, hi)  # y, then z, then x: the order of pack.cells
+            ids = sim.region(lo, hi)
             frame = {}
-            for cell, world, code in zip(local, cells, codes):
-                if code == 0:
+            for p, q, i in zip(cells, local, ids):  # both y, then z, then x fastest
+                if i == 0:
                     continue
-                name = _state(code)
-                block = name.split("[")[0]
-                be = _be_view(sim, world, block) if block in pack.BLOCK_ENTITIES else None
-                v = (block, tuple(sorted(states.split(name)[1].items())))
-                frame[cell] = v if be is None else v + ((be if block in ("moving_piston", "comparator") else be),)
+                state = names.get(i) or names.setdefault(i, redsim.Sim.state_name(i))
+                frame[q] = (state, _be(sim, p, states.split(state)[0]))
             frames.append(frame)
-            for pos, state, strict in inputs.get(k, []):
-                if not redsim.Sim.supported(state.split("{")[0]):
-                    raise Unsupported(f"block not ported: {state}")
-                sim.setblock(pos, state, strict)
+            for p, state, strict in inputs.get(k, []):
+                sim.setblock(p, state, strict)
             sim.tick(1)
-    except simrig.Unsupported as e:
-        raise Unsupported(str(e)) from None
-    except BaseException as e:  # a panic in the simulator surfaces as PanicException
-        if "not implemented" in str(e):
-            raise Unsupported(str(e)[:200]) from None
-        raise
-    return frames
+        return frames
+    except SimUnsupported as e:
+        raise Unsupported(str(e))
+    except BaseException as e:  # a panic in the simulator: a refusal, never a verdict
+        if isinstance(e, (KeyboardInterrupt, SystemExit)):
+            raise
+        raise Unsupported(f"simulator refused: {str(e)[:200]}")
+

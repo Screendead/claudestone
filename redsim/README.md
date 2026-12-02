@@ -50,6 +50,37 @@ run against the real classes).
   fuel slot filled from the side (fuel values), a composter layer above level 0 that has a
   chance, a hopper that could pick up a dropped item, items moved into or out of a jukebox or
   brewing stand, stacks with components or over their stack size. Shelves are not ported.
+  `inputs.rs`, block side with no entities: levers and every button
+  (signals, support pop, the attached block's update), every pressure plate (powered or
+  weighted power), targets (power, placement reset), waxed and oxidized lightning rods (the
+  8-tick pulse), tripwire hooks and string (attach and arm, the 41-cell scan, breaking by
+  command or piston). SimRig uses levers and buttons as Rig.use does. Ported but never reached
+  without entities or players, so not proven: the button's, plate's, target's and string's
+  release ticks. `vibration.rs`: game events (pistons, popped and piston-destroyed blocks,
+  note blocks, trapdoors, dispensers, tripwire hooks) dispatched to sculk sensors of
+  both kinds through each chunk section's listener list, VibrationSystem's selector,
+  travel and occlusion by wool, the sensors' phases and power by distance, the tuned
+  sensor's frequency filter, amethyst resonance; a clone copies block-entity data. SimRig
+  refuses a sensor beside a block whose game events are not ported (`events_modelled`).
+  The shrieker is inert (its listener answers only players); amethyst buds and clusters pop
+  off a support that goes. Refused: daylight detectors (sky
+  light, the day clock and the game time's phase, none of which a trace carries), unwaxed rods
+  that age, carpets (with the plain blocks' family).
+  `actuator.rs`: doors (wood, iron, waxed copper: halves, power from either half, popping,
+  flag-2 copies), fence gates (in_wall by shape update), bells (rings as a block event; floor,
+  ceiling, single and double wall support, moving-block faces included), heads and skulls
+  (powered), big dripleaf and its stem (power resets tilt, survival, leaf to stem, the stem's
+  1 gt break), TNT (refused at the moment it would be primed), command blocks with no command
+  or `Searge` (powered edge, conditional chains, success count to comparators, their block
+  entity through the clone pass), dry potent sulfur and uprooted creaking hearts (refused where
+  they would wake), and unlit redstone ore as plain. Ported but never reached without
+  entities, so not proven: the dripleaf's tilt ticks.
+  `rail.rs`: rails, block side (BaseRailBlock, RailState's shape logic
+  with corners and slopes, the plain rail's turn at a T junction, popping, the old state's
+  removal updates on every rail change; powered and activator rails' power search, 8 rails
+  each way, along slopes and to a flat rail one block lower; the detector rail as a block: signal 15 all round and
+  hard power down while powered, comparator reading 0, and its check, which with no minecart
+  only ever switches it off). Minecarts are entities and are not modelled.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
@@ -67,9 +98,9 @@ run against the real classes).
 - `src/python.rs` + `py/simrig.py`: `import redsim`, and SimRig, the Rig surface that
   `redstone.spec.run` drives.
 - `py/nbtpath.py`: the `data` command's paths and `data get`'s text for SimRig.
-- `py/oracle_subject.py` + `py/fuzz_local.py`: redsim as a subject of the differential harness,
-  judged on the laptop against traces a Docker satellite sends back (profile `containers` in
-  `redstone/oracle/generate.py`).
+- `py/oracle_subject.py` + `py/oracle_fuzz.py`: redsim as a subject of the differential harness,
+  judged here against a satellite's traces; a container's block entity is part of its view
+  (profile `containers` in `redstone/oracle/generate.py`).
 - `tools/gen_signal_specs.py`: writes the `container_signal_*` mechanics specs;
   `tools/server_traces.sh`: runs specs on a satellite, one test per process, with dense traces.
 - `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties).
@@ -87,6 +118,11 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
+    REDSTONE_PLOT=mechanics_3 py/run_specs.py <spec>...   # a mechanics spec whose traces were taken in that plot
+    python -m scripts.oracle fuzz --profile rails --seed N --count N --sats dsatN --judge-here redsim/py/subject.py
+                                     # random planar cases on a satellite, every cell of every tick judged here
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --sats dsat4)   # inputs profile against a dsat
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 1000 --profile actuators --sats dsat5)
 
 ## Status (2026-12-02)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
@@ -97,22 +133,55 @@ run against the real classes).
 - Piston tier (`run_specs.py --piston-tier`, every mechanics spec with a piston, slime, honey or
   observer): 197 tests agree with the server's verdict and match every frame of its trace
   (traces taken on a Docker satellite on 2026-12-01 where the old ones predated their spec);
-  44 need blocks or steps not ported (containers, shelves, copper, pressure plates, rails, and
-  one check for a dropped item entity). The nine resolver checks pass as cargo tests.
+  44 needed blocks or steps not ported then (containers, shelves, copper, pressure plates, rails,
+  and one check for a dropped item entity). The nine resolver checks pass as cargo tests.
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
-- Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
-  frame and 421 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
-  names the plot it ran in, and run_specs replays it there.
+- Rails (2026-12-02, dsat3, traces with every signal cell on every tick): the four new
+  mechanics specs (`rail_shape_by_neighbours`, `powered_rail_slopes_and_steps`,
+  `detector_rail_without_cart`, `rails_moved_by_pistons`, run in mechanics_3) and the seven
+  library specs with rails and no entities: 41 tests agree and match every frame. Oracle
+  fuzz, profile rails, seeds 1-3, 2,500 cases (2,495 with a rail): every cell of every tick the
+  same as the server in all 2,500, none refused; a rail changed after frame 0 in 1,060 of
+  them (rails popped in 569, powered rails switched in 473 and activator rails in 228, moved by
+  pistons in 177). Moving honey's collision shape was added for rails that stand on it.
+  Profile rail_floor (rails of every kind and shape on a 7x7 floor with raised stones, inputs
+  placing rails, redstone blocks and air and removing floor blocks), seed 11, 1,000 cases: all
+  the same as the server. A placed rail's shape changed at placement in 486 (plain), 487
+  (powered), 428 (activator) and 443 (detector) of them, and after frame 0 in 270, 289, 142
+  and 162; a plain rail turned into a curve during the run in 115 and rails popped in 700.
+- Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
+  target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
+  match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
+- Actuators (2026-12-02): nine mechanics specs (door, fence gate, bell, heads and note
+  instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 25
+  tests, run on dsat5 in mechanics_5: 24 match every frame, 1 refused by design (TNT priming).
+  Oracle `actuators` profile (`py/oracle_fuzz.py`, seeds 1 and 2, 1,000 cases each): 1,999
+  match every captured cell of every frame (122,000 frames), 1 skipped (a block left its box),
+  no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
+  inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
+  way (a wall bell beside a moving piston base) was fixed first.
+- Sculk (2026-12-02): the five sculk mechanics specs that need no entity (strength by
+  distance, the tuned sensor's filter, amethyst relay, note block and trapdoor frequencies,
+  wool occlusion) plus two new ones (block events heard, the inert shrieker), and the amethyst
+  bud spec, run on dsat4: 26 tests match every frame; 4 more of the wool spec are refused
+  (carpets, item entities). Oracle `sculk` profile, 21 seeds of 96 cases (2,016): 2,014 match
+  every captured cell of every frame, 2 refused (moving trapdoor and honey shapes), no
+  mismatch; 2,184 sensor activations in 1,167 cases (oracle/results/redsim_sculk_*.json).
+  With it, `--all-supported` against the main checkout's traces: 1,717 agree, none disagree,
+  654 match every frame, no test that agreed before changed.
+- Whole library (`--all-supported`): 1721 tests agree, none disagree; 658 of them match every
+  frame and 1063 have a server trace older than their spec, so only their verdict is compared
+  (2026-12-02, with plain blocks from the classes, inputs and actuators: 979 and 614 before). A trace now
+  names the plot it ran in, and run_specs replays it there. With rails as well: 1758 agree, none
+  disagree, 695 match every frame, 1063 compare their verdict only.
 - Containers and comparator reads (2026-12-02): the 17 `container_*` mechanics specs (40 tests:
   every strength 0..15 reachable with 64-, 16- and 1-stackables in each container kind, double
   chests, the constant blocks, hopper and composter, droppers, dispensed shulker boxes and
   glowstone, pistons against containers) pass on dsat1 and match every frame of their dense
   traces. The family's earlier mechanics specs that run here match every frame too.
-- Differential harness, profile `containers` (`py/fuzz_local.py`, seeds 21-28): 2,000 cases on
+- Differential harness, profile `containers` (`py/oracle_fuzz.py`, seeds 21-28): 2,000 cases on
   dsat1, 1,986 the same in every cell and block entity on every tick, 14 refused (random
   dispenser slots, items a furnace cooks, items a hopper could pick up, items dispensed as
   entities), none differing.
-- Whole library with these: 1243 tests agree, none disagree, none differ in frames; 694 match
-  every frame, 549 have a server trace older than their spec.
+- Whole library with containers: WHOLE_LIBRARY_LINE

@@ -1,0 +1,65 @@
+name: heads_powered_and_note_instruments
+description: 'Heads and skulls, floor and wall, take powered=true from neighbour power with flag 2 (no neighbour updates), so an observer beside one pulses 2 gt after each edge; the dragon and piglin heads only animate on the client. A head on a note block sets its instrument (zombie, skeleton, creeper, dragon, wither_skeleton, piglin, custom_head for a player head) over the block below; taking the head away gives the instrument of the block below again (smooth stone: basedrum, glass: hat). A wall head above does nothing: wall heads carry the default harp instrument, which does not work above a note block.'
+traits: [observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  g: glass
+  a: {input: a}
+  b: {input: b}
+  n: note_block
+  Z: zombie_head
+  S: skeleton_skull
+  C: creeper_head
+  D: dragon_head
+  W: wither_skeleton_skull
+  G: piglin_head
+  Y: player_head
+  H: {name: dragon, block: 'dragon_head[rotation=4]'}
+  O: {name: hobs, block: 'observer[facing=west]'}
+  V: {name: wallhead, block: 'piglin_wall_head[facing=north]'}
+  U: {name: wobs, block: 'observer[facing=east]'}
+  N: {name: nb, block: note_block}
+layers:
+  0: |
+    ========
+    ========
+    ========
+    ========
+    ====g===
+  1: |
+    nnnnnnn.
+    ........
+    aHO.....
+    ........
+    UVb.N...
+  2: |
+    ZSCDWGY.
+    ........
+    ........
+    ........
+    ........
+tests:
+- name: a head above sets the note block's instrument, the block below when it goes
+  steps:
+  - check: if block ~0 ~1 ~0 note_block[instrument=zombie]
+  - check: if block ~1 ~1 ~0 note_block[instrument=skeleton]
+  - check: if block ~2 ~1 ~0 note_block[instrument=creeper]
+  - check: if block ~3 ~1 ~0 note_block[instrument=dragon]
+  - check: if block ~4 ~1 ~0 note_block[instrument=wither_skeleton]
+  - check: if block ~5 ~1 ~0 note_block[instrument=piglin]
+  - check: if block ~6 ~1 ~0 note_block[instrument=custom_head]
+  - check: if block ~4 ~1 ~4 note_block[instrument=hat]
+  - run: setblock ~0 ~2 ~0 air
+  - check: if block ~0 ~1 ~0 note_block[instrument=basedrum]
+  - run: setblock ~4 ~2 ~4 zombie_wall_head[facing=north]
+  - check: if block ~4 ~1 ~4 note_block[instrument=hat]
+- name: power marks a head powered, observer +2
+  steps:
+  - drive: {a: 1, b: 1}
+  - wave: {hobs: '0011000', wobs: '0011000'}
+  - check: if block ~1 ~1 ~2 dragon_head[powered=true]
+  - check: if block ~1 ~1 ~4 piglin_wall_head[powered=true]
+  - drive: {a: 0, b: 0}
+  - wave: {hobs: '0011000', wobs: '0011000'}
+  - check: if block ~1 ~1 ~2 dragon_head[powered=false]

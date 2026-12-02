@@ -693,7 +693,9 @@ impl Cont {
             }
             Cont::ComposterOut(state, pos, _, changed) => {
                 // ComposterBlock.empty: the state this container was made from, at level 0.
-                level.set_block_and_update(*pos, state.set("level", "0"));
+                let ns = state.set("level", "0");
+                level.set_block_and_update(*pos, ns);
+                crate::vibration::game_event(level, crate::vibration::Ev::BlockChange, *pos, Some(ns));
                 *changed = true;
             }
             Cont::ComposterEmpty => {}
@@ -950,6 +952,8 @@ fn jukebox_set(level: &mut Level, be: usize, s: Stack) {
     let (pos, state) = (level.be_arena[be].pos, level.be_arena[be].state);
     if level.get_block_state(pos) == state {
         level.set_block_flags(pos, state.set_bool("has_record", inserted), 2);
+        let now = level.be_arena[be].state;
+        crate::vibration::game_event(level, crate::vibration::Ev::BlockChange, pos, Some(now));
     }
     let playing = inv_ref(level, be).song.is_some();
     if inserted && ITEMS[s.kind() as usize].3 > 0 {
@@ -973,6 +977,7 @@ fn bookshelf_update_state(level: &mut Level, be: usize, slot: usize) {
         state = state.set_bool(&format!("slot_{n}_occupied"), occupied);
     }
     level.set_block_and_update(pos, state);
+    crate::vibration::game_event(level, crate::vibration::Ev::BlockChange, pos, Some(state));
 }
 
 /// ChiseledBookShelfBlockEntity.canTakeItem: the hopper has an empty slot or room in a stack of it.
@@ -997,6 +1002,7 @@ fn composter_add_layer(level: &mut Level, state: BlockState, pos: BlockPos, c: u
     let new_level = (fill + 1).clamp(0, 7);
     let ns = state.set("level", &new_level.to_string());
     level.set_block_and_update(pos, ns);
+    crate::vibration::game_event(level, crate::vibration::Ev::BlockChange, pos, Some(ns));
     if new_level == 7 {
         level.schedule_tick(pos, state.block(), 20, TickPriority::Normal);
     }
