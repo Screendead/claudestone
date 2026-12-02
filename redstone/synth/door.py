@@ -348,6 +348,37 @@ def block(e, design):
     return lits
 
 
+def diverge(e, design):
+    """Exhaustive encodings only: the first tick where the symbolic run, read at `design`'s
+    assignment, differs from the concrete run of `design` on a bit that means something.
+    A difference is the machine evaluating differently with variables than with bools."""
+    C = e.circuit
+    idx, stride = 0, 1
+    for p in grid(e.W, e.H)[0]:
+        if p in e.kvars:
+            kinds = list(e.kvars[p])
+            o = [(k, i) for k in kinds for i in ((INSTRUMENTS) if k == "NB" else (None,))]
+            idx += o.index((design["cells"][p], design["ins"].get(p) if design["cells"][p] == "NB" else None)) * stride
+            stride *= len(o)
+        elif p in e.ivars:
+            idx += INSTRUMENTS.index(design["ins"][p]) * stride
+            stride *= 3
+    val = lambda l: l if l is True or l is False else bool(C.sg(l) >> idx & 1)
+    _, ring = grid(e.W, e.H)
+    st, osc = place(design), os_of(design)
+    for t in range(len(e.states)):
+        if t:
+            st, _ = plane.step(st, {osc: True} if t in (e.sched["rise"], e.sched["fall"]) else {}, ring)
+        S = e.states[t]
+        for p in S:
+            a = {k: val(v) for k, v in S[p].items()}
+            b = {k: bool(v) for k, v in st[p].items()}
+            bad = [k for k in set(a) | set(b) if bool(gated(a, k)) != bool(gated(b, k))]
+            if bad:
+                return t, p, sorted(k for k in a if a[k]), sorted(k for k in b if b[k])
+    return None
+
+
 def solve_cnf(e, seconds=None, conflicts=None, solver=None, chunk=20000):
     """("sat", model) | ("unsat", None) | ("budget", None), and stats. pysat's CaDiCaL cannot be
     interrupted, so a time budget is checked between runs of `chunk` conflicts."""
@@ -516,6 +547,8 @@ def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
 GLYPH = {"AIR": ".", "ST": "K", "QZ": "Q", "OB": "O", "TD": "D", "OW": "<", "OE": ">", "OD": "v", "OU": "^", "OS": "I",
          "RB": "R", "PU1": "U", "PD1": "T", "PE1": "E", "PW1": "X", "PU0": "u", "PD0": "t", "PE0": "e", "PW0": "x"}
 NB_GLYPH = {"iH": "N", "iD": "B", "iB": "b"}
+_spare = iter("123456789acfghjkmnpqrswyzACFGHJLMPSVYZ")
+GLYPH.update({k: next(_spare) for k in plane.DESIGN_KINDS if k not in GLYPH and k != "NB"})
 
 
 def glyph(design, p):
@@ -532,7 +565,7 @@ def block_state(design, p):
     k = design["cells"].get(p, "AIR")
     if k == "NB":
         return f"note_block[instrument={INS_NAME[design['ins'][p]]}]"
-    return ref.BLOCK.get(k, "air")
+    return ref.BLOCK[k]
 
 
 def write_spec(design, path, name, description="", slack=8):
@@ -673,7 +706,8 @@ def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=prin
     e = encode(orig["W"], orig["H"], orig["doorway"], t_open, t_close, os=os_of(orig), pins=pins,
                ins=pin_ins, alphabet=alphabet, exhaustive=exhaustive, build_seconds=build_seconds)
     status, d, st = cegis(e, seconds=seconds, log=log)
-    out = {"k": k, "seed": seed, "slots": slots, "pool": len(slots_pool), "t_open": t_open, "t_close": t_close,
+    div = diverge(e, dict(orig, t_open=t_open, t_close=t_close)) if e.exhaustive and e.status == "built" else None
+    out = {"k": k, "divergence": div, "seed": seed, "slots": slots, "pool": len(slots_pool), "t_open": t_open, "t_close": t_close,
            "vars": e.n_vars, "clauses": len(e.clauses), "build_time": e.build_time, "forbid_lits": e.n_forbids,
            "space": e.space, "exhaustive": e.exhaustive, "solutions": e.solutions, "built": e.status,
            "ticks_built": len(e.growth),

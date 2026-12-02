@@ -25,8 +25,10 @@ OBS = tuple("O" + d for d in DN)
 PIST = tuple(f"P{d}{s}" for s in "01" for d in DN)
 HEADS = tuple(f"H{d}{s}" for s in "01" for d in DN)
 REPS = tuple(f"R{d}{n}" for d in DN for n in "1234")  # facing (its input side), delay
-KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + REPS + HEADS + ("MV",)
-DESIGN_KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + tuple(k for k in REPS if k[1] in "WE")
+CMPS = tuple("C" + d for d in DN)  # comparators in compare mode, every signal 0 or 15
+DIODES = REPS + CMPS
+KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + DIODES + HEADS + ("MV",)
+DESIGN_KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + tuple(k for k in DIODES if k[1] in "WE")
 STURDY = SOLIDS + ("OB", "RB", "NB", "OS") + OBS  # what a repeater stands on (a retracted piston too)
 MOVABLE = SOLIDS + ("RB",) + OBS + PIST
 PAY = MOVABLE + ("HD0", "HD1")
@@ -103,14 +105,17 @@ class Lay:
         return self._m(("pu", p), lambda: Or(self.any(p, SOLIDS + ("RB",) + OBS), And(Not(self.b(p, "ext")), self.any(p, PIST))))
 
     def exotic(self, p):
-        return self._m(("ex", p), lambda: self.any(p, ("NB", "TD", "OS") + REPS))
+        return self._m(("ex", p), lambda: self.any(p, ("NB", "TD", "OS") + DIODES))
 
     def rep(self, p, f):
         return self._m(("r", p, f), lambda: Or(*[self.b(p, f"R{DN[f]}{n}") for n in "1234"]))
 
+    def diode(self, p, f):
+        return Or(self.rep(p, f), self.b(p, "C" + DN[f]))
+
     def emit(self, p, d):
-        """The observer or repeater at p puts out power towards p+d."""
-        return And(Or(self.b(p, "O" + DN[opp(d)]), self.rep(p, opp(d))), self.b(p, "on"))
+        """The observer, repeater or comparator at p puts out power towards p+d."""
+        return And(Or(self.b(p, "O" + DN[opp(d)]), self.diode(p, opp(d))), self.b(p, "on"))
 
     def strong(self, p):
         def f():
@@ -233,7 +238,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                         cands.append((x[0], x[1], x[2], d, x[3] if len(x) > 3 else 0))
             if not cands:
                 continue
-            relevant = L.any(p, PIST + ("NB", "TD") + REPS)
+            relevant = L.any(p, PIST + ("NB", "TD") + DIODES)
             if relevant is False:
                 continue
             by = {}
@@ -324,7 +329,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
         for p in P:
             c = out[p]
             ispist = any(c.get(k, False) is not False for k in PIST)
-            isrep = any(c.get(k, False) is not False for k in REPS)
+            isrep = any(c.get(k, False) is not False for k in DIODES)
             if not (ispist or isrep):
                 continue
             a1, b1, _ = u1.get(p, (False, None, None))
@@ -344,19 +349,21 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 return bv_pick([(least[i], allc[i][1]) for i in least], CB)
 
             for f in range(4) if isrep else ():
-                rf = L.rep(p, f)
-                if rf is False:
+                rf, cf = L.rep(p, f), c.get("C" + DN[f], False)
+                if rf is False and cf is False:
                     continue
                 on = c.get("on", False)
                 front = nb(p, opp(f))
-                ahead = Or(*[L.rep(front, f2) for f2 in range(4) if f2 != opp(f)])
-                want = And(rf, anyu, Xor(on, L.sig(p, f)), Not(c.get("d0", False)), Not(c.get("d1", False)))
+                ahead = Or(*[L.diode(front, f2) for f2 in range(4) if f2 != opp(f)])
+                want = And(Or(rf, cf), anyu, Xor(on, L.sig(p, f)), Not(c.get("d0", False)), Not(c.get("d1", False)))
                 if want is False:
                     continue
-                kn = [c.get(f"R{DN[f]}{n}", False) for n in "1234"]
+                # delay 2n for a repeater's delay n, 2 for a comparator; its priority by what it
+                # faces and, for a repeater, whether it is turning off
+                kn = [Or(c.get(f"R{DN[f]}1", False), cf)] + [c.get(f"R{DN[f]}{n}", False) for n in "234"]
+                prio = [Or(And(rf, Not(ahead), on), And(cf, Not(ahead))), Or(And(rf, Not(ahead), Not(on)), cf)]
                 c = dict(c)
-                schedule(c, want, key(first_code(), slot, tphase, bv_pick([(k, bv(3 - i, DLYB)) for i, k in enumerate(kn)], DLYB),
-                                      [And(Not(ahead), on), And(Not(ahead), Not(on))]),
+                schedule(c, want, key(first_code(), slot, tphase, bv_pick([(k, bv(3 - i, DLYB)) for i, k in enumerate(kn)], DLYB), prio),
                          bv_pick([(k, bv(2 * (i + 1) - (1 if between else 0), 4)) for i, k in enumerate(kn)], 4))
                 out[p] = c
             if not ispist:
@@ -439,7 +446,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 after.append((x, And(flip, Not(on)), key(code(1), j, T_S), 2))
             for f in range(4):
                 rf = L.rep(x, f)
-                if rf is False:
+                if rf is False and c.get("C" + DN[f], False) is False:
                     continue
                 # A repeater: the cell in front, that cell's neighbours, shape updates, and a
                 # tick to turn off again where its input has already gone.
@@ -452,6 +459,17 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 sem.setdefault(x, []).append((chg, 2, None))
                 for i, n in enumerate("1234"):
                     after.append((x, And(on_, Not(should), c.get(f"R{DN[f]}{n}", False)), key(code(3), j, T_S, bv(3 - i, DLYB), bv(1, PRIOB)), 2 * (i + 1)))
+                # A comparator takes its input's state, and updates the cell in front even when
+                # that changes nothing.
+                cf = And(a, c.get("C" + DN[f], False))
+                if cf is not False:
+                    chg = And(cf, Xor(on, should))
+                    flip = Or(flip, chg)
+                    nself.setdefault(nb(x, opp(f)), []).append((chg, 0, None, 0))
+                    nem.setdefault(nb(x, opp(f)), []).append((chg, 1, None))
+                    sem.setdefault(x, []).append((chg, 2, None))
+                    nself.setdefault(nb(x, opp(f)), []).append((cf, 3, None, 0))
+                    nem.setdefault(nb(x, opp(f)), []).append((cf, 4, None))
             c["on"] = Xor(on, flip)
             c["d0"] = And(c["d0"], Not(a))
             new[x] = c
@@ -718,10 +736,10 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 rf = Or(*[c.get(f"R{DN[f]}{n}", False) for n in "1234"])
                 for sd in (2, 3) if f < 2 else (0, 1):
                     side = cur.get(nb(p, sd), {})
-                    forbid("locked", p, And(rf, side.get("on", False), Or(*[side.get(f"R{DN[sd]}{n}", False) for n in "1234"])))
-        if not flat and any(c.get(k, False) is not False for k in REPS):
+                    forbid("locked", p, And(rf, side.get("on", False), Or(side.get("C" + DN[sd], False), *[side.get(f"R{DN[sd]}{n}", False) for n in "1234"])))
+        if not flat and any(c.get(k, False) is not False for k in DIODES):
             below = cur.get(nb(p, D_), {})
-            forbid("support", p, And(Or(*[c.get(k, False) for k in REPS]),
+            forbid("support", p, And(Or(*[c.get(k, False) for k in DIODES]),
                                      Not(Or(*[below.get(k, False) for k in STURDY], And(Not(below.get("ext", False)), Or(*[below.get(k, False) for k in PIST]))))))
         if c.get("MV", False) is not False:
             c = dict(c)
@@ -743,7 +761,7 @@ def frame(cells):
         k = kind[0]
         if k == "NB":
             out[p] = (k, bool(c.get("on")), [i for i in INS if c.get(i)][0])
-        elif k == "TD" or k in OBS or k == "OS" or k in REPS:
+        elif k == "TD" or k in OBS or k == "OS" or k in DIODES:
             out[p] = (k, bool(c.get("on")))
         elif k in PIST:
             out[p] = (k, bool(c.get("ext")))
