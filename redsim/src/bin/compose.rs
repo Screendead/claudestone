@@ -17,7 +17,7 @@
 use redsim::commands::{setblock, BlockInput};
 use redsim::core::BlockPos;
 use redsim::level::{Level, TouchLog};
-use redsim::state::Block;
+use redsim::state::{Block, BlockState};
 use std::collections::BinaryHeap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -70,6 +70,9 @@ struct Case {
     floor: (Placed, [i32; 6]),
     flush: u32,
     cmds: Vec<(P3, Placed, bool, String)>,
+    /// The door the reference goal compares with, when it is not `cmds` with every slot as it stands
+    /// (a case cut smaller than its door).
+    ref_cmds: Vec<(P3, Placed, bool)>,
     input: P3,
     settle: u32,
     cycles: u32,
@@ -99,6 +102,7 @@ fn load_case(path: &str) -> Case {
         floor: (parse_placed("sandstone"), [0; 6]),
         flush: 0,
         cmds: vec![],
+        ref_cmds: vec![],
         input: (0, 0, 0),
         settle: 0,
         cycles: 0,
@@ -123,6 +127,10 @@ fn load_case(path: &str) -> Case {
             "cmd" => {
                 assert_eq!(w[1], "setblock", "only setblock commands: {line}");
                 c.cmds.push((rel(&w[2..5]), parse_placed(w[5]), w.get(6) == Some(&"strict"), w[5].trim_start_matches("minecraft:").to_string()));
+            }
+            "refcmd" => {
+                assert_eq!(w[1], "setblock", "only setblock commands: {line}");
+                c.ref_cmds.push((rel(&w[2..5]), parse_placed(w[5]), w.get(6) == Some(&"strict")));
             }
             "input" => c.input = rel(&w[1..4]),
             "schedule" => {
@@ -221,8 +229,12 @@ struct Problem {
     fixed: Vec<usize>,
     watch_abs: Vec<BlockPos>,
     reference: Vec<Vec<Block>>,
+    /// --guide: cells outside the free ones that start as in the reference door, and their states
+    /// in the reference after every tick. A run's `partial` is then how far they follow it.
+    guide: Vec<BlockPos>,
+    ref_guide: Vec<Vec<BlockState>>,
     ticks: u32,
-    conductor: u64,
+    conductor: u128,
 }
 
 /// Wiring still owed: the observer in a free cell turns on in tick `j` of every half, on and off
@@ -271,7 +283,7 @@ impl Problem {
     }
 
     fn new(case: Case, free_slots: &[usize]) -> Problem {
-        assert!(case.alpha.len() <= 64, "alphabet over 64 states");
+        assert!(case.alpha.len() <= 128, "alphabet over 128 states");
         let o = case.origin;
         let abs = |p: P3| BlockPos::new(o.0 + p.0, o.1 + p.1, o.2 + p.2);
         let mut ground = Level::new();
@@ -335,7 +347,7 @@ impl Problem {
         };
         let watch_abs = case.watch.iter().map(|&w| abs(w)).collect();
         let ticks = case.cycles * 2 * case.half;
-        let mut conductor = 0u64;
+        let mut conductor = 0u128;
         for (i, a) in case.alpha.iter().enumerate() {
             let s = a.0.split('{').next().unwrap().trim_start_matches("minecraft:");
             if redsim::state::BlockState::parse(s).is_some_and(|s| s.is_redstone_conductor()) {
@@ -357,6 +369,8 @@ impl Problem {
             fixed,
             watch_abs,
             reference: vec![],
+            guide: vec![],
+            ref_guide: vec![],
             ticks,
             conductor,
         };
@@ -380,10 +394,34 @@ impl Problem {
 
     /// The case's own door, cell for cell: the doorway's blocks after every tick.
     fn reference_run(&self) -> Vec<Vec<Block>> {
+        let watch = self.reference_states(&self.watch_abs);
+        watch.iter().map(|row| row.iter().map(|s| s.block()).collect()).collect()
+    }
+
+    fn reference_build(&self) -> Level {
         let mut level = self.ground.clone();
-        for (p, b, strict, _) in &self.case.cmds {
+        let own: Vec<_> = self.case.cmds.iter().map(|(p, b, s, _)| (*p, b.clone(), *s)).collect();
+        for (p, b, strict) in if self.case.ref_cmds.is_empty() { &own } else { &self.case.ref_cmds } {
             place(&mut level, self.abs(*p), b, *strict);
         }
+        level
+    }
+
+    /// Mechanism progress, finer than the doorway: a step that brings no doorway tick nearer can still
+    /// make the fixed part of the door follow the reference for longer (a piston's first of two pulses).
+    fn take_guide(&mut self) {
+        let theirs = self.reference_build();
+        let ours = self.build(&vec![self.air; self.free.len()]);
+        let free: std::collections::HashSet<usize> = self.free_region.iter().copied().collect();
+        self.guide = (0..self.region.len())
+            .filter(|i| !free.contains(i) && theirs.peek(self.region[*i]) == ours.peek(self.region[*i]) && !self.watch_abs.contains(&self.region[*i]))
+            .map(|i| self.region[i])
+            .collect();
+        self.ref_guide = self.reference_states(&self.guide);
+    }
+
+    fn reference_states(&self, cells: &[BlockPos]) -> Vec<Vec<BlockState>> {
+        let mut level = self.reference_build();
         for _ in 0..self.case.settle {
             level.tick();
         }
@@ -395,7 +433,7 @@ impl Problem {
                 setblock(&mut level, input, drive, false);
                 for _ in 0..self.case.half {
                     level.tick();
-                    rows.push(self.watch_abs.iter().map(|w| level.peek(*w).block()).collect());
+                    rows.push(cells.iter().map(|w| level.peek(*w)).collect());
                 }
             }
         }
@@ -530,10 +568,19 @@ impl Problem {
                     }
                     match self.case.goal {
                         Goal::Reference => {
+                            if !self.guide.is_empty() && r.partial == 0 {
+                                let bad = self.guide.iter().zip(&self.ref_guide[t as usize]).filter(|(p, s)| level.peek(**p) != **s).count();
+                                if bad > 0 {
+                                    r.partial = (t + 1) * 65536 + 65535 - bad.min(65535) as u32;
+                                }
+                            }
                             let row = &self.reference[t as usize];
                             if r.fail == NONE && self.watch_abs.iter().zip(row).any(|(w, b)| level.peek(*w).block() != *b) {
                                 r.fail = t;
                                 r.due = j;
+                                if r.partial == 0 && !self.guide.is_empty() {
+                                    r.partial = (t + 1) * 65536 + 65535;
+                                }
                                 if focus.is_none() {
                                     break 'run;
                                 }
@@ -611,11 +658,11 @@ struct Node {
     assign: Vec<u8>,
     decided: Vec<bool>,
     /// Per free cell: the states it may still take.
-    dom: Vec<u64>,
+    dom: Vec<u128>,
     /// Per free cell: Run::sig when its states were last tried (0: never).
     sig: Vec<u64>,
     /// Per free cell: states that were options at an ancestor and were not taken, to try again.
-    again: Vec<u64>,
+    again: Vec<u128>,
     blocks: u16,
     key: (u32, u32, u32),
     serial: u64,
@@ -1244,12 +1291,17 @@ fn main() {
         (0..case.slots.len()).collect()
     };
     let original: Vec<String> = free_slots.iter().map(|&s| case.cmds[case.slots[s].1].3.clone()).collect();
-    let p = Problem::new(case, &free_slots);
+    let mut p = Problem::new(case, &free_slots);
+    if has("--guide") {
+        p.take_guide();
+        eprintln!("guide: {} cells", p.guide.len());
+    }
+    let p = p;
     // From here a panic is the simulator refusing a candidate.
     std::panic::set_hook(Box::new(|_| {}));
     let nf = p.free.len();
     let target: Vec<u8> = original.iter().map(|s| p.case.alpha.iter().position(|a| a.0 == *s).unwrap() as u8).collect();
-    let full: u64 = if p.case.alpha.len() == 64 { u64::MAX } else { (1 << p.case.alpha.len()) - 1 };
+    let full: u128 = if p.case.alpha.len() == 128 { u128::MAX } else { (1 << p.case.alpha.len()) - 1 };
     let root = Node { assign: vec![p.air; nf], decided: vec![false; nf], dom: vec![full; nf], sig: vec![0; nf], again: vec![0; nf], blocks: 0, key: (0, 0, 0), serial: 0 };
     let stats = Stats::default();
     let started = Instant::now();
@@ -1373,7 +1425,7 @@ fn main() {
                     }
                     // A child takes option i and may never take those before it: each design is reached once.
                     let mut dom = e.node.dom.clone();
-                    let mut again = vec![0u64; e.node.dom.len()];
+                    let mut again = vec![0u128; e.node.dom.len()];
                     for o in &e.options {
                         again[o.cell] |= 1 << o.state;
                     }

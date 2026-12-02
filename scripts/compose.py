@@ -1,6 +1,9 @@
 """Door search in causal order on the simulator: cases for redsim/target/release/compose, and specs from its answers.
 
-  python -m scripts.compose case SPEC OUT [--half N]      a door spec's mechanism cells as slots (refill, replay)
+  python -m scripts.compose case SPEC OUT [--half N] [--3d]   a door spec's mechanism cells (in the doorway's plane) as slots
+  python -m scripts.compose case SPEC OUT --cut {x,y,z}{-,+} [--near N]
+      the design one cell smaller on that side (the removed face's blocks gone), every cell within N layers of
+      the cut free; door blocks, doorway, input and fixtures stay; the alphabet adds the spec's own states
   python -m scripts.compose box W H --door x,y,w,h --reader x,y OUT [--open N --close N --half N]
       an empty W x H plane with the doorway's blocks and the input observer placed, every other cell a slot
   python -m scripts.compose spec CASE "x,y,z=STATE;..." NAME > NAME.redstone.yaml
@@ -30,13 +33,40 @@ PLANE = [s for g, s in plane_door.GLYPHS.items() if g not in "QI"]
 
 def cmd_case(a):
     spec = case_mod.load_spec(a.spec)
-    door = {block_id(s) for p, s in spec.build.blocks.items() if p in set(case_mod.doorway_cells(spec))}
     (inp,) = spec.inputs.values()
-    z = spec.door["doorway"]["origin"][2]
-    slots = sorted(p for p, s in spec.build.blocks.items()
-                   if p != inp and p not in spec.fixtures and p[2] == z and block_id(s) not in door | {"minecraft:air"})
-    case_mod.write_case(spec, Path(a.out), slots, ALPHABET, half=a.half)
-    print(f"{a.out}: {len(slots)} slots")
+    doorway = set(case_mod.doorway_cells(spec))
+    door = {block_id(s) for p, s in spec.build.blocks.items() if p in doorway}
+    door |= {block_id(b if ":" in b else f"minecraft:{b}") for b in spec.door.get("blocks", [])}
+    mech = {p: s for p, s in spec.build.blocks.items()
+            if p != inp and p not in spec.fixtures and block_id(s) not in door | {"minecraft:air"}}
+    alphabet = ALPHABET
+    if a.whole or a.cut:
+        alphabet = ALPHABET + sorted(set(mech.values()) - set(ALPHABET))
+    else:
+        z = spec.door["doorway"]["origin"][2]
+        mech = {p: s for p, s in mech.items() if p[2] == z}
+    drop = set()
+    if a.cut:
+        # The design's box one cell smaller on one side: what stood in the removed face is gone (air
+        # there for good), and every cell within `near` layers of the cut is free, air cells included.
+        axis, side = "xyz".index(a.cut[0]), a.cut[1]
+        occupied = [p for p, s in spec.build.blocks.items()
+                    if p != inp and p not in spec.fixtures and block_id(s) != "minecraft:air"]
+        face = (min if side == "-" else max)(p[axis] for p in occupied)
+        inward = 1 if side == "-" else -1
+        drop = {p for p in occupied if p[axis] == face}
+        if drop & {p for p, s in spec.build.blocks.items() if block_id(s) in door - {"minecraft:air"}} or drop & doorway:
+            raise SystemExit(f"the {a.cut} face holds door blocks or doorway cells")
+        lo = [min(p[i] for p in occupied) for i in range(3)]
+        hi = [max(p[i] for p in occupied) for i in range(3)]
+        layers = {face + inward * d for d in range(1, a.near + 1)}
+        fixed = doorway | set(spec.fixtures) | {inp} | {p for p, s in spec.build.blocks.items() if block_id(s) in door - {"minecraft:air"}}
+        box = [(x, y, z) for x in range(lo[0], hi[0] + 1) for y in range(lo[1], hi[1] + 1) for z in range(lo[2], hi[2] + 1)]
+        slots = sorted(p for p in box if p[axis] in layers and p not in fixed)
+    else:
+        slots = sorted(mech)
+    case_mod.write_case(spec, Path(a.out), slots, alphabet, half=a.half, drop=drop)
+    print(f"{a.out}: {len(slots)} slots, {len(drop)} blocks removed, alphabet {len(alphabet)}")
 
 
 def picture(w, h, door, reader, cells=None, name="door", open_=20, close=20):
@@ -137,6 +167,11 @@ def main():
     c.add_argument("spec")
     c.add_argument("out")
     c.add_argument("--half", type=int, default=40)
+    c.add_argument("--3d", dest="whole", action="store_true",
+                   help="every mechanism cell is free, not only the doorway's plane; the alphabet adds the spec's states")
+    c.add_argument("--cut", choices=[f"{x}{s}" for x in "xyz" for s in "-+"],
+                   help="remove the design's outermost layer on this side and free the cells near it")
+    c.add_argument("--near", type=int, default=2, help="with --cut: how many layers next to the cut are free")
     b = sub.add_parser("box")
     b.add_argument("w", type=int)
     b.add_argument("h", type=int)
