@@ -20,7 +20,12 @@ import net.minecraft.world.level.block.Block;
  *  line per draw, with redsim's fields plus "hashes": a hash of each candidate's doorway trace
  *  as far as it ran, in walk order (for order-independence checks). */
 final class Probe {
-    record Cmd(int[] p, String state, boolean strict) {}
+    static final class Cmd {
+        final int[] p;
+        final String state;
+        final boolean strict;
+        Cmd(int[] p, String state, boolean strict) { this.p = p; this.state = state; this.strict = strict; }
+    }
     final long[] ns = new long[4];  // reset, place, settle, schedule
 
     int[] origin = new int[3];
