@@ -160,7 +160,10 @@ class Plane:
             elif r < 0.9:
                 block = self.rng.choice(["mangrove_roots[waterlogged=true]", "powder_snow", "sponge", "white_concrete_powder",
                                          "oak_leaves[persistent=true,waterlogged=true]", f"iron_chain[axis={self.rng.choice('xyz')},waterlogged=true]",
-                                         "bubble_column[drag=false]", "heavy_core[waterlogged=true]"])
+                                         "bubble_column[drag=false]", "heavy_core[waterlogged=true]", "light[waterlogged=true]",
+                                         f"waxed_lightning_rod[facing={self.facing()},waterlogged=true]",
+                                         f"ender_chest[facing={self.facing(True)},waterlogged=true]",
+                                         f"waxed_copper_trapdoor[facing={self.facing(True)},open=true,waterlogged=true]"])
             else:
                 item = self.rng.choice(BUCKETS)
                 block = (f"dispenser[facing={self.rng.choice([*along, 'up', 'down'])}]"

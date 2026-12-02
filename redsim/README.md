@@ -131,6 +131,15 @@ run against the real classes).
   no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
   inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
   way (a wall bell beside a moving piston base) was fixed first.
+- Fluids (2026-12-02): ten mechanics specs (water spread and sources, washing redstone away,
+  waterlogged slabs and trapdoors, lava and water, cauldron levels, bucket dispensers, pistons and
+  water, bubble columns, sponges, concrete powder), 32 tests, run on dsat2 in mechanics_6
+  (`REDSIM_PLOT=mechanics_6`); each test checks every cell that changes in the tick before and
+  the tick it changes, and `py/oracle_specs.py` compares every cell of each build's box (grown
+  by 2) on every tick: all 32 the same. Oracle `fluids` profile (seeds 1-5, 500 cases each, on
+  dsat2): 2,375 match every captured cell of every frame (152,500 frames), 125 refused (bucket
+  dispensers that would spit an item, falling concrete powder, comparators reading a
+  dispenser), no mismatch (oracle/results/redsim_fluids_*.json).
 - Whole library (`--all-supported`): 1721 tests agree, none disagree; 658 of them match every
   frame and 1063 have a server trace older than their spec, so only their verdict is compared
   (2026-12-02, with plain blocks from the classes, inputs and actuators: 979 and 614 before). A trace now

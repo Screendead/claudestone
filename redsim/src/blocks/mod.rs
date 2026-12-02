@@ -354,8 +354,13 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::BigDripleaf => actuator::leaf_update_shape(level, state, pos, d, neighbor_state),
         Kind::DripleafStem => actuator::stem_update_shape(level, state, pos, d),
         Kind::CreakingHeart => actuator::creaking_heart_update_shape(level, state, pos),
-        // PotentSulfurBlock.validBlockState: no water source above (fluids are refused), so dry.
-        Kind::PotentSulfur => state,
+        // PotentSulfurBlock.validBlockState: dry without a water source above; with one it wakes.
+        Kind::PotentSulfur => {
+            if level.get_fluid_state(pos.above()).fluid == crate::fluid::Fluid::Water {
+                unimplemented!("potent sulfur under water at {pos:?}");
+            }
+            state
+        }
         Kind::Lever | Kind::Button => inputs::attached_update_shape(level, state, pos, d),
         Kind::PressurePlate => inputs::plate_update_shape(level, state, pos, d),
         Kind::TripwireHook => inputs::hook_update_shape(level, state, pos, d),
