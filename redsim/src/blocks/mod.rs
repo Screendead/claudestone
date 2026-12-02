@@ -6,6 +6,7 @@ pub mod container;
 pub mod leaves;
 pub mod observer;
 pub mod piston;
+pub mod rail;
 pub mod repeater;
 pub mod shape;
 pub mod torch;
@@ -42,6 +43,10 @@ pub enum Kind {
     Roots,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
+    /// RailBlock, PoweredRailBlock (powered and activator rails) and DetectorRailBlock.
+    Rail,
+    PoweredRail,
+    DetectorRail,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -105,6 +110,10 @@ pub fn kinds() -> &'static Kinds {
         kind[b("composter").0 as usize] = Kind::Composter;
         kind[b("mangrove_roots").0 as usize] = Kind::Roots;
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
+        kind[b("rail").0 as usize] = Kind::Rail;
+        kind[b("powered_rail").0 as usize] = Kind::PoweredRail;
+        kind[b("activator_rail").0 as usize] = Kind::PoweredRail;
+        kind[b("detector_rail").0 as usize] = Kind::DetectorRail;
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
         }
@@ -176,6 +185,7 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_signal(state, d),
+        Kind::DetectorRail => rail::detector_signal(state),
         _ => 0,
     }
 }
@@ -186,6 +196,7 @@ pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Dir
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_direct_signal(state, d),
+        Kind::DetectorRail => rail::detector_direct_signal(state, d),
         _ => 0,
     }
 }
@@ -215,6 +226,7 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::NoteBlock => leaves::note_neighbor_changed(level, state, pos),
         Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
         Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
+        Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::neighbor_changed(level, state, pos, block, moved_by_piston),
         _ => {}
     }
 }
@@ -241,6 +253,7 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Torch => torch::on_place(level, state, pos),
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
+        Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::on_place(level, state, pos, old, moved_by_piston),
         _ => {}
     }
 }
@@ -252,6 +265,7 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
         Kind::Diode => repeater::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::Observer => observer::affect_neighbors_after_removal(level, state, pos),
         Kind::Torch => torch::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         _ => {}
     }
 }
@@ -272,7 +286,8 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Leaves => leaves::leaves_tick(level, state, pos),
         Kind::Dispenser => container::dispenser_tick(level, state, pos),
         Kind::Composter => container::composter_tick(level, state, pos),
-        Kind::CopperBulb | Kind::Roots => {}
+        Kind::DetectorRail => rail::detector_tick(level, state, pos),
+        Kind::CopperBulb | Kind::Roots | Kind::Rail | Kind::PoweredRail => {}
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
@@ -316,8 +331,9 @@ pub fn pre_remove_side_effects(level: &mut Level, be: usize, _pos: BlockPos, _ol
         piston::final_tick(level, be);
     }
 }
-pub fn is_rail(_b: Block) -> bool {
-    false
+/// `instanceof BaseRailBlock`.
+pub fn is_rail(b: Block) -> bool {
+    rail::is_rail_block(b)
 }
 /// BlockEntity.isValidBlockState: the block entity type accepts the state's block.
 pub fn block_entity_valid_for(be: &BlockEntity, state: BlockState) -> bool {

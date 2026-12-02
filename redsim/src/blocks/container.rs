@@ -85,6 +85,8 @@ pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, _d: Direct
     let k = kinds();
     if state.is(k.composter) {
         state.get_int("level")
+    } else if state.block().name() == "detector_rail" {
+        super::rail::detector_analog_output()
     } else if k.copper_bulbs.contains(&state.block()) {
         if level.get_block_state(pos).get_bool("lit") { 15 } else { 0 }
     } else {
