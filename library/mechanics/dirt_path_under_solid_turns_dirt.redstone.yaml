@@ -1,0 +1,55 @@
+name: dirt_path_under_solid_turns_dirt
+description: 'A dirt path under a solid block schedules a tick and turns to dirt one tick later, which an observer sees. A carpet is not solid, but a block moving in over the path is: a pushed carpet turns it to dirt as it arrives, a carpet set there leaves it a path.'
+traits: [observer_based, piston_based]
+palette:
+  .: air
+  '=': smooth_stone
+  '#': stone
+  a: {input: a}
+  P: sticky_piston[facing=east]
+  p: dirt_path
+  c: white_carpet
+  O: observer[facing=north]
+  s: {name: stone, block: redstone_wire}
+  t: {name: carpet, block: redstone_wire}
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+  1: |
+    ...p..
+    ...O..
+    ...s..
+    ......
+    ..#p..
+    ...O..
+    ...t..
+  2: |
+    aP#...
+    ......
+    ......
+    ......
+    aPc...
+    ......
+    ......
+tests:
+- name: pushed over the path
+  steps:
+  - check: if block ~3 ~1 ~0 dirt_path if block ~3 ~1 ~4 dirt_path
+  - drive: {a: 1}
+  - wait: 6
+  - check: if block ~3 ~2 ~0 stone if block ~3 ~1 ~0 dirt
+  - check: if block ~3 ~2 ~4 white_carpet if block ~3 ~1 ~4 dirt
+  - drive: {a: 0}
+  - wait: 6
+  - check: if block ~3 ~1 ~0 dirt if block ~3 ~1 ~4 dirt
+- name: carpet set on the path (control)
+  steps:
+  - run: setblock ~3 ~2 ~4 white_carpet
+  - wait: 4
+  - check: if block ~3 ~1 ~4 dirt_path
