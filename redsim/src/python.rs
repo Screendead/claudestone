@@ -121,6 +121,19 @@ impl Sim {
         Some((m.to_string_full(), m == m.block().default_state(), d.direction.data3d(), d.extending, d.source, d.progress_o))
     }
 
+    /// A state with every property, from one that names some (the rest default), or None.
+    #[staticmethod]
+    fn canonical(state: &str) -> Option<String> {
+        BlockState::parse(state.trim_start_matches("minecraft:")).map(|s| s.to_string_full())
+    }
+
+    /// A comparator block entity's output, or None without one.
+    fn comparator_output(&self, p: (i32, i32, i32)) -> Option<i32> {
+        let id = *self.level.block_entities.get(&pos(p))?;
+        let be = &self.level.be_arena[id];
+        if be.removed || be.piston.is_some() { None } else { Some(be.output) }
+    }
+
     /// Whether every block in the build's states is ported.
     #[staticmethod]
     fn supported(state: &str) -> bool {

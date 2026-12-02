@@ -1,0 +1,191 @@
+name: water_spread_rules
+description: Water's tick rules on a stone floor - a source spreads one cell every 5 ticks down to level 7, dries back when the source goes, two sources make a third between them on a solid floor but not over a hole, and flow heads only for the nearest drop within 4 cells. Each test places its water with setblock and checks every cell that changes, in the tick before and the tick it changes.
+traits: [flat, pistonless, entityless, lightless]
+palette:
+  .: air
+  S: stone
+layers:
+  0: |
+    SSSSSSSSSSS
+    SSSSSSSSSSS
+    SSSSSSSSSSS
+    SS.SSSSSSSS
+    SSSSSSSSSSS
+    SS.SSSSSS.S
+    SSSSSSSSSSS
+  1: |
+    SSSSSSSSSSS
+    S.........S
+    SSSSSSSSSSS
+    S...SS...SS
+    SSSSSSSSSSS
+    S.........S
+    SSSSSSSSSSS
+tests:
+- name: a source spreads one cell per 5 ticks down to level 7
+  settle: 2
+  steps:
+  - run: setblock ~1 ~1 ~1 water
+  - wait: 4
+  - check: if block ~2 ~1 ~1 air
+  - wait: 1
+  - check: if block ~2 ~1 ~1 water[level=1]
+  - wait: 4
+  - check: if block ~3 ~1 ~1 air
+  - wait: 1
+  - check: if block ~3 ~1 ~1 water[level=2]
+  - wait: 4
+  - check: if block ~4 ~1 ~1 air
+  - wait: 1
+  - check: if block ~4 ~1 ~1 water[level=3]
+  - wait: 4
+  - check: if block ~5 ~1 ~1 air
+  - wait: 1
+  - check: if block ~5 ~1 ~1 water[level=4]
+  - wait: 4
+  - check: if block ~6 ~1 ~1 air
+  - wait: 1
+  - check: if block ~6 ~1 ~1 water[level=5]
+  - wait: 4
+  - check: if block ~7 ~1 ~1 air
+  - wait: 1
+  - check: if block ~7 ~1 ~1 water[level=6]
+  - wait: 4
+  - check: if block ~8 ~1 ~1 air
+  - wait: 1
+  - check: if block ~8 ~1 ~1 water[level=7]
+  - wait: 10
+- name: the flow dries back when the source goes
+  settle: 2
+  steps:
+  - run: setblock ~1 ~1 ~1 water
+  - wait: 4
+  - check: if block ~2 ~1 ~1 air
+  - wait: 1
+  - check: if block ~2 ~1 ~1 water[level=1]
+  - wait: 4
+  - check: if block ~3 ~1 ~1 air
+  - wait: 1
+  - check: if block ~3 ~1 ~1 water[level=2]
+  - wait: 4
+  - check: if block ~4 ~1 ~1 air
+  - wait: 1
+  - check: if block ~4 ~1 ~1 water[level=3]
+  - wait: 4
+  - check: if block ~5 ~1 ~1 air
+  - wait: 1
+  - check: if block ~5 ~1 ~1 water[level=4]
+  - wait: 4
+  - check: if block ~6 ~1 ~1 air
+  - wait: 1
+  - check: if block ~6 ~1 ~1 water[level=5]
+  - wait: 4
+  - check: if block ~7 ~1 ~1 air
+  - wait: 1
+  - check: if block ~7 ~1 ~1 water[level=6]
+  - wait: 4
+  - check: if block ~8 ~1 ~1 air
+  - wait: 1
+  - check: if block ~8 ~1 ~1 water[level=7]
+  - wait: 10
+  - run: setblock ~1 ~1 ~1 air
+  - wait: 4
+  - check: if block ~1 ~1 ~1 air
+  - check: if block ~2 ~1 ~1 water[level=1]
+  - wait: 1
+  - check: if block ~1 ~1 ~1 water[level=4]
+  - check: if block ~2 ~1 ~1 water[level=3]
+  - wait: 4
+  - check: if block ~3 ~1 ~1 water[level=2]
+  - wait: 1
+  - check: if block ~3 ~1 ~1 water[level=4]
+  - wait: 4
+  - check: if block ~2 ~1 ~1 water[level=3]
+  - check: if block ~4 ~1 ~1 water[level=3]
+  - wait: 1
+  - check: if block ~2 ~1 ~1 water[level=5]
+  - check: if block ~4 ~1 ~1 water[level=5]
+  - wait: 4
+  - check: if block ~1 ~1 ~1 water[level=4]
+  - check: if block ~3 ~1 ~1 water[level=4]
+  - check: if block ~5 ~1 ~1 water[level=4]
+  - wait: 1
+  - check: if block ~1 ~1 ~1 water[level=6]
+  - check: if block ~3 ~1 ~1 water[level=6]
+  - check: if block ~5 ~1 ~1 water[level=6]
+  - wait: 4
+  - check: if block ~2 ~1 ~1 water[level=5]
+  - check: if block ~4 ~1 ~1 water[level=5]
+  - check: if block ~6 ~1 ~1 water[level=5]
+  - wait: 1
+  - check: if block ~2 ~1 ~1 water[level=7]
+  - check: if block ~4 ~1 ~1 water[level=7]
+  - check: if block ~6 ~1 ~1 water[level=7]
+  - wait: 4
+  - check: if block ~1 ~1 ~1 water[level=6]
+  - check: if block ~3 ~1 ~1 water[level=6]
+  - check: if block ~5 ~1 ~1 water[level=6]
+  - check: if block ~7 ~1 ~1 water[level=6]
+  - wait: 1
+  - check: if block ~1 ~1 ~1 air
+  - check: if block ~3 ~1 ~1 air
+  - check: if block ~5 ~1 ~1 air
+  - check: if block ~7 ~1 ~1 air
+  - wait: 4
+  - check: if block ~2 ~1 ~1 water[level=7]
+  - check: if block ~4 ~1 ~1 water[level=7]
+  - check: if block ~6 ~1 ~1 water[level=7]
+  - check: if block ~8 ~1 ~1 water[level=7]
+  - wait: 1
+  - check: if block ~2 ~1 ~1 air
+  - check: if block ~4 ~1 ~1 air
+  - check: if block ~6 ~1 ~1 air
+  - check: if block ~8 ~1 ~1 air
+  - wait: 10
+- name: two sources make a third between them on a solid floor
+  settle: 2
+  steps:
+  - run: setblock ~5 ~1 ~3 water
+  - run: setblock ~7 ~1 ~3 water
+  - wait: 4
+  - check: if block ~6 ~1 ~3 air
+  - check: if block ~8 ~1 ~3 air
+  - wait: 1
+  - check: if block ~6 ~1 ~3 water[level=0]
+  - check: if block ~8 ~1 ~3 water[level=1]
+  - wait: 10
+- name: no new source between two over a hole
+  settle: 2
+  steps:
+  - run: setblock ~1 ~1 ~3 water
+  - run: setblock ~3 ~1 ~3 water
+  - wait: 4
+  - check: if block ~2 ~1 ~3 air
+  - wait: 1
+  - check: if block ~2 ~1 ~3 water[level=1]
+  - wait: 4
+  - check: if block ~2 ~0 ~3 air
+  - wait: 1
+  - check: if block ~2 ~0 ~3 water[level=8]
+  - wait: 10
+- name: flow heads only for the nearest drop
+  settle: 2
+  steps:
+  - run: setblock ~5 ~1 ~5 water
+  - wait: 4
+  - check: if block ~4 ~1 ~5 air
+  - wait: 1
+  - check: if block ~4 ~1 ~5 water[level=1]
+  - wait: 4
+  - check: if block ~3 ~1 ~5 air
+  - wait: 1
+  - check: if block ~3 ~1 ~5 water[level=2]
+  - wait: 4
+  - check: if block ~2 ~1 ~5 air
+  - wait: 1
+  - check: if block ~2 ~1 ~5 water[level=3]
+  - wait: 4
+  - check: if block ~2 ~0 ~5 air
+  - wait: 1
+  - check: if block ~2 ~0 ~5 water[level=8]
+  - wait: 10

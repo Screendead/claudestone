@@ -211,7 +211,10 @@ pub fn is_container(state: BlockState) -> bool {
 pub fn can_place_liquid(state: BlockState, f: Fluid) -> bool {
     match f {
         Fluid::Empty => false, // no container's canPlaceLiquid admits EMPTY
-        _ => flag(state, 6 + f as u32),
+        Fluid::Water => flag(state, 7),
+        Fluid::FlowingWater => flag(state, 8),
+        Fluid::Lava => flag(state, 9),
+        Fluid::FlowingLava => flag(state, 10),
     }
 }
 /// The block is a BucketPickup.

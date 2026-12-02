@@ -1,0 +1,20 @@
+{
+ "seed": 1,
+ "count": 100,
+ "profile": "fluids",
+ "ticks": 60,
+ "server_seconds": 25.2,
+ "with_fluid_blocks": 98,
+ "same": 92,
+ "refused": 8,
+ "frames_compared": 5612,
+ "refused_why": {
+  "unsupported: not implemented: a full bucket dispensed as an item (facing redstone_block)": 2,
+  "unsupported: not implemented: an empty bucket dispensed as an item (facing air)": 2,
+  "unsupported: not implemented: fluid next to moving_piston[facing=down,type=normal]: its collision shape depends on the l": 1,
+  "unsupported: not implemented: a full bucket dispensed as an item (facing mangrove_roots)": 1,
+  "unsupported: not implemented: fluid next to moving_piston[facing=down,type=sticky]: its collision shape depends on the l": 1,
+  "unsupported: not implemented: a full bucket dispensed as an item (facing redstone_lamp)": 1
+ },
+ "differ": []
+}
