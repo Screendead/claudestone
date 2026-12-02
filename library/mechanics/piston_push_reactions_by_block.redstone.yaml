@@ -1,0 +1,434 @@
+name: piston_push_reactions_by_block
+description: 'What a piston does to the block in front of it: plain blocks move; obsidian, crying obsidian, reinforced deepslate and anvils (immoveable), bedrock and end portal frames (unbreakable), a respawn anchor, and every block with a block entity that was tried (signs, banners, chests, copper chests, barrels, hoppers, dispensers, droppers, furnaces, blast furnaces, smokers, brewing stands, crafters, chiseled bookshelves, lecterns, jukeboxes, beehives, shelves, ender chests, enchanting tables, beacons) stop it; composters and cauldrons (no block entity) move; shulker boxes, decorated pots, cakes, bells, dragon eggs, heads, torches, lanterns and scaffolding are broken as it extends.'
+traits: [piston_based, flat]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  P: {name: piston, block: 'piston[facing=east]'}
+layers:
+  0: |
+    =====
+  1: |
+    aP...
+tests:
+- name: stone pushed (control)
+  steps:
+  - run: setblock ~2 ~1 ~0 stone
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~0 stone if block ~2 ~1 ~0 piston_head
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: obsidian stays
+  steps:
+  - run: setblock ~2 ~1 ~0 obsidian
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 obsidian if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: crying obsidian stays
+  steps:
+  - run: setblock ~2 ~1 ~0 crying_obsidian
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 crying_obsidian if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: reinforced deepslate stays
+  steps:
+  - run: setblock ~2 ~1 ~0 reinforced_deepslate
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 reinforced_deepslate if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: bedrock stays
+  steps:
+  - run: setblock ~2 ~1 ~0 bedrock
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 bedrock if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: anvil stays
+  steps:
+  - run: setblock ~2 ~1 ~0 anvil
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 anvil if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: enchanting table stays
+  steps:
+  - run: setblock ~2 ~1 ~0 enchanting_table
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 enchanting_table if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: ender chest stays
+  steps:
+  - run: setblock ~2 ~1 ~0 ender_chest[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 ender_chest if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: beacon stays
+  steps:
+  - run: setblock ~2 ~1 ~0 beacon
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 beacon if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: sign stays
+  steps:
+  - run: setblock ~2 ~1 ~0 oak_sign
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 oak_sign if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: banner stays
+  steps:
+  - run: setblock ~2 ~1 ~0 white_banner
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 white_banner if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: end portal frame stays
+  steps:
+  - run: setblock ~2 ~1 ~0 end_portal_frame
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 end_portal_frame if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: chest stays
+  steps:
+  - run: setblock ~2 ~1 ~0 chest[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 chest if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: trapped chest stays
+  steps:
+  - run: setblock ~2 ~1 ~0 trapped_chest[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 trapped_chest if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: barrel stays
+  steps:
+  - run: setblock ~2 ~1 ~0 barrel[facing=up]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 barrel if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: hopper stays
+  steps:
+  - run: setblock ~2 ~1 ~0 hopper[facing=down]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 hopper if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: dispenser stays
+  steps:
+  - run: setblock ~2 ~1 ~0 dispenser[facing=up]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 dispenser if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: dropper stays
+  steps:
+  - run: setblock ~2 ~1 ~0 dropper[facing=up]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 dropper if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: furnace stays
+  steps:
+  - run: setblock ~2 ~1 ~0 furnace[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 furnace if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: brewing stand stays
+  steps:
+  - run: setblock ~2 ~1 ~0 brewing_stand
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 brewing_stand if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: crafter stays
+  steps:
+  - run: setblock ~2 ~1 ~0 crafter
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 crafter if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: shulker box breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 shulker_box[facing=up]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: dragon egg breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 dragon_egg
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: skeleton skull breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 skeleton_skull
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: torch breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 torch
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: lantern breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 lantern
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: scaffolding breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 scaffolding[distance=0]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: blast furnace stays
+  steps:
+  - run: setblock ~2 ~1 ~0 blast_furnace[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 blast_furnace if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: smoker stays
+  steps:
+  - run: setblock ~2 ~1 ~0 smoker[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 smoker if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: waxed copper chest stays
+  steps:
+  - run: setblock ~2 ~1 ~0 waxed_copper_chest[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 waxed_copper_chest if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: chiseled bookshelf stays
+  steps:
+  - run: setblock ~2 ~1 ~0 chiseled_bookshelf[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 chiseled_bookshelf if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: lectern stays
+  steps:
+  - run: setblock ~2 ~1 ~0 lectern[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 lectern if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: jukebox stays
+  steps:
+  - run: setblock ~2 ~1 ~0 jukebox
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 jukebox if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: beehive stays
+  steps:
+  - run: setblock ~2 ~1 ~0 beehive[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 beehive if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: shelf stays
+  steps:
+  - run: setblock ~2 ~1 ~0 oak_shelf[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 oak_shelf if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: respawn anchor stays
+  steps:
+  - run: setblock ~2 ~1 ~0 respawn_anchor
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 respawn_anchor if block ~1 ~1 ~0 piston[extended=false] if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: composter moved
+  steps:
+  - run: setblock ~2 ~1 ~0 composter
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~0 composter if block ~2 ~1 ~0 piston_head
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: cauldron moved
+  steps:
+  - run: setblock ~2 ~1 ~0 cauldron
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~0 cauldron if block ~2 ~1 ~0 piston_head
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: water cauldron moved
+  steps:
+  - run: setblock ~2 ~1 ~0 water_cauldron[level=3]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~0 water_cauldron if block ~2 ~1 ~0 piston_head
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: decorated pot breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 decorated_pot[facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: cake breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 cake
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]
+- name: bell breaks
+  steps:
+  - run: setblock ~2 ~1 ~0 bell[attachment=floor,facing=north]
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 piston_head if block ~3 ~1 ~0 air
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~1 ~1 ~0 piston[extended=false]

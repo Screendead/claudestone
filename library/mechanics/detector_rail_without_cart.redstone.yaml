@@ -1,0 +1,64 @@
+name: detector_rail_without_cart
+description: 'A detector rail with no minecart on it: placed powered with a plain setblock it switches off at once. Placed powered with setblock strict it stays on, giving 15 on every side and hard-powering the block under it, so a repeater reading it turns on while a comparator reads its contents (0, no cart) and stays off; powered rails beside it light. Cloned onto itself it is placed again, switches off and updates the rails it joins, which go out.'
+traits: [pistonless, entityless]
+palette:
+  .: air
+  '=': stone
+  e: powered_rail[shape=east_west]
+  D: {name: detector, block: 'detector_rail[shape=east_west]'}
+layers:
+  0: |
+    ..=.....
+    ..==....
+    ..==....
+    ........
+    ........
+    ========
+  1: |
+    ........
+    ........
+    ........
+    ........
+    ........
+    ..Deee..
+update_pass: strict
+tests:
+- name: placed powered, it switches off at once
+  steps:
+  - run: setblock ~2 ~1 ~1 detector_rail[shape=east_west,powered=true]
+  - check: if block ~2 ~1 ~1 detector_rail[powered=false]
+  - wait: 30
+  - check: if block ~2 ~1 ~1 detector_rail[powered=false]
+- name: placed strict and powered, it stays on and is read as empty
+  steps:
+  - run: setblock ~2 ~1 ~1 detector_rail[shape=east_west,powered=true] strict
+  - run: setblock ~2 ~1 ~0 redstone_wire
+  - run: setblock ~1 ~0 ~1 redstone_wire
+  - check: if block ~2 ~1 ~0 redstone_wire[power=15]
+  - check: if block ~1 ~0 ~1 redstone_wire[power=15]
+  - run: setblock ~2 ~1 ~2 comparator[facing=north]
+  - run: setblock ~3 ~1 ~1 repeater[facing=west]
+  - run: setblock ~2 ~2 ~2 glass
+  - run: setblock ~3 ~2 ~1 glass
+  - wait: 4
+  - check: if block ~3 ~1 ~1 repeater[powered=true]
+  - check: if block ~2 ~1 ~2 comparator[powered=false]
+  - wait: 40
+  - check: if block ~2 ~1 ~1 detector_rail[powered=true]
+  - run: clone ~2 ~1 ~1 ~2 ~1 ~1 ~2 ~1 ~1 replace force
+  - check: if block ~2 ~1 ~1 detector_rail[powered=false]
+  - check: if block ~2 ~1 ~0 redstone_wire[power=0]
+  - check: if block ~1 ~0 ~1 redstone_wire[power=0]
+  - wait: 4
+  - check: if block ~3 ~1 ~1 repeater[powered=false]
+- name: it lights the powered rails it joins until placed again
+  steps:
+  - run: setblock ~2 ~1 ~5 detector_rail[shape=east_west,powered=true] strict
+  - check: if block ~3 ~1 ~5 powered_rail[powered=false]
+  - run: setblock ~3 ~2 ~5 glass
+  - check: if block ~3 ~1 ~5 powered_rail[powered=true]
+  - check: if block ~5 ~1 ~5 powered_rail[powered=true]
+  - run: clone ~2 ~1 ~5 ~2 ~1 ~5 ~2 ~1 ~5 replace force
+  - check: if block ~2 ~1 ~5 detector_rail[powered=false]
+  - check: if block ~3 ~1 ~5 powered_rail[powered=false]
+  - check: if block ~5 ~1 ~5 powered_rail[powered=false]

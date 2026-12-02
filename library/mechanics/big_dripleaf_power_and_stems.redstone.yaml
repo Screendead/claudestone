@@ -1,0 +1,53 @@
+name: big_dripleaf_power_and_stems
+description: 'Without entities a big dripleaf''s tilt never moves on its own: a placed tilt stays put (control), and any neighbour update while it is powered sets it back to none with flag 2 (an observer beside it pulses 2 gt later). A leaf needs a dripleaf, a stem or soil (the supports_big_dripleaf tag) below and pops at once without it; a leaf set on a leaf turns the lower one into a stem facing the same way; a stem that loses its leaf schedules a tick and breaks 1 gt later.'
+traits: [observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  d: dirt
+  a: {input: a}
+  L: {name: leaf, block: 'big_dripleaf[facing=north,tilt=full]'}
+  O: {name: lobs, block: 'observer[facing=west]'}
+  Q: big_dripleaf[facing=north,tilt=partial]
+  T: big_dripleaf_stem[facing=north]
+  l: big_dripleaf[facing=east]
+layers:
+  0: |
+    =d==d=
+    ======
+    =d==d=
+    ======
+    =d====
+  1: |
+    aLO.Q.
+    ......
+    .T..l.
+    ......
+    .l....
+  2: |
+    ......
+    ......
+    .l....
+    ......
+    ......
+tests:
+- name: power resets the tilt, observer +2; unpowered it stays (control)
+  steps:
+  - check: if block ~4 ~1 ~0 big_dripleaf[tilt=partial]
+  - drive: {a: 1}
+  - wave: {lobs: '0011000'}
+  - check: if block ~1 ~1 ~0 big_dripleaf[tilt=none]
+  - wait: 40
+  - check: if block ~4 ~1 ~0 big_dripleaf[tilt=partial]
+- name: a stem breaks 1 gt after its leaf goes
+  steps:
+  - run: setblock ~1 ~2 ~2 air
+  - check: if block ~1 ~1 ~2 big_dripleaf_stem
+  - wait: 1
+  - check: if block ~1 ~1 ~2 air
+- name: a leaf on a leaf makes a stem; a leaf off soil pops
+  steps:
+  - run: setblock ~4 ~2 ~2 big_dripleaf[facing=south]
+  - check: if block ~4 ~1 ~2 big_dripleaf_stem[facing=east]
+  - run: setblock ~1 ~0 ~4 stone
+  - check: if block ~1 ~1 ~4 air

@@ -24,13 +24,13 @@ pytest                                   # everything; starts the server if RCON
 pytest "tests/test_library.py::test_spec[latch::holds a 1 when locked]"   # one spec test
 REDSTONE_PLOT=main pytest tests/test_library.py   # every test in main instead of each spec's plot
 pytest -n 4 tests/test_library.py -k <spec>       # a spec's tests on up to 4 idle satellites at once (pytest-xdist)
-python -m scripts.retest <plot>... [--spec NAME]... [--failed] [-k EXPR] [--trace]   # a plot's (main: no-plot) or named specs, each in its plot; --failed: last result failed
+python -m scripts.retest <plot>... [--spec NAME]... [--failed] [-k EXPR] [--trace] [--game]   # a plot's (main: no-plot) or named specs, each in its plot; --failed: last result failed
 pytest tests/test_generated.py tests/test_devices.py tests/test_traits.py  # no server needed
 python -m scripts.generate               # rewrite generated library files
 python -m scripts.package two_digit_adder   # dist/<name>/ + .zip data pack
 python -m scripts.plots                  # redraw plot borders and labels in the world
 python -m scripts.lint [<spec>]          # offline checks, whole library by default
-python -m scripts.try <spec> [--test NAME]... [--trace]   # lint + run on a satellite
+python -m scripts.try <spec> [--test NAME]... [--trace] [--game]   # lint + run on a satellite; --game: on the in-memory game here (REDSTONE_SERVER=game)
 REDSTONE_SPEC_PATH=<dir> python -m scripts.try <spec>   # also find specs in <dir> (laid out like library/, plot from the folder name, not in INDEX.md)
 python -m scripts.look {trace <spec> <test> [--cells a,b] [--from T --to T] [--levels],world <plot> [--y N]}   # read a trace or the live blocks
 python -m scripts.why <spec> [<test>] {"<question>",--cell x,y,z|name [--tick T] [--why-not],--first-diff <spec>}   # cause chain on redsim
@@ -50,11 +50,19 @@ python -m scripts.remote_run <dir> [--jobs N] [--gpus] -- <cmd> [args]...   # a 
 python -m scripts.remote_keep -- <cmd> [args]...   # rerun a resumable desktop job after each desktop drop
 python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--memory SIZE] [--resume CMD] -- <cmd>...   # a detached desktop job
 python -m scripts.jobs {status [<name>],stop <name>,log <name> [-n N]}
+python -m game.fuzz --profile P --seed N --count N   # oracle cases: server traces from idle dsats (kept in game/target/oracle), judged against the game
+python -m game.independence              # one candidate after different predecessors (entities, random ticks, time): same frames?
+python -m game.exact [SPEC... | --all] [--traces DIR]   # library tests on GameRig against the server's own traces
+python -m game.door_case SPEC... [--cycles N]   # a door spec (repeater input) cycled as one oracle case: every cell, every tick, server vs game
+game/run.sh probe <universe> server/server.properties CASE --k K --draws D [--shard I/N] ...   # scripts.probe's searcher on the game: redsim probe's draws and output
+game/bench.sh CASE K DRAWS BUDGET N...   # game and redsim probe on the same draws, N processes each on the desktop: candidates/s
 python -m scripts.status                 # jobs, search CPUs, servers, plots, RAM and plan usage on one screen
 python -m scripts.blockdata              # regenerate redstone/blocks.json after a server upgrade
 python -m scripts.oracle calibrate [C1 ...] [--sats dsat1,dsat2]   # the differential harness's calibration runs, into oracle/results/
 python -m scripts.oracle seeded [--sats ...] [--budget S]   # seeded-fault test: the old simulator against the server on oracle/directed/
-python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N]   # random planar cases, packed
+python -m scripts.oracle fuzz --seed N --count N [--profile full|basic|inputs|actuators|sculk|rails|rail_floor|plain] [--subject MODULE] [--shrink N]   # random planar cases (rail_floor: rails on a floor), packed
+(cd redsim/py && python oracle_fuzz.py --seed N --count N [--profile inputs|actuators|sculk|plain] --sats dsatN [--rejudge])   # redsim against the server on those cases, every cell every tick
+python -m scripts.oracle fuzz ... --judge-here redsim/py/subject.py [--reuse]   # the server's traces judged by redsim on this machine; --reuse: the traces kept in server/oracle/
 python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
 python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
@@ -418,6 +426,17 @@ trace → `package` data pack.
   with `cargo build --release --bin probe --target x86_64-unknown-linux-musl` (linker `rust-lld`,
   set in `redsim/.cargo/`). `check` reruns hits on a dsat and compares every cell of the build's box on every
   tick with SimRig; `fit` merges shards and fits the curve.
+- `game/`: the real 26.3 server in one JVM with no network, RCON or loop of its own (`Game.java`), the
+  reference evaluator. A command runs as RCON runs it (same reply text) and a `tick step` or `tick sprint`
+  runs to its end before the next command, so `GameRig` (`game/game.py`) is `harness.Rig` itself over a pipe:
+  data pack, probes and `door_cycle` work unchanged (`REDSTONE_SERVER=game`, `scripts.try --game`; no
+  locks, showroom, status signs or watch events; traces under `traces/.game/`). `Game.reset` leaves nothing of
+  a previous candidate: blocks, entities, pending ticks and block events, game time moved to a fixed phase,
+  the level random, random-tick positions, loot sequences, entity ids and each entity's own seed (the agent
+  in `Seeds.java` replaces the nanoTime seed) restarted. `subject.py` is the differential harness's subject
+  (cases run as the oracle pack runs them); `Probe.java` is `redsim/src/bin/probe.rs` on the game, same case
+  file, draws and JSON, with direct setblock/fill instead of parsed commands. `run.sh` compiles against
+  `server/` (Java 25 bytecode, so `probe.sh` runs it in the satellite image) at the load level.
 - `redsim/`: a Rust port of the 26.3 server's tick logic (Java `HashMap` order, the collecting
   neighbour updater, scheduled ticks, block events, setblock/clone, and the blocks ported so
   far), exact by test against the server, never by assumption. `redsim/py/simrig.py` is a `Rig`

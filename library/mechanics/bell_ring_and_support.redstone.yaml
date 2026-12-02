@@ -1,0 +1,62 @@
+name: bell_ring_and_support
+description: 'A bell takes powered from neighbour power with setBlockAndUpdate (it rings on the rising edge: a block event its block entity takes), so an observer beside it pulses 2 gt after each edge. It hangs from one side: a ceiling bell drops when the block above goes, or when a fence gate (unstable bottom centre) is set above it; a double-wall bell that loses one wall becomes a single-wall bell facing the other, and turns double again when the wall comes back. A piston destroys a bell it pushes.'
+traits: [piston_based, observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  s: stone
+  a: {input: a}
+  b: {input: b}
+  B: {name: bell, block: 'bell[attachment=floor,facing=north]'}
+  O: {name: bobs, block: 'observer[facing=west]'}
+  c: bell[attachment=ceiling,facing=north]
+  d: bell[attachment=double_wall,facing=east]
+  P: piston[facing=east]
+  f: bell[attachment=floor,facing=north]
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+  1: |
+    aBO...
+    ......
+    .c..c.
+    ...sds
+    Pf....
+  2: |
+    ......
+    ......
+    .s..s.
+    ......
+    b.....
+tests:
+- name: power rings it and an observer sees powered, +2
+  steps:
+  - drive: {a: 1}
+  - wave: {bobs: '0011000'}
+  - check: if block ~1 ~1 ~0 bell[powered=true]
+  - drive: {a: 0}
+  - wave: {bobs: '0011000'}
+  - check: if block ~1 ~1 ~0 bell[powered=false]
+- name: a ceiling bell drops with its block, or under a fence gate
+  steps:
+  - run: setblock ~1 ~2 ~2 air
+  - check: if block ~1 ~1 ~2 air
+  - check: if block ~4 ~1 ~2 bell
+  - run: setblock ~4 ~2 ~2 oak_fence_gate
+  - check: if block ~4 ~1 ~2 air
+- name: a double-wall bell turns single-wall facing the wall left, and back
+  steps:
+  - run: setblock ~5 ~1 ~3 air
+  - check: if block ~4 ~1 ~3 bell[attachment=single_wall,facing=west]
+  - run: setblock ~5 ~1 ~3 stone
+  - check: if block ~4 ~1 ~3 bell[attachment=double_wall,facing=west]
+- name: a piston destroys a bell it pushes
+  steps:
+  - drive: {b: 1}
+  - wait: 3
+  - check: if block ~1 ~1 ~4 piston_head
+  - check: if block ~2 ~1 ~4 air

@@ -1,0 +1,99 @@
+name: rails_moved_by_pistons
+description: 'Pistons push and pull rails like plain blocks. A rail that lands is placed again: it joins the rails round its new cell, a powered rail lights or goes out by what powers it there, and a detector rail placed powered switches off. A rail on a block pushed up rides with it, and pops when a sticky piston pulls the block back from under it; a rail whose floor is pushed away pops.'
+traits: [entityless]
+palette:
+  .: air
+  '=': stone
+  r: rail
+  E: powered_rail[shape=east_west,powered=true]
+  D: detector_rail[shape=east_west,powered=true]
+  R: redstone_block
+  S: {name: pusher, block: 'sticky_piston[facing=east]'}
+  T: {name: pusher2, block: 'sticky_piston[facing=east]'}
+  U: {name: lifter, block: 'sticky_piston[facing=up]'}
+  V: {name: sweeper, block: 'piston[facing=west]'}
+  W: {name: pusher3, block: 'piston[facing=east]'}
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  d: {input: d}
+  f: {input: f}
+layers:
+  0: |
+    ============
+    ============
+    ============
+    ============
+    ============
+    ====c=======
+    ====U=======
+    ============
+    ============
+    ============
+    ============
+  1: |
+    ............
+    aSr.r.......
+    ............
+    bTE.........
+    ..R.........
+    ............
+    ....=.......
+    ............
+    .......=Vd..
+    ............
+    fWD.........
+  2: |
+    ............
+    ............
+    ............
+    ............
+    ............
+    ............
+    ....r.......
+    ............
+    .......r....
+    ............
+    ............
+update_pass: strict
+tests:
+- name: a pushed rail joins the rails where it lands
+  steps:
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~1 rail[shape=east_west]
+  - check: if block ~4 ~1 ~1 rail[shape=east_west]
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~2 ~1 ~1 rail[shape=east_west]
+  - check: if block ~3 ~1 ~1 air
+- name: a powered rail goes out away from its source and lights again beside it
+  steps:
+  - drive: {b: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~3 powered_rail[powered=false]
+  - drive: {b: 0}
+  - wait: 3
+  - check: if block ~2 ~1 ~3 powered_rail[powered=true]
+- name: a rail on a block pushed up rides with it and pops when the block is pulled back
+  steps:
+  - drive: {c: 1}
+  - wait: 3
+  - check: if block ~4 ~2 ~6 stone
+  - check: if block ~4 ~3 ~6 rail
+  - drive: {c: 0}
+  - wait: 3
+  - check: if block ~4 ~1 ~6 stone
+  - check: if block ~4 ~2 ~6 air
+  - check: if block ~4 ~3 ~6 air
+- name: a rail pops when its floor is pushed away
+  steps:
+  - drive: {d: 1}
+  - wait: 3
+  - check: if block ~6 ~1 ~8 stone
+  - check: if block ~7 ~2 ~8 air
+- name: a detector rail pushed while powered lands switched off
+  steps:
+  - drive: {f: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~10 detector_rail[powered=false]
