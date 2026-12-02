@@ -1,0 +1,74 @@
+name: door_2x2_plane_composed
+description: "A 2x2 piston door in the door's own plane, mechanism box 8x3x1 = 24, placed from an empty box by the plan search (python -m scripts.compose box 8 3 --door 4,0,2,2 --reader 0,2; redsim compose --free --plan). The left pistons are fired by an observer (the lower through quasi-connectivity); the right pistons by an observer that watches the left door block leave, so the door block carries the signal across the doorway."
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  '<': 'observer[facing=west]'
+  'E': 'sticky_piston[facing=east]'
+  'I': 'observer[facing=south]'
+  K: stone
+  Q: smooth_quartz
+  'X': 'sticky_piston[facing=west]'
+  '^': 'observer[facing=up]'
+  'v': 'observer[facing=down]'
+  r: {name: rep, block: 'repeater[facing=south]', fixture: true}
+  s: {block: stone, fixture: true}
+  i: {input: door_in}
+layers:
+  0: |
+    ....WW..
+    ........
+    ....WW..
+    ........
+  1: |
+    ...W..W.
+    ..E.QQ.X
+    ...W..W.
+    ........
+  2: |
+    ...W..W.
+    ^<E.QQ.X
+    s..W..W.
+    ........
+  3: |
+    ....WW..
+    I...v<<K
+    r...WW..
+    i.......
+door:
+  doorway: {origin: [4, 1, 1], width: 2, height: 2, facing: north}
+  depth: 1
+  blocks: closed
+  surface: [white_concrete]
+  input: door_in
+  repeater: rep
+tests:
+- name: toggles
+  steps:
+  - drive: {door_in: 1}
+  - wait: 60
+  - check: if block ~4 ~1 ~1 air
+  - check: if block ~5 ~1 ~1 air
+  - check: if block ~4 ~2 ~1 air
+  - check: if block ~5 ~2 ~1 air
+  - drive: {door_in: 0}
+  - wait: 60
+  - check: if block ~4 ~1 ~1 smooth_quartz
+  - check: if block ~5 ~1 ~1 smooth_quartz
+  - check: if block ~4 ~2 ~1 smooth_quartz
+  - check: if block ~5 ~2 ~1 smooth_quartz
+  - drive: {door_in: 1}
+  - wait: 60
+  - check: if block ~4 ~1 ~1 air
+  - check: if block ~5 ~1 ~1 air
+  - check: if block ~4 ~2 ~1 air
+  - check: if block ~5 ~2 ~1 air
+  - drive: {door_in: 0}
+  - wait: 60
+  - check: if block ~4 ~1 ~1 smooth_quartz
+  - check: if block ~5 ~1 ~1 smooth_quartz
+  - check: if block ~4 ~2 ~1 smooth_quartz
+  - check: if block ~5 ~2 ~1 smooth_quartz
+- name: cycle
+  door_cycle: {cycles: 3, max_open: 20, max_close: 20, max_volume: 24}
