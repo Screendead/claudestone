@@ -1,5 +1,5 @@
 """A design's run on the concrete plane machine as a list of actions and per-cell change
-records: the witness the event encoding (events.py) is checked against, and its sizing.
+entries: the witness the event encoding (events.py) is checked against, and its sizing.
 
 An action is one slot of machine.step: the input flip (F), a scheduled tick (S), a block
 event (E) or a landing (B) at one cell, with every cell whose visible state it changed.
@@ -57,8 +57,8 @@ def run(design, ticks, flips):
     return first, actions, raised, ends
 
 
-def records(actions):
-    """{cell: [(tick, type letter, view after, machine bits after)]}: each cell's records in order. The acting cell's
+def entries(actions):
+    """{cell: [(tick, type letter, view after, machine bits after)]}: each cell's entries in order. The acting cell's
     type is the action's phase; another cell's is T (a note block or trapdoor follows its power)
     or P (its content replaced)."""
     out = {}
@@ -99,5 +99,5 @@ def sizing(design, ticks, flips):
         kinds[k] = max(kinds.get(k, 0), n)
     by_phase = {ph: max([n for (t, q), n in per_phase.items() if q == ph] or [0]) for ph in PHASES}
     return {"actions": len(actions), "by phase": {ph: sum(1 for a in actions if a["phase"] == ph) for ph in PHASES},
-            "max per tick-phase": by_phase, "records": sum(per_cell.values()), "max records in a cell": max(per_cell.values()),
-            "max records by kind": dict(sorted(kinds.items())), "features": feats, "forbids": raised[:5]}
+            "max per tick-phase": by_phase, "entries": sum(per_cell.values()), "max entries in a cell": max(per_cell.values()),
+            "max entries by kind": dict(sorted(kinds.items())), "features": feats, "forbids": raised[:5]}

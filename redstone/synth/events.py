@@ -1,10 +1,10 @@
-"""The event encoding: a one-plane door as per-cell timelines of change records, in CP-SAT.
+"""The event encoding: a one-plane door as per-cell timelines of change entries, in CP-SAT.
 
 Instead of every cell's state at every tick (machine.py), each cell has a short list of
-records, in order: a scheduled tick (S), a block event (E), a landing (B), the input flip
+entries, in order: a scheduled tick (S), a block event (E), a landing (B), the input flip
 (F), its content replaced by another cell's piston (P), a note block or trapdoor following
-its power (T). A record carries one integer, its place in the run's order of actions,
-pos = tick * 4R + phase * R + rank; the records one action makes share its pos. The game's
+its power (T). An entry carries one integer, its place in the run's order of actions,
+pos = tick * 4R + phase * R + rank; the entries one action makes share its pos. The game's
 queues are orders of stamps (pos of the cause, place in the cause's update cascade): for two
 scheduled ticks, two block events or two landings, the earlier stamp runs first. What a
 neighbour reads "as of" an action is found by comparing pos values. Rules and their stage
@@ -248,7 +248,7 @@ class Model:
 
     # ------------------------------------------------------------ order and reads
     def le(self, u, v):
-        """pos(u) <= pos(v), u and v records (cell, index); index 0 is the placement."""
+        """pos(u) <= pos(v), u and v entries (cell, index); index 0 is the placement."""
         if u[1] == 0:
             return True
         if v[1] == 0:
@@ -268,7 +268,7 @@ class Model:
         return Not(self.le(v, u))
 
     def sel(self, ref, r, j, after):
-        """Record j of cell r is its latest at or before (after) or strictly before (not after) record ref."""
+        """Entry j of cell r is its latest at or before (after) or strictly before (not after) entry ref."""
         x, i = ref
         if r == x:
             return j == (i if after else i - 1)
@@ -310,7 +310,7 @@ class Model:
         return got
 
     def P(self, ref, r, name, after=True):
-        """Predicate `name` of cell r as of record ref (after it, or just before it)."""
+        """Predicate `name` of cell r as of entry ref (after it, or just before it)."""
         if r not in self.inbox:
             ring = 0 <= r[0] <= self.W + 1 and 0 <= r[1] <= self.H + 1
             return ring and name == "AIR"
@@ -835,13 +835,13 @@ class Model:
         return self
 
     # ------------------------------------------------------------ witness, solving, decoding
-    def pin(self, records, cells=None):
-        """records: {cell: [(tick, type letter[, view, machine bits])]}, a run's records in order
-        (trace.records); cells: only these (all by default). With machine bits, the state too."""
+    def pin(self, entries, cells=None):
+        """entries: {cell: [(tick, type letter[, view, machine bits])]}, a run's entries in order
+        (trace.entries); cells: only these (all by default). With machine bits, the state too."""
         for p in self.box if cells is None else cells:
-            got = records.get(p, [])
+            got = entries.get(p, [])
             if len(got) > self.K[p]:
-                raise ValueError(f"{p}: {len(got)} records, budget {self.K[p]}")
+                raise ValueError(f"{p}: {len(got)} entries, budget {self.K[p]}")
             for i in range(1, self.K[p] + 1):
                 r = self.rec[p][i]
                 if i > len(got):
@@ -853,12 +853,12 @@ class Model:
                         for k, x in self.st[p][i].items():
                             self.req(x if got[i - 1][3].get(k) is True else Not(x), f"witness {p}")
 
-    def differs(self, records, actions):
-        """Requires a run other than the given one: some record unused, typed, timed or left in
+    def differs(self, entries, actions):
+        """Requires a run other than the given one: some entry unused, typed, timed or left in
         another state, or two of its consecutive actions the other way round."""
         alts = []
         for p in self.box:
-            got = records.get(p, [])
+            got = entries.get(p, [])
             for i in range(1, self.K[p] + 1):
                 r = self.rec[p][i]
                 if i > len(got):
@@ -873,7 +873,7 @@ class Model:
         seq, seen = [], {}
         for a in actions:
             p = a["cell"]
-            prim = [i for i, g in enumerate(records[p], 1) if g[1] in "FSEB"]
+            prim = [i for i, g in enumerate(entries[p], 1) if g[1] in "FSEB"]
             seq.append((p, prim[seen.get(p, 0)]))
             seen[p] = seen.get(p, 0) + 1
         for u, v in zip(seq, seq[1:]):

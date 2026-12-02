@@ -4,9 +4,9 @@
   solve --box WxH --at X,Y [--door WxH] [--open T --close T]   a door from nothing in that box.
   check DESIGN [--game]   a design solve printed, on the machine, redsim and the in-memory game.
   admit SPEC... [--slack N] [--pin] [--lmax N]   a known door with every cell pinned: the model's one
-      run against the plane machine's, record for record and tick for tick. --pin fixes the
-      machine's records too and names the rules that refuse them; --other asks for any run but the
-      machine's (infeasible when the model's run is the only one); --slack N spare records a cell.
+      run against the plane machine's, entry for entry and tick for tick. --pin fixes the
+      machine's entries too and names the rules that refuse them; --other asks for any run but the
+      machine's (infeasible when the model's run is the only one); --slack N spare entries a cell.
 """
 
 import argparse
@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -33,13 +34,13 @@ def witness(spec_path):
 def compare(m, d, sch, actions, ends):
     """None, or the first difference between the model's solution and the machine's run."""
     design, lines = m.decode()
-    recs = trace.records(actions)
+    recs = trace.entries(actions)
     for p in m.box:
         got = [(t, ty, v[:4] if v[0] == "MV" else v[:2] if v[0] == "NB" else v) for t, _, ty, v in lines[p]]
         want = [(t, ty, v[:4] if v[0] == "MV" else v[:2] if v[0] == "NB" else v) for t, ty, v, _ in recs.get(p, [])]
         if got != want:
             n = next((i for i, (g, w) in enumerate(zip(got, want)) if g != w), min(len(got), len(want)))
-            return f"cell {p} record {n + 1}: model {got[n] if n < len(got) else None}, machine {want[n] if n < len(want) else None}"
+            return f"cell {p} entry {n + 1}: model {got[n] if n < len(got) else None}, machine {want[n] if n < len(want) else None}"
     order = sorted((t, off, p) for p in m.box for t, off, ty, _ in lines[p] if ty in "FSEB")
     mine = [(t, "FSEB"[off // m.R], p) for t, off, p in order]
     theirs = [(a["tick"], a["phase"], a["cell"]) for a in actions]
@@ -53,7 +54,7 @@ def cmd_admit(a):
     ok = True
     for path in a.spec:
         d, sch, actions, ends = witness(path)
-        recs = trace.records(actions)
+        recs = trace.entries(actions)
         allowed = {p: (k,) for p, k in d["cells"].items()}
         K = {p: len(recs.get(p, [])) + (a.slack if recs.get(p) or a.all_slack else 0) for p in allowed}
         t0 = time.time()
@@ -81,7 +82,7 @@ def cmd_admit(a):
     return 0 if ok else 1
 
 
-SPECS = Path.home() / "development" / "redstone-ai-tools" / "synth-events" / "specs"
+SPECS = Path(os.environ.get("SYNTH_SPECS") or tempfile.mkdtemp(prefix="synth-specs-"))  # outside the repo, laid out like library/
 
 
 def on_game(design, name, log=print):
@@ -105,7 +106,7 @@ def cmd_refill(a):
     and the input), the same door constraints and the original's open and close times plus slack."""
     import random
     d, sch, actions, ends = witness(a.spec)
-    recs = trace.records(actions)
+    recs = trace.entries(actions)
     doorway = set(door.doorway_cells(d["doorway"]))
     pool = sorted(p for p, k in d["cells"].items() if k not in ("AIR", "OS") and p not in doorway)
     slots = sorted(random.Random(a.seed).sample(pool, a.k))
@@ -146,7 +147,7 @@ def cmd_solve(a):
         xy, k = item.split("=")
         pins[tuple(int(v) for v in xy.split(","))] = k
     allowed = {p: ("QZ",) if p in cells else (pins[p],) if p in pins else ALPHABET + (("OS",) if p in osc else ()) for p in box}
-    K = {p: a.records for p in box}
+    K = {p: a.entries for p in box}
     rise, fall = 2, 2 + a.open + 2
     t0 = time.time()
     m = events.Model(W, H, allowed, K, rise, fall, fall + a.close, lmax=a.lmax)
@@ -210,8 +211,8 @@ def main():
     r.add_argument("spec")
     r.add_argument("--k", type=int, default=4)
     r.add_argument("--seed", type=int, default=1)
-    r.add_argument("--slack", type=int, default=0, help="spare records in every cell that has any")
-    r.add_argument("--free", type=int, default=6, help="least records in an emptied cell")
+    r.add_argument("--slack", type=int, default=0, help="spare entries in every cell that has any")
+    r.add_argument("--free", type=int, default=6, help="least entries in an emptied cell")
     r.add_argument("--time-slack", type=int, default=0)
     r.add_argument("--lmax", type=int, default=1)
     r.add_argument("--seconds", type=float, default=120)
@@ -228,7 +229,7 @@ def main():
     v.add_argument("--at", type=pair, required=True, help="x,y of the doorway's low corner (cells count from 1)")
     v.add_argument("--open", type=int, default=12)
     v.add_argument("--close", type=int, default=12)
-    v.add_argument("--records", type=int, default=6, help="records a cell")
+    v.add_argument("--entries", type=int, default=6, help="entries a cell")
     v.add_argument("--pin", action="append", help="x,y=KIND")
     v.add_argument("--lmax", type=int, default=1)
     v.add_argument("--seconds", type=float, default=300)

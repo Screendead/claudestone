@@ -8,3 +8,6 @@ dist/
 /HANDOFF.private.md
 showreel/
 renders/
+
+# the in-memory game writes its server log into the working directory
+/logs/
