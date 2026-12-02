@@ -966,7 +966,7 @@ input Y12 goes in and is armed again, G lands at (-3,3,2), NP12 and the tap end 
 
 ## Z11's return, first pass (2026-11-23; simulator)
 Not done from blocks: Z11 goes home, in and armed as loaded, with 3 added blocks and one drive stood in for by two
-commands after the input [COMPUTED z11.txt; not measured]. No measured block changed; box still 14x15x14 = 2940. The
+commands after the input [COMPUTED z11.txt; MEASURED 4/4]. No measured block changed; box still 14x15x14 = 2940. The
 opening is the same at every tick, and the close and the returns are y12_holds.py's at every tick outside the 3 blocks,
 the stand-in's cell, Z11's column and RB11's park: (-2,5,1) and (-1,5,1) from c3 (RB11 spat east), Z11 and (-2,4,1) from
 c61. The last drive needs a measured block moved, the west timer's line: the lead's call (HANDOFF, Calls).
@@ -1021,7 +1021,8 @@ c61. The last drive needs a measured block moved, the west timer's line: the lea
   off x -3 to -2 there: the call.
 - Probe: `close_z11_probe` (`export_z11`): four tests (the stand-in run; no command after the input; H11 taken out; R11
   taken out; the last three controls), replayed in the simulator 4/4; the first test fails with H11 a plain piston or
-  without H11, D11 or R11. `python -m scripts.lint close_z11_probe`: ok. To be measured, with the stand-in commands: H11
+  without H11, D11 or R11. `python -m scripts.lint close_z11_probe`: ok. MEASURED on sat1, 2026-11-23: 4/4, with `close_y12_holds_probe` 3/3
+  unchanged. With the stand-in commands: H11
   out and spat at c3 with RB11 at (-1,5,1) after it and P10 in until c8; H11 out at c58; Z11 in at c61 and RB11 back in
   (-2,5,1) after c63; D11 out at c64 and RB11 in (-2,4,1) after c66; D11 in after c68; Y12's re-arm as in
   `close_y12_holds_probe`. The controls: with no command, D11 out at c60 and Y12 left out; without H11, Z11 out at the
@@ -1159,7 +1160,7 @@ home at (-3,3,2), NP12 and the tap dark, A_D never moves; COMPUTED; `close_y12_p
 D_X placed as a dot, now fixed in both probes, both since MEASURED 3/3). Z11's return, first pass (z11.txt; COMPUTED):
 Z11 home with 3 blocks (H11 spits RB11 east on DP's pulse at c3, so Z11 retracts in Y12's window; H11 pulls RB11 back and
 D11, on R11, pushes it home) and one stand-in drive, H11's pull, which only a re-laid west timer's line lets blocks carry
-(the call; `close_z11_probe` to be measured). Next: D9's source and ARM_Z9's puller, then the
+(the call; `close_z11_probe` MEASURED 4/4). Next: D9's source and ARM_Z9's puller, then the
 same in-place re-arm for Z_Q and Y1 (Y1 with the blocker). If P6 must be
 spat, the relay above A_D is the lead: find what holds N_X in through the opening. A close inside one phase would need
 DP's on in c0 after P12's retract, five levels past K's event at x <= -2 (dp.txt).
@@ -1182,7 +1183,7 @@ export_west_drives.py, y12.py/.txt, export_y12.py, y12_holds.py/.txt, y12_holds_
 `library/mechanics/close_west_drives_probe.redstone.yaml` (written by `export_west_drives`; 3/3 on the main server),
 `library/mechanics/close_y12_probe.redstone.yaml` (written by `export_y12`; 0/3 on main before the D_X fix, 3/3 after) and
 `library/mechanics/close_y12_holds_probe.redstone.yaml` (written by `export_y12_holds`; 3/3 on the main server),
-`library/mechanics/close_z11_probe.redstone.yaml` (written by `export_z11`; with the stand-in, not yet run on a server).
+`library/mechanics/close_z11_probe.redstone.yaml` (written by `export_z11`; with the stand-in, 4/4 on sat1).
 On 2026-11-23, with the Y12 holds merged, `close_west_drives_probe` 3/3 and `close_rbt_drives_probe` 4/4 still pass.
 The six from `close_trigger_probe` on were written again on 2026-11-22 for the re-laid bus (`close_returns_probe` with
 three more tests); the results in brackets are from before it. On the re-laid bus all six pass on the main server
