@@ -15,8 +15,8 @@ cells it emits CNF. So the admission test below runs the very circuit the solver
 **Cells.** A vertical wall one block thick (west, east, down, up), or a flat layer (west, east, north, south). Cell
 alphabet: air; stone and the door block (movable, conduct); obsidian (immovable, conducts); redstone block; note block
 (powered, instrument); iron trapdoor; observer in the four in-plane directions; piston and sticky piston in the four
-directions; repeater (facing, delay 1 to 4); and the input reader, an observer facing out of the wall at the door
-spec's fixture repeater. Made by the machine: piston heads and moving blocks (what they carry, direction, extending
+directions; repeater (facing, delay 1 to 4); comparator in compare mode with every signal 0 or 15; and the input
+reader, an observer facing out of the wall at the door spec's fixture repeater. Made by the machine: piston heads and moving blocks (what they carry, direction, extending
 or retracting, age). Around the box is a ring of cells that must stay air.
 
 **The tick, at the game's own resolution.** Every action is one slot, taken in the game's order:
@@ -46,18 +46,19 @@ A refusal is a `forbid` literal: true in a run, the run is rejected, and the sol
 
 Not encoded yet (the game decides these deterministically; each is a gap in the alphabet or in the sequence codes):
 
-- `exotic`: a piston would move a note block, a trapdoor, a repeater or the input reader.
+- `exotic`: a piston would move a note block, a trapdoor, a repeater, a comparator or the input reader.
 - `instrument-deep`: a note block placed with the wrong instrument is corrected by another note block's change.
 - `watch-order`, `update-geometry`: two updates reach one cell in the same stage of one action from two cells of a
   pushed line, so their order is the order along the line.
 - `two-events`: a second, different event queued on a piston that still has one.
 - `locked`: a repeater powered from the side (flat layers only; in a wall its sides are outside the plane).
-- `support`: a repeater whose block below is gone.
+- `support`: a repeater or comparator whose block below is gone.
 - `S-slots`, `E-slots`, `B-slots`: more actions in one phase of one tick than the instance has slots.
 - `escape`: a block enters the ring.
 
-Not in the alphabet at all: dust, comparators, torches, slime and honey, containers, rails, anything two blocks
-thick, placement with an update pass (only `strict` placement, as the door specs use).
+Not in the alphabet at all: dust, analog comparators, torches, slime and honey, containers, rails, anything two
+blocks thick, placement with an update pass (only `strict` placement, as the door specs use). A wall along x only:
+along z the game's update order differs (down and up come before north and south), and that order is not encoded.
 
 Order that depends on position or hash order: none reached with this alphabet. The game's hash-ordered step is
 the set of cells a move vacates, and a line without slime or honey vacates one.
@@ -106,24 +107,45 @@ A case is admitted, refused (a forbid literal) or a mismatch; a mismatch is a fa
 
 | Cases | Admitted | Refused | Mismatch |
 |---|---|---|---|
-| 900 random 8x8 walls, 60 ticks, three block mixes | 734 | 166 (`exotic` 157, `instrument-deep` 9) | 0 |
-| 200 random walls with repeaters and redstone blocks | 168 | 32 | 0 |
-| `door_3x3_plane` and the three other one-plane doors, 330 ticks each | 4 | 0 | 0 |
+| 1,200 random 8x8 walls, 60 ticks, four block mixes (one with repeaters, comparators and redstone blocks) | 984 | 216 (`exotic` 202, `instrument-deep` 11, `support` 4) | 0 |
+| `door_3x3_plane`, the two routed doors and a 72-volume 3x3 with a plain piston, 330 ticks each | 4 | 0 | 0 |
 
-Mechanics specs, each test run as the harness runs it (`library/mechanics`):
+Mechanics specs, each test run as the harness runs it (`library/mechanics`), 10 of 13 specs whole:
 
 | Spec | Tests admitted | Blocked by |
 |---|---|---|
+| `piston_zero_tick_chain_same_tick` | 2 of 2 | |
+| `spat_piston_fires_same_tick` | 3 of 3 | |
+| `piston_moved_source_zero_tick_depower` | 4 of 4 | |
+| `observer_pulse_spits_sticky_piston` | 2 of 2 | |
+| `piston_retract_cancel_same_tick` | 3 of 3 | |
 | `piston_same_tick_pulse_ignored` | 3 of 3 | |
+| `head_on_pistons_same_tick` | 5 of 5 | |
 | `sticky_piston_one_tick_pulse_fetches_block` | 3 of 3 | |
 | `sticky_piston_short_pulse_drops_block` | 5 of 5 | |
 | `piston_landed_powered_extends_next_tick` | 3 of 3 | |
-| `head_on_pistons_same_tick` | 5 of 5 | |
-| `piston_moved_source_zero_tick_depower` | 4 of 4 | |
-| `piston_retract_cancel_same_tick` | 3 of 3 | |
-| `observer_pulse_spits_sticky_piston` | 2 of 2 | |
-| `piston_zero_tick_chain_same_tick` | 0 of 2 | comparator |
-| `spat_piston_fires_same_tick` | 0 of 3 | comparator |
-| `piston_zero_tick_chain_three_stages` | 0 of 2 | comparator, dust |
+| `piston_zero_tick_chain_three_stages` | 0 of 2 | dust |
 | `piston_one_tick_instant_transport` | 0 of 4 | dust |
-| `diode_side_input_tick_priority` | 0 of 8 | comparator, dust, repeater locking |
+| `diode_side_input_tick_priority` | 0 of 8 | dust, repeater locking |
+
+With variables against bools (`python -m scripts.synth symbolic`): 300 cases, 0 differences.
+
+## Solving: what is measured so far
+
+Refill (`python -m scripts.synth_solve refill`): `door_3x3_plane` with k of its 48 mechanism cells emptied, each
+free over 30 choices (28 blocks, three instruments for a note block), every other cell pinned, same door constraints,
+each model checked on redsim over three cycles.
+
+| k | Encoding | Instance | Result |
+|---|---|---|---|
+| 4, three draws | exact, all 810,000 refills enumerated bit-parallel | 67 k to 482 k variables, 23 to 148 s to build | 1, 2 and 1 refills pass: about one random draw in 600,000 |
+| 8, one draw (30^8 = 6.6e11 refills) | rounds, plain CNF | 13.6 M variables, 46 M clauses, 40 s to build | found in 67,087 conflicts, 196 s; the original refill |
+| 16, one draw | rounds, plain CNF | 15.5 M variables, 53 M clauses, 58 s to build | not found in 240,306 conflicts, 600 s |
+
+The refill instances are nearly as large as a free box: a free cell may be a piston, and what it might push makes
+the cells along its row and column symbolic within a few ticks. Peak memory was 17 to 19 GB.
+
+From scratch, the 2x2: on the rounds machine an 8x4 box is 3.5 M variables and 12 M clauses, a 6x4 box 2.6 M
+and 9.3 M (opens within 12, closes within 12). The routed 2x2 passes the door constraints on the exact machine
+when fully pinned; the rounds machine refuses it, so a search there is for a different door.
+
