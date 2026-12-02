@@ -1,5 +1,5 @@
 name: door_halves_power_and_pop
-description: 'Doors (wood, iron and waxed copper alike) are two blocks that act as one: power beside either half opens both in the same tick (the half that hears it sets itself with flag 2, and the other half copies it on the shape update), and an observer beside the lower half pulses 2 gt later. A piston pushing into the lower half destroys it, and the upper half pops on its shape update; a lower half whose floor goes pops both. A door ignores neighbour updates sent by its own block type: next to a redstone block set silently, a door half set beside it leaves it shut, a stone set above it opens it.'
+description: 'Doors (wood, iron and waxed copper alike, as the waxed copper trapdoor beside them) are two blocks that act as one: power beside either half opens both in the same tick (the half that hears it sets itself with flag 2, and the other half copies it on the shape update), and an observer beside the lower half pulses 2 gt later. A piston pushing into the lower half destroys it, and the upper half pops on its shape update; a lower half whose floor goes pops both. A door ignores neighbour updates sent by its own block type: next to a redstone block set silently, a door half set beside it leaves it shut, a stone set above it opens it.'
 traits: [piston_based, observer_based, entityless, tick_accurate]
 palette:
   .: air
@@ -10,6 +10,7 @@ palette:
   J: {name: idoor_up, block: 'iron_door[half=upper,facing=north]'}
   K: {name: cdoor, block: 'waxed_copper_door[half=lower,facing=north]'}
   L: {name: cdoor_up, block: 'waxed_copper_door[half=upper,facing=north]'}
+  t: {name: ctrap, block: 'waxed_oxidized_copper_trapdoor[facing=north,half=top]'}
   O: {name: dobs, block: 'observer[facing=west]'}
   P: piston[facing=east]
   D: {name: pdoor, block: 'oak_door[half=lower,facing=north]'}
@@ -34,7 +35,7 @@ layers:
     ..S...
     ......
   2: |
-    .aJ.aL
+    taJ.aL
     ......
     .E..Q.
     ......
@@ -44,9 +45,9 @@ tests:
 - name: power beside the upper half opens both halves at once, observer +2
   steps:
   - drive: {a: 1}
-  - wave: {idoor: '1111111', idoor_up: '1111111', cdoor: '1111111', cdoor_up: '1111111', dobs: '0011000'}
+  - wave: {idoor: '1111111', idoor_up: '1111111', cdoor: '1111111', cdoor_up: '1111111', dobs: '0011000', ctrap: '1111111'}
   - drive: {a: 0}
-  - wave: {idoor: '0000000', idoor_up: '0000000', cdoor: '0000000', cdoor_up: '0000000', dobs: '0011000'}
+  - wave: {idoor: '0000000', idoor_up: '0000000', cdoor: '0000000', cdoor_up: '0000000', dobs: '0011000', ctrap: '0000000'}
 - name: a piston into the lower half destroys it and pops the upper half
   steps:
   - drive: {b: 1}
