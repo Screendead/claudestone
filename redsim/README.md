@@ -85,9 +85,10 @@ run against the real classes).
 - Actuators (2026-12-02): nine mechanics specs (door, fence gate, bell, heads and note
   instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 25
   tests, run on dsat5 at mechanics_5: 24 match every frame, 1 refused by design (TNT priming).
-  Differential harness (`py/oracle_check.py`, profile `actuators`): 4,000 random planar cases
-  (seeds 1 and 2, 8 x 250 each) matched the server on every captured cell of 244,000 frames,
-  none refused (`oracle/results/redsim_actuators_*`).
+  Differential harness (`py/oracle_check.py`, profile `actuators`): 6,000 random planar cases
+  (seeds 1 to 3, 8 x 250 each) matched the server on every captured cell of 366,000 frames,
+  none refused (`oracle/results/redsim_actuators_*`). The one mismatch found on the way (a
+  wall bell beside a moving piston base) was fixed before these runs.
 - Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
   frame and 421 have a server trace older than their spec, so only their verdict is compared
   (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
