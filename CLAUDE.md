@@ -74,6 +74,8 @@ python -m scripts.synth size W H TICKS [--slots 3,3,3]   # variables and clauses
 python -m scripts.synth_solve [--machine exact|rounds] [--no-verify] {refill SPEC --k K [--plain] | solve --door 2,2 --box W,H --at X,Y --open T --close T | minimise --door 2,2 --open T --close T}   # a door as a SAT instance; models are checked on redsim
 python -m scripts.lazy refill <case> -- --k K [--draws D --shuffle S --hold --all --limit SECONDS]   # the lazy searcher on a probe case: refills of K emptied slots, each slot decided only as far as redsim's code tells its states apart
 python -m scripts.lazy verify <case> <results>...   # one refill per result line on the in-memory game (game/run.sh probe --eval)
+python -m scripts.lazy case <in> <out> [--alpha S,S,...] [--free X0,X1,Y0,Y1,Z] [--pin X,Y,Z]...   # a case from another: a smaller alphabet, a whole box of slots, pinned cells
+python -m scripts.lazy compare <probe results> <lazy results>   # the probe's complete hit lists against `refill --all`'s (the lazy level's check, with `follow`)
 redsim/target/release/lazy <case> follow --k K --draws D [--random]   # the lazy level against plain redsim: every cell and queue, every tick (run after any change to redsim/src/lazy.rs or its hooks)
 python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
@@ -427,7 +429,7 @@ trace → `package` data pack.
   goes through `Lazy::pick` in execution order, so the searcher replays a tick from its start with a prefix of
   choices and walks the tree depth first. Correct only while an undecided cell is in its placed state and each class
   table matches the dispatch arms in `blocks/mod.rs`: after a change there, run `lazy <case> follow` and compare
-  `refill --all` with the probe's `hit_list` at k=1 and k=2 (`docs/research/door_synthesis.md`).
+  `refill --all` with the probe's `hit_list` at k=1 and k=2 (`scripts.lazy compare`; `docs/research/door_synthesis.md`).
 - `scripts/probe/`: the search-size probe. A case is a door spec with some cells marked as
   slots; the Rust searcher (`redsim/src/bin/probe.rs`) empties k random slots per draw and runs
   every assignment from the alphabet (or a budget of them) in a random order, building as SimRig

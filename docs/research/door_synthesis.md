@@ -196,20 +196,23 @@ and each class must match the dispatch arms in `redsim/src/blocks/mod.rs`. Two c
 
 | Check | Cases | Result |
 |---|---|---|
-| The lazy level following one design's own choices against plain redsim, every cell and queue on every tick, every slot lazy (`lazy CASE follow`) | `door_3x3_plane` (82 slots), the routed 2x2 at volume 32 (38), the 72-volume 3x3 `door_3x3_v2_g72` (83) and its routed form (75); 200 random refills of each over the probe's 71 states | same on all, none refused |
+| The lazy level following one design's own choices against plain redsim, every cell and queue on every tick, every slot lazy (`lazy CASE follow`) | `door_3x3_plane` (82 slots), the routed 2x2 at volume 32 (38), the 72-volume 3x3 `door_3x3_v2_g72` (83; 60 ticks a half cycle, since it opens in 48); 200 random refills of each over the probe's 71 states | same on all, none refused |
 | Complete hit sets against the probe's brute force on `door_3x3_plane` (`refill --all` against `hit_list`), with and without the typed reads | k=1, 60 draws (1,487 hits); k=2, 30 draws (22,234 hits) | equal |
 
 Every design the searcher can reach is a redsim run, so the three known doors are inside what it searches by
 construction; the first row measures that the laziness changes nothing on them.
 
-**Refill, measured.** `door_3x3_plane` as the probe's case (82 slots: every block of the build but fixtures, the
-doorway and both wall faces included), the probe's own draws (seed 1, draws 0 to 2), states tried in a seeded random
+**Refill, measured.** `door_3x3_plane` as the probe's case (82 slots: every block of the build but fixtures, so 49
+mechanism cells, the 9 doorway cells and 24 wall-face cells), the probe's own draws (seed 1, draws 0 to 2), states tried in a seeded random
 order so the original is not favoured, one laptop core, 40 s a draw. "Probe" is the probe's criterion (the doorway
 trace equals the original door's on every tick). "Held" is narrower: every block change outside the emptied slots
 must also be the original run's, in its order, and a wrong one ends the tick at once; a held refill is a probe hit,
 not the other way round.
 
-22 states (the door's own 14, air, glass, obsidian, redstone block, the four plain pistons in the plane):
+22 states (the door's own 14, air, glass, obsidian, redstone block, the four plain pistons in the plane;
+`python -m scripts.lazy case IN OUT --alpha ...`). A draw of k slots holds fewer mechanism cells: 5, 5 and 6 at k=8;
+9, 9 and 8 at k=16; 21, 18 and 18 at k=32 (the rest are doorway cells, which must be the door block, and wall faces,
+which nothing reads).
 
 | k | Criterion | Draw 0 | Draw 1 | Draw 2 |
 |---|---|---|---|---|
@@ -225,21 +228,23 @@ The probe's own 71 states (dust, torches, repeaters, comparators, slime, honey, 
 
 Eleven of these refills (all six at k=8 and four at k=16 on 22 states, the one on 71) were run on the in-memory
 game (`python -m scripts.lazy verify`, which is `game/run.sh probe --eval`): all eleven work. They differ from the
-original in up to 8 cells. For scale, the rounds encoding above took 196 s for one k=8 draw on 19 states and found
-nothing at k=16 in 600 s; a blind search of k=8 on 22 states is 5.5e10 runs.
+original in up to 8 cells. The rounds encoding above drew its k from 48 mechanism cells only (196 s for k=8 on 19
+states, nothing at k=16 in 600 s), so its k=8 is nearest this table's k=16 row and its k=16 nearest the k=32 row,
+where this search also finds nothing.
 
 **Where it stops.** In every draw without a refill, all leaves fail inside the same one or two ticks. A piston move
 or an observer pulse reaches several undecided cells in one tick; each splits into a few classes that are all silent
 for now (ignores updates; a piston with no power; an observer that will pulse into nothing), and whether the tick went
 wrong is known only at its end, or at the first wrong block change when held. So the classes multiply inside the tick
 before anything can fail, and a depth-first walk repeats that product under every wrong earlier choice. On 71 states
-it is worse: a floating repeater, comparator, torch or wire each stays its own class (about 33 classes a cell).
+it is worse: a floating repeater, comparator, torch or wire each stays its own class (26 to 33 classes a cell).
 Two things tried against it and removed (journal 30 and 31): dropping states whose own subtree fails within a leaf
 budget, and going back by distance from the failure (3 blocks loses refills, 5 prunes nothing). A third is kept: a
 state whose handler does nothing on a copy of the level joins the silent class, which halves the leaves at k=2 on 71
 states (34,179 to 16,015) and does not merge the floating components.
 
-**From scratch, a first look.** The routed 2x2's case with its whole 8x4 plane undecided (32 cells, 27 states) and
+**From scratch, a first look.** The routed 2x2's case with its whole 8x4 plane undecided (32 cells, 27 states;
+`scripts.lazy case --free 0,7,1,4,1`, `--pin` for the pinned cells below) and
 the routed door's doorway trace as the target: 1,790,220 leaves in 60 s, none passes (130,275 fail at tick 7,
 1,659,913 at tick 11, when the doorway should clear). With the four pistons, the door blocks and the input reader
 pinned and held to the routed door's firing times (23 cells undecided), and no redstone block in the alphabet:

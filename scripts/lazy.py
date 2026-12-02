@@ -1,9 +1,17 @@
-"""python -m scripts.lazy {refill,verify} ...   the lazy searcher (redsim/src/bin/lazy.rs) on a probe case
+"""python -m scripts.lazy {case,refill,verify,compare} ...   the lazy searcher (redsim/src/bin/lazy.rs) on a probe case
+
+  case IN OUT [--alpha S,S,...] [--free X0,X1,Y0,Y1,Z] [--pin X,Y,Z ...]
+                                          a case from another: --alpha replaces its alpha lines (the slots' own
+                                          states always stay in the alphabet); --free makes every cell of that box
+                                          a slot (air where the build has nothing) and drops the slots outside it;
+                                          --pin takes slots away again
 
   refill [--out FILE] CASE -- ARGS...     run `lazy CASE refill ARGS...` at the load level; its JSON lines
   verify CASE RESULTS... [--redsim]       run one refill of every result line that has one on the in-memory game
                                           (game/run.sh probe --eval; --redsim: on redsim's probe instead)
                                           and say whether its doorway trace equals the original door's
+  compare PROBE_RESULTS LAZY_RESULTS      the probe's complete hit lists against `refill --all`'s, draw by draw
+                                          (both run with --keep-hits above the hit count); fails on a difference
 
 A case is what `python -m scripts.probe case SPEC OUT` writes. The searcher leaves every emptied slot
 undecided and decides it only as far as the game's code tells its states apart (redsim/src/lazy.rs).
@@ -39,6 +47,42 @@ def alphabet(case: Path) -> list[str]:
             if s not in names:
                 names.append(s)
     return names
+
+
+def cmd_case(a) -> int:
+    lines = Path(a.source).read_text().splitlines()
+    cmds = [line for line in lines if line.startswith("cmd ")]
+    built = {tuple(int(v.lstrip("~") or 0) for v in line.split()[2:5]) for line in cmds}
+    slots = {tuple(map(int, line.split()[1:4])): line for line in lines if line.startswith("slot ")}
+    alpha = [line for line in lines if line.startswith("alpha ")]
+    if a.alpha is not None:
+        alpha = [f"alpha {s}" for s in a.alpha.split(",") if s]
+    if a.free:
+        x0, x1, y0, y1, z = map(int, a.free.split(","))
+        box = [(x, y, z) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+        cmds += [f"cmd setblock ~{x} ~{y} ~{z} air strict" for x, y, z in box if (x, y, z) not in built]
+        slots = {p: slots.get(p, "slot {} {} {} air".format(*p)) for p in box}
+    for pin in a.pin:
+        slots.pop(tuple(map(int, pin.split(","))))
+    head = [line for line in lines if not line.startswith(("cmd ", "slot ", "alpha "))]
+    Path(a.out).write_text("\n".join(head + cmds + list(slots.values()) + alpha) + "\n")
+    print(f"{a.out}: {len(slots)} slots, {len(alphabet(Path(a.out)))} states")
+    return 0
+
+
+def cmd_compare(a) -> int:
+    rows = [[json.loads(line) for line in Path(p).read_text().splitlines() if line.startswith("{")] for p in (a.probe, a.lazy)]
+    differ = hits = 0
+    for p, q in zip(*rows, strict=True):
+        if p["slots"] != q["slots"]:
+            raise SystemExit(f"not the same draws: {p['slots']} against {q['slots']}")
+        x, y = sorted(map(tuple, p["hit_list"])), sorted(map(tuple, q["hit_list"]))
+        hits += len(x)
+        if x != y or p["hits"] != q["hits"] or q.get("refused_leaves"):
+            differ += 1
+            print(f"slots {p['slots']}: probe {p['hits']} hits, lazy {q['hits']}, {q.get('refused_leaves')} refused leaves; only in one: {sorted(set(x) ^ set(y))[:6]}")
+    print(f"{len(rows[0])} draws, {hits} hits, {differ} differ")
+    return 1 if differ else 0
 
 
 def cmd_refill(a) -> int:
@@ -83,11 +127,24 @@ def main() -> int:
     r.add_argument("--out")
     r.add_argument("case")
     r.add_argument("args", nargs=argparse.REMAINDER)
+    c = sub.add_parser("case")
+    c.add_argument("source")
+    c.add_argument("out")
+    c.add_argument("--alpha")
+    c.add_argument("--free")
+    c.add_argument("--pin", action="append", default=[])
+    k = sub.add_parser("compare")
+    k.add_argument("probe")
+    k.add_argument("lazy")
     v = sub.add_parser("verify")
     v.add_argument("case")
     v.add_argument("results", nargs="+")
     v.add_argument("--redsim", action="store_true")
     a = ap.parse_args()
+    if a.cmd == "case":
+        return cmd_case(a)
+    if a.cmd == "compare":
+        return cmd_compare(a)
     if a.cmd == "refill":
         a.args = [x for x in a.args if x != "--"]
         return cmd_refill(a)
