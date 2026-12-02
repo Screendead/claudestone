@@ -141,6 +141,73 @@ pub struct Level {
     /// Each chunk section's game event listeners (sculk sensors' block entities), in the order
     /// they registered: EuclideanGameEventListenerRegistry, keyed by (chunk x, section y, chunk z).
     pub listeners: HashMap<(i32, i32, i32), Vec<usize>>,
+    /// Which cells of a box the run has read or written, and when (bin/compose); None unless asked for.
+    pub touch: Option<Box<TouchLog>>,
+    /// Block states written so far: unchanged over a tick, no block changed in it.
+    pub writes: u64,
+}
+
+/// Every read and write of a block state inside a box, as the simulator makes them: a cell the
+/// run never touched cannot have changed it, whatever stood there.
+pub struct TouchLog {
+    lo: BlockPos,
+    dims: (i32, i32, i32),
+    /// Per cell: 0 until touched, then (tick << 32 | order), order counting first touches from 1.
+    first: Vec<std::sync::atomic::AtomicU64>,
+    /// Per cell: a hash of the ticks of all its touches.
+    reads: Vec<std::sync::atomic::AtomicU64>,
+    order: std::sync::atomic::AtomicU64,
+    /// Game time of the log's tick 0.
+    pub epoch: i64,
+}
+
+impl Clone for TouchLog {
+    fn clone(&self) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+        let copy = |v: &Vec<AtomicU64>| v.iter().map(|a| AtomicU64::new(a.load(Relaxed))).collect();
+        TouchLog { lo: self.lo, dims: self.dims, first: copy(&self.first), reads: copy(&self.reads), order: AtomicU64::new(self.order.load(Relaxed)), epoch: self.epoch }
+    }
+}
+
+impl TouchLog {
+    pub fn new(lo: BlockPos, hi: BlockPos, epoch: i64) -> TouchLog {
+        use std::sync::atomic::AtomicU64;
+        let dims = (hi.x - lo.x + 1, hi.y - lo.y + 1, hi.z - lo.z + 1);
+        let n = (dims.0 * dims.1 * dims.2) as usize;
+        TouchLog { lo, dims, first: (0..n).map(|_| AtomicU64::new(0)).collect(), reads: (0..n).map(|_| AtomicU64::new(0)).collect(), order: AtomicU64::new(0), epoch }
+    }
+
+    fn index(&self, p: BlockPos) -> Option<usize> {
+        let (x, y, z) = (p.x - self.lo.x, p.y - self.lo.y, p.z - self.lo.z);
+        if x < 0 || y < 0 || z < 0 || x >= self.dims.0 || y >= self.dims.1 || z >= self.dims.2 {
+            return None;
+        }
+        Some(((y * self.dims.2 + z) * self.dims.0 + x) as usize)
+    }
+
+    #[inline]
+    fn touch(&self, p: BlockPos, game_time: i64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if let Some(i) = self.index(p) {
+            let t = (game_time - self.epoch) as u64;
+            if self.first[i].load(Relaxed) == 0 {
+                let n = self.order.fetch_add(1, Relaxed) + 1;
+                self.first[i].store(t << 32 | n, Relaxed);
+            }
+            let r = self.reads[i].load(Relaxed);
+            self.reads[i].store((r ^ (t + 1)).wrapping_mul(0x100000001B3), Relaxed);
+        }
+    }
+
+    /// (tick, order) of the cell's first touch.
+    pub fn first(&self, p: BlockPos) -> Option<(u32, u32)> {
+        let v = self.first[self.index(p)?].load(std::sync::atomic::Ordering::Relaxed);
+        (v != 0).then_some(((v >> 32) as u32, v as u32))
+    }
+
+    pub fn reads(&self, p: BlockPos) -> u64 {
+        self.index(p).map_or(0, |i| self.reads[i].load(std::sync::atomic::Ordering::Relaxed))
+    }
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -189,6 +256,8 @@ impl Level {
             items_dropped: false,
             block_drops: true,
             listeners: HashMap::new(),
+            touch: None,
+            writes: 0,
         }
     }
 
@@ -204,6 +273,14 @@ impl Level {
     }
 
     pub fn get_block_state(&self, p: BlockPos) -> BlockState {
+        if let Some(t) = &self.touch {
+            t.touch(p, self.game_time);
+        }
+        self.peek(p)
+    }
+
+    /// The block state, outside the touch log: for a harness reading the world, never for the game's own logic.
+    pub fn peek(&self, p: BlockPos) -> BlockState {
         if p.y < MIN_Y || p.y > MAX_Y {
             return BlockState::AIR; // void air in the game; same block for redstone purposes
         }
@@ -220,6 +297,10 @@ impl Level {
 
     /// LevelChunk.setBlockState: the old state, or None when nothing changed.
     fn chunk_set_block_state(&mut self, pos: BlockPos, state: BlockState, fl: i32) -> Option<BlockState> {
+        if let Some(t) = &self.touch {
+            t.touch(pos, self.game_time);
+        }
+        self.writes += 1;
         let key = section_key(pos);
         let was_empty = self.sections.get(&key).map_or(true, |s| s.non_air == 0);
         if was_empty && state.is_air() {

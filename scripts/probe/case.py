@@ -14,6 +14,7 @@ Text format, one item per line (blank-separated fields; block states carry no sp
     schedule SETTLE CYCLES HALF
     watch x y z                           relative; the doorway cells compared
     slot x y z ORIGINAL_STATE             a cell the searcher may empty and refill
+    refcmd setblock ...                   the whole door, when the build above is cut smaller (compose)
     alpha STATE                           a state the searcher may put in a slot
 """
 
@@ -56,11 +57,11 @@ def plot_of(spec):
 
 
 def write_case(spec, out: Path, slots: list[tuple[int, int, int]], alphabet: list[str],
-               settle: int = 60, cycles: int = 2, half: int = 40) -> None:
+               settle: int = 60, cycles: int = 2, half: int = 40, drop=frozenset()) -> None:
     plot = plot_of(spec)
     ox, oy, oz = plot.origin
     (inp,) = spec.inputs.values()
-    design = {p: s for p, s in spec.build.blocks.items() if p != inp}
+    design = {p: s for p, s in spec.build.blocks.items() if p != inp and p not in drop}
     from redstone.build import Build
     build = Build(design)
     lo, hi = build.bounds()
@@ -69,6 +70,9 @@ def write_case(spec, out: Path, slots: list[tuple[int, int, int]], alphabet: lis
              f"{min(FLOOR_Y, oy - 1) - 1} {FLOOR_Y}",
              f"flush {FLUSH_TICKS}"]
     lines += [f"cmd {c}" for c in build.to_commands("strict")]
+    if drop:
+        whole = Build({p: s for p, s in spec.build.blocks.items() if p != inp})
+        lines += [f"refcmd {c}" for c in whole.to_commands("strict")]
     lines.append("input {} {} {}".format(*inp))
     lines.append(f"schedule {settle} {cycles} {half}")
     lines += ["watch {} {} {}".format(*p) for p in doorway_cells(spec)]
