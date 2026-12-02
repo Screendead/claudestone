@@ -1,14 +1,10 @@
-//! DispenserBlock with a water bucket or an empty bucket (DispenseItemBehavior's bucket
-//! behaviours, BucketItem.emptyContents, SimpleWaterloggedBlock), ComposterBlock and
-//! CopperBulbBlock: the blocks a comparator reads here.
-//!
-//! Fluids are not ticked: water only ever enters a waterlogged mangrove root here, whose full
-//! collision shape keeps it from spreading, so its fluid ticks change nothing. A dispense that
-//! would place a water block, spit an item or need more than one slot panics instead.
+//! DispenserBlock holding one bucket (its bucket behaviours are in liquid.rs), ComposterBlock and
+//! CopperBulbBlock: the blocks a comparator reads here. A dispense that would spit an item or
+//! need more than one slot panics.
 
 use super::kinds;
 use crate::core::{BlockPos, Direction};
-use crate::level::{Level, ITEM_BUCKET, ITEM_WATER_BUCKET};
+use crate::level::Level;
 use crate::state::BlockState;
 use crate::ticks::TickPriority;
 
@@ -31,22 +27,7 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         return; // levelEvent 1001 and a game event: nothing a block sees
     }
     let target = pos.relative(state.get_dir("facing"));
-    let ts = level.get_block_state(target);
-    let roots = ts.is(kinds().mangrove_roots);
-    let wet = roots && ts.get_bool("waterlogged");
-    let new_item = match item {
-        ITEM_WATER_BUCKET if roots && !wet => {
-            // SimpleWaterloggedBlock.placeLiquid; its fluid tick is not modelled (module comment).
-            level.set_block_and_update(target, ts.set_bool("waterlogged", true));
-            ITEM_BUCKET
-        }
-        ITEM_BUCKET if wet => {
-            // pickupBlock; mangrove roots always survive.
-            level.set_block_and_update(target, ts.set_bool("waterlogged", false));
-            ITEM_WATER_BUCKET
-        }
-        _ => unimplemented!("dispensing item {item} into {}", ts.block().name()),
-    };
+    let new_item = super::liquid::dispense_bucket(level, target, item);
     // setItem: setChanged updates comparators reading the dispenser.
     let be = level.get_block_entity(pos).expect("dispenser block entity");
     level.be_arena[be].item = new_item;
@@ -83,7 +64,9 @@ pub fn bulb_check_and_flip(level: &mut Level, state: BlockState, pos: BlockPos) 
 /// getAnalogOutputSignal of the blocks ported here.
 pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, _d: Direction) -> i32 {
     let k = kinds();
-    if state.is(k.composter) {
+    if let Some(v) = super::liquid::cauldron_analog_output(state) {
+        v
+    } else if state.is(k.composter) {
         state.get_int("level")
     } else if k.copper_bulbs.contains(&state.block()) {
         if level.get_block_state(pos).get_bool("lit") { 15 } else { 0 }

@@ -22,37 +22,44 @@ pub enum TickPriority {
     ExtremelyLow = 3,
 }
 
-#[derive(Default, Clone)]
-pub struct LevelTicks {
+/// Block ticks by default; ServerLevel keeps a second one for fluids (crate::fluid::Fluid).
+#[derive(Clone)]
+pub struct LevelTicks<T = Block> {
     /// (triggerTick, priority, subTickOrder, pos, type): DRAIN_ORDER.
-    queue: BTreeSet<(i64, TickPriority, i64, BlockPos, Block)>,
+    queue: BTreeSet<(i64, TickPriority, i64, BlockPos, T)>,
     /// LevelChunkTicks.ticksPerPosition (UNIQUE_TICK_HASH: pos and type).
-    per_position: HashSet<(BlockPos, Block)>,
-    to_run_this_tick: Vec<(BlockPos, Block)>,
-    to_run_this_tick_set: HashSet<(BlockPos, Block)>,
+    per_position: HashSet<(BlockPos, T)>,
+    to_run_this_tick: Vec<(BlockPos, T)>,
+    to_run_this_tick_set: HashSet<(BlockPos, T)>,
     collected: bool,
 }
 
-impl LevelTicks {
+impl<T> Default for LevelTicks<T> {
+    fn default() -> Self {
+        LevelTicks { queue: BTreeSet::new(), per_position: HashSet::new(), to_run_this_tick: Vec::new(), to_run_this_tick_set: HashSet::new(), collected: false }
+    }
+}
+
+impl<T: Copy + Ord + std::hash::Hash> LevelTicks<T> {
     /// LevelChunkTicks.schedule: dropped if the same (pos, type) is already queued.
-    pub fn schedule(&mut self, block: Block, pos: BlockPos, trigger: i64, priority: TickPriority, sub: i64) {
+    pub fn schedule(&mut self, block: T, pos: BlockPos, trigger: i64, priority: TickPriority, sub: i64) {
         if self.per_position.insert((pos, block)) {
             self.queue.insert((trigger, priority, sub, pos, block));
         }
     }
 
-    pub fn has_scheduled_tick(&self, pos: BlockPos, block: Block) -> bool {
+    pub fn has_scheduled_tick(&self, pos: BlockPos, block: T) -> bool {
         self.per_position.contains(&(pos, block))
     }
 
     /// willTickThisTick: collected for this tick and not yet run.
-    pub fn will_tick_this_tick(&mut self, pos: BlockPos, block: Block) -> bool {
+    pub fn will_tick_this_tick(&mut self, pos: BlockPos, block: T) -> bool {
         self.to_run_this_tick_set.contains(&(pos, block))
     }
 
     /// collectTicks: polls every due tick (leaving the dedupe set, as LevelChunkTicks.poll does).
-    pub fn collect(&mut self, current: i64, max: usize) -> Vec<(BlockPos, Block)> {
-        let mut due: Vec<(TickPriority, i64, BlockPos, Block, i64)> = Vec::new();
+    pub fn collect(&mut self, current: i64, max: usize) -> Vec<(BlockPos, T)> {
+        let mut due: Vec<(TickPriority, i64, BlockPos, T, i64)> = Vec::new();
         while let Some(&first) = self.queue.iter().next() {
             if first.0 > current {
                 break;
@@ -73,7 +80,7 @@ impl LevelTicks {
     }
 
     /// runCollectedTicks: each entry leaves the willTickThisTick set as it runs.
-    pub fn mark_run(&mut self, pos: BlockPos, block: Block) {
+    pub fn mark_run(&mut self, pos: BlockPos, block: T) {
         self.to_run_this_tick_set.remove(&(pos, block));
     }
 
@@ -92,7 +99,7 @@ impl LevelTicks {
     }
 
     /// Pending ticks in drain order: (trigger, priority, pos, type).
-    pub fn pending(&self) -> Vec<(i64, TickPriority, BlockPos, Block)> {
+    pub fn pending(&self) -> Vec<(i64, TickPriority, BlockPos, T)> {
         self.queue.iter().map(|t| (t.0, t.1, t.3, t.4)).collect()
     }
 }

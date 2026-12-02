@@ -1,6 +1,7 @@
 //! Dense u16 block states. Ids are the game's own (Block.BLOCK_STATE_REGISTRY, as in the data
 //! report); within a block the properties are sorted by name and the last varies fastest.
 
+pub(crate) mod fluid_generated;
 mod generated;
 
 pub use generated::{BLOCK_COUNT, STATE_COUNT};

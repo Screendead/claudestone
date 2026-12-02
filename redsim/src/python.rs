@@ -32,7 +32,7 @@ impl Sim {
     }
 
     /// `setblock` with the block-entity NBT the specs use: a comparator's OutputSignal, a
-    /// dispenser's one item ("water_bucket" or "bucket").
+    /// dispenser's one item ("water_bucket", "lava_bucket", "powder_snow_bucket" or "bucket").
     #[pyo3(signature = (p, block, strict=false, output=None, item=None))]
     fn setblock_nbt(&mut self, p: (i32, i32, i32), block: &str, strict: bool, output: Option<i32>, item: Option<&str>) -> PyResult<bool> {
         let b = BlockInput::parse(block.trim_start_matches("minecraft:"))
@@ -41,6 +41,8 @@ impl Sim {
             None => None,
             Some("water_bucket") => Some(crate::level::ITEM_WATER_BUCKET),
             Some("bucket") => Some(crate::level::ITEM_BUCKET),
+            Some("lava_bucket") => Some(crate::level::ITEM_LAVA_BUCKET),
+            Some("powder_snow_bucket") => Some(crate::level::ITEM_POWDER_SNOW_BUCKET),
             Some(other) => return Err(PyValueError::new_err(format!("item not modelled: {other}"))),
         };
         Ok(crate::commands::setblock_with(&mut self.level, pos(p), &b, strict, |level, be| {

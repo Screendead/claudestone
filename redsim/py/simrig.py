@@ -87,7 +87,7 @@ def _block_entity(nbt: str) -> dict:
     m = re.fullmatch(r"\{OutputSignal:(\d+)\}", nbt)
     if m:
         return {"output": int(m.group(1))}
-    m = re.fullmatch(r'\{Items:\[\{Slot:0b,id:"minecraft:(water_bucket|bucket)",count:1\}\]\}', nbt)
+    m = re.fullmatch(r'\{Items:\[\{Slot:0b,id:"minecraft:(water_bucket|lava_bucket|powder_snow_bucket|bucket)",count:1\}\]\}', nbt)
     if m:
         return {"item": m.group(1)}
     raise Unsupported(f"NBT not modelled: {nbt}")

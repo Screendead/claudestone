@@ -4,6 +4,7 @@
 
 pub mod container;
 pub mod leaves;
+pub mod liquid;
 pub mod observer;
 pub mod piston;
 pub mod repeater;
@@ -42,6 +43,10 @@ pub enum Kind {
     Roots,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
+    /// Water and lava blocks (LiquidBlock).
+    Liquid,
+    /// Cauldrons: plain blocks with a comparator output (liquid.rs).
+    Cauldron,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -105,6 +110,12 @@ pub fn kinds() -> &'static Kinds {
         kind[b("composter").0 as usize] = Kind::Composter;
         kind[b("mangrove_roots").0 as usize] = Kind::Roots;
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
+        kind[b("water").0 as usize] = Kind::Liquid;
+        kind[b("lava").0 as usize] = Kind::Liquid;
+        kind[b("powder_snow").0 as usize] = Kind::Plain; // its behaviour is all entities, but for pickupBlock (liquid.rs)
+        for n in ["cauldron", "water_cauldron", "lava_cauldron", "powder_snow_cauldron"] {
+            kind[b(n).0 as usize] = Kind::Cauldron;
+        }
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
         }
@@ -155,12 +166,13 @@ pub fn kind(state: BlockState) -> Kind {
 }
 
 /// Whether the simulator ports this block's behaviour completely. Randomly ticking states are
-/// refused: the harness runs random_tick_speed 3, and random ticks are not modelled. So are
-/// waterlogged ones: fluids are not modelled.
+/// refused: the harness runs random_tick_speed 3, and random ticks are not modelled; lava is the
+/// exception, since its random tick needs a player nearby (fluid.rs). Waterlogged states are
+/// admitted block by block (liquid::waterlogged_ported).
 pub fn supported(state: BlockState) -> bool {
     kind(state) != Kind::Unported
-        && !state.is_randomly_ticking()
-        && (state.get("waterlogged") != Some("true") || kind(state) == Kind::Roots)
+        && (!state.is_randomly_ticking() || kind(state) == Kind::Liquid)
+        && (state.get("waterlogged") != Some("true") || liquid::waterlogged_ported(state))
 }
 
 pub fn is_redstone_conductor(_level: &Level, state: BlockState, _pos: BlockPos) -> bool {
@@ -215,12 +227,17 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::NoteBlock => leaves::note_neighbor_changed(level, state, pos),
         Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
         Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
+        Kind::Liquid => liquid::liquid_on_place(level, state, pos),
         _ => {}
     }
 }
 
 pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_pos: BlockPos, neighbor_state: BlockState) -> BlockState {
+    if liquid::waterlogged_ported(state) {
+        liquid::schedule_if_waterlogged(level, state, pos);
+    }
     match kind(state) {
+        Kind::Liquid => liquid::liquid_update_shape(level, state, pos, d, neighbor_state),
         Kind::RedstoneWire => wire::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
         Kind::PistonHead => piston::head_update_shape(level, state, pos, d),
         Kind::Diode => repeater::update_shape(level, state, pos, d, neighbor_state),
@@ -241,6 +258,7 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Torch => torch::on_place(level, state, pos),
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
+        Kind::Liquid => liquid::liquid_on_place(level, state, pos),
         _ => {}
     }
 }
@@ -272,6 +290,8 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Leaves => leaves::leaves_tick(level, state, pos),
         Kind::Dispenser => container::dispenser_tick(level, state, pos),
         Kind::Composter => container::composter_tick(level, state, pos),
+        Kind::Liquid => liquid::liquid_tick(level, state, pos),
+        Kind::Cauldron => unimplemented!("a cauldron's tick (pointed dripstone filling it)"),
         Kind::CopperBulb | Kind::Roots => {}
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),

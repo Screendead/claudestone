@@ -96,6 +96,7 @@ pub fn trapdoor_neighbor_changed(level: &mut Level, state: BlockState, pos: Bloc
             s = s.set_bool("open", signal);
         }
         level.set_block_flags(pos, s.set_bool("powered", signal), 2);
+        super::liquid::schedule_if_waterlogged(level, s, pos);
     }
 }
 
