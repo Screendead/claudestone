@@ -58,7 +58,24 @@ public class Bridge implements ClientModInitializer {
 	}
 
 	private void serve() {
-		try (ServerSocket server = new ServerSocket(PORT, 8, InetAddress.getLoopbackAddress())) {
+		ServerSocket bound = null;
+		// A client still shutting down can hold the port for a while.
+		for (int i = 0; i < 60 && bound == null; i++) {
+			try {
+				bound = new ServerSocket(PORT, 8, InetAddress.getLoopbackAddress());
+			} catch (IOException e) {
+				try {
+					Thread.sleep(2000);
+				} catch (InterruptedException ie) {
+					return;
+				}
+			}
+		}
+		if (bound == null) {
+			LOG.error("bridge stopped: port {} stayed busy", PORT);
+			return;
+		}
+		try (ServerSocket server = bound) {
 			LOG.info("bridge listening on 127.0.0.1:{}", PORT);
 			while (true) {
 				Socket s = server.accept();

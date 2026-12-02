@@ -94,7 +94,11 @@ final class Commands {
 					return ok();
 				});
 			case "quit":
-				Minecraft.getInstance().execute(() -> Minecraft.getInstance().stop());
+				Minecraft.getInstance().execute(() -> {
+					// Stopping with a replay open hangs shutdown until the watchdog kills the game.
+					if (REPLAY_MOD) Replay.close();
+					Minecraft.getInstance().stop();
+				});
 				return ok();
 			case "command":
 				return onClient(() -> command(str(req, "command")));

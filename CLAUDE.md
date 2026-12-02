@@ -76,6 +76,8 @@ python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: cand
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)
 python -m scripts.watch {off,on} [player]...  # opt players out of / back into being watched (in game: /trigger watch_off, /trigger watch_on)
 python -m scripts.watch poses [--seconds N]   # read-only: each watch camera's steps, reversals, jerk
+python -m tools.client_bridge.client <cmd> [k=v ...] [--json '{...}']   # drive the filming client (Fabric bridge mod, tools/client_bridge/README.md): status, screenshot, key, hud, connect, command, pose, record_*, replay_*, keyframes, render, render_status
+python -m tools.client_bridge.launch      # the filming profile signed out (singleplayer, replays, renders); main needs the launcher's "Claudestone filming"
 git config core.hooksPath githooks       # once per clone: pre-commit lints staged library specs and checks library/INDEX.md
 ```
 

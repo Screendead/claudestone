@@ -34,7 +34,6 @@ final class Replay {
 	private static volatile String renderState = "idle"; // idle, starting, rendering, done, failed
 	private static volatile String renderError;
 	private static volatile String renderOutput;
-	private static volatile JsonObject firstCamera; // the path's first keyframe
 
 	static boolean rendering() {
 		String s = renderState;
@@ -47,6 +46,16 @@ final class Replay {
 		if (reg.get(com.replaymod.recording.Setting.RENAME_DIALOG)) {
 			reg.set(com.replaymod.recording.Setting.RENAME_DIALOG, false);
 			reg.save();
+		}
+	}
+
+	static void close() {
+		ReplayHandler h = ReplayModReplay.instance.getReplayHandler();
+		if (h == null) return;
+		try {
+			h.endReplay();
+		} catch (Exception e) {
+			Bridge.LOG.error("closing replay", e);
 		}
 	}
 
@@ -212,7 +221,6 @@ final class Replay {
 		JsonArray cam = req.getAsJsonArray("camera");
 		if (cam == null || cam.size() < 2) return Commands.error("need at least two camera keyframes");
 		long last = 0;
-		firstCamera = cam.get(0).getAsJsonObject();
 		for (JsonElement e : cam) {
 			JsonObject k = e.getAsJsonObject();
 			long t = k.get("t").getAsLong();
@@ -263,10 +271,6 @@ final class Replay {
 				SPTimeline sp = ReplayModSimplePathing.instance.getCurrentTimeline();
 				Timeline tl = sp.getTimeline();
 				tl.getPaths().forEach(Path::updateAll);
-				// Otherwise the first frames show the camera where it stood, path preview and all.
-				JsonObject k = firstCamera;
-				if (k != null) pose(k.get("x").getAsDouble(), k.get("y").getAsDouble(), k.get("z").getAsDouble(),
-						k.get("yaw").getAsFloat(), k.get("pitch").getAsFloat());
 				VideoRenderer r = new VideoRenderer(settings, ReplayModReplay.instance.getReplayHandler(), tl);
 				renderer = r;
 				renderState = "rendering";
