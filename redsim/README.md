@@ -29,7 +29,7 @@ run against the real classes).
   flowers, signs and banners break when their support goes; sand, gravel, concrete powder,
   anvils and the dragon egg schedule their tick and stay where supported (a fall, which
   makes an entity, is refused); scaffolding counts its distance and breaks at 7 (a fall is
-  refused); a dirt path under a solid block turns to dirt; heads take power. Ported: redstone wire (legacy evaluator, shapes),
+  refused); a dirt path under a solid block turns to dirt. Ported: redstone wire (legacy evaluator, shapes),
   redstone block, slime and honey; pistons whole (checkIfExtend, the extend,
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
   resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
@@ -100,10 +100,11 @@ run against the real classes).
   `scaffolding_distance_collapse`, `dirt_path_under_solid_turns_dirt`, `heads_take_power`,
   `dust_steps_over_leaves_and_observers`): all 59 tests pass on dsat6 with dense traces; the
   simulator matches every frame of the 35 it takes and refuses the 24 that need a container
-  or another comparator-readable block not ported yet (the push-reaction spec tries each). Differential harness, `fuzz --profile plain --here
-  redstone.oracle.redsim_local` (seeds 110-118, 2,250 random planar cases on an obsidian
-  floor, judged here): 2,214 same in every cell of every frame, 36 refused (falls, walls
-  under a moving block, moving blocks whose shape is not modelled), none differ. In each of the
+  or another comparator-readable block not ported yet (the push-reaction spec tries each).
+  Differential harness, `py/oracle_fuzz.py --profile plain` (seeds 110-118, 2,250 random planar
+  cases on an obsidian floor; oracle/results/redsim_plain_*.json): 2,214 same in every cell of
+  every frame, 36 refused (falls, walls under a moving block, moving blocks whose shape is not
+  modelled), none differ. In each of the
   11 cases refused for a fall, the simulator matches every frame up to the refusal and on the
   server a gravity block leaves its cell in the next frame (`tools/fall_refusals.py`), so the
   falling blocks' tick delays hold.

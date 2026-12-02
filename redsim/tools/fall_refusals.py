@@ -5,17 +5,17 @@ it finds below) is checked against the server, though the fall itself is not mod
 
     PYTHONPATH=.:redsim/py .venv/bin/python redsim/tools/fall_refusals.py 110 118   # seeds, inclusive
 
-Reads the traces `scripts.oracle fuzz --here` keeps in server/oracle/."""
+Reads the traces `py/oracle_fuzz.py --profile plain --count 250` keeps in target/oracle/."""
 import sys
 import json
 from redstone.oracle import generate, diff, pack, states
-from redstone.oracle import redsim_local as R
+import oracle_subject as R
 import simrig, redsim
 GRAV = {"sand", "gravel", "white_concrete_powder", "dragon_egg", "scaffolding"}
 n_ok = n_bad = 0
 for seed in range(int(sys.argv[1]), int(sys.argv[2]) + 1):
     cases = generate.batch(seed, 250, "plain")
-    traces = json.load(open(f"server/oracle/fuzz_{seed}_plain_250.json"))["traces"]
+    traces = json.load(open(f"redsim/target/oracle/plain_{seed}_250.json"))
     for case, trace in zip(cases, traces):
         if trace is None or trace["escaped"] is not None:
             continue
@@ -23,7 +23,7 @@ for seed in range(int(sys.argv[1]), int(sys.argv[2]) + 1):
             R.run(case)
             continue
         except diff.Unsupported as e:
-            if "falls" not in str(e):
+            if "falls: falling block entities" not in str(e):
                 continue
         # Rerun frame by frame up to the refusal.
         origin = tuple(case["origin"]); rig = simrig.SimRig(origin)
@@ -43,8 +43,8 @@ for seed in range(int(sys.argv[1]), int(sys.argv[2]) + 1):
                 f = {}
                 for cell, code in zip(where, rig.sim.region(lo, hi)):
                     if code:
-                        st = R._name(code); p = tuple(o + c for o, c in zip(origin, cell))
-                        f[cell] = R.view(st, R._be(rig.sim, p, st))
+                        st = redsim.Sim.state_name(code); p = tuple(o + c for o, c in zip(origin, cell))
+                        f[cell] = R.view(st, R._be(rig.sim, p, states.split(st)[0]))
                 mine.append(f)
                 for p, st, strict in inputs.get(k, []):
                     rig.sim.setblock(p, st, strict)
@@ -53,7 +53,7 @@ for seed in range(int(sys.argv[1]), int(sys.argv[2]) + 1):
             pass
         same_before = all(mine[i] == server[i] for i in range(len(mine)))
         nxt = server[len(mine)] if len(mine) < len(server) else {}
-        fell = [p for p, v in server[len(mine) - 1].items() if v[0] in GRAV and p not in nxt]
+        fell = [p for p, v in server[len(mine) - 1].items() if states.split(v[0])[0] in GRAV and p not in nxt]
         if same_before and fell:
             n_ok += 1
         else:
