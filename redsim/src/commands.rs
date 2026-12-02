@@ -83,8 +83,8 @@ pub enum CloneMode {
 
 /// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
 /// in one dimension: the number of blocks set, or None where the command fails. A block entity's
-/// data (a comparator's output, a dispenser's item, a sculk sensor's vibration) is copied as its
-/// NBT would be.
+/// data (a comparator's output, a dispenser's item, a sculk sensor's vibration, a command
+/// block's) is copied as its NBT would be, and setChanged runs as the command does.
 pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
     let (min, max) = (
         BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
@@ -103,6 +103,8 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         previous: BlockState,
         /// The source's block entity as saved: (output, item, sculk data).
         saved: Option<(i32, u8, Option<Box<crate::vibration::Sculk>>)>,
+        /// The source's block-entity data the copy loads (saveCustomOnly): a command block's.
+        command: Option<crate::blocks::actuator::CommandData>,
     }
     let (mut solid, mut with_be, mut other) = (Vec::new(), Vec::new(), Vec::new());
     let mut clear: std::collections::VecDeque<BlockPos> = std::collections::VecDeque::new();
@@ -115,7 +117,8 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
                 if masked && state.is_air() {
                     continue;
                 }
-                let mut info = Info { pos: dpos, state, previous: level.get_block_state(dpos), saved: None };
+                let command = level.get_block_entity(source).and_then(|be| level.be_arena[be].command);
+                let mut info = Info { pos: dpos, state, previous: level.get_block_state(dpos), saved: None, command };
                 if let Some(id) = level.get_block_entity(source) {
                     let be = &level.be_arena[id];
                     info.saved = Some((be.output, be.item, be.sculk.clone()));
@@ -160,8 +163,11 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         if let (Some((output, item, sculk)), Some(id)) = (&info.saved, level.get_block_entity(info.pos)) {
             let be = &mut level.be_arena[id];
             (be.output, be.item, be.sculk) = (*output, *item, sculk.clone());
+            if let Some(data) = info.command {
+                crate::blocks::actuator::command_load(level, id, data);
+            }
             // BlockEntity.setChanged.
-            let state = be.state;
+            let state = level.be_arena[id].state;
             if !state.is_air() {
                 level.update_neighbour_for_output_signal(info.pos, state.block());
             }

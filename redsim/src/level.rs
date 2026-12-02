@@ -62,6 +62,8 @@ pub struct BlockEntity {
     pub item: u8,
     /// A sculk sensor's vibration data.
     pub sculk: Option<Box<crate::vibration::Sculk>>,
+    /// A command block's entity.
+    pub command: Option<crate::blocks::actuator::CommandData>,
 }
 
 pub const ITEM_WATER_BUCKET: u8 = 1;

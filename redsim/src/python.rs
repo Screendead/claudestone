@@ -53,6 +53,21 @@ impl Sim {
         }))
     }
 
+    /// `setblock` of a command block with its NBT: a command that is empty or "Searge" (any
+    /// case; nothing else runs), and the entity's flags, absent keys at their defaults.
+    #[pyo3(signature = (p, block, strict=false, searge=false, auto=false, powered=false, condition_met=false, success_count=0))]
+    #[allow(clippy::too_many_arguments)]
+    fn setblock_command(&mut self, p: (i32, i32, i32), block: &str, strict: bool, searge: bool, auto: bool, powered: bool, condition_met: bool, success_count: i32) -> PyResult<bool> {
+        let b = BlockInput::parse(block.trim_start_matches("minecraft:"))
+            .ok_or_else(|| PyValueError::new_err(format!("unknown block state {block}")))?;
+        let data = crate::blocks::actuator::CommandData { powered, auto, condition_met, success_count, searge, last_execution: -1 };
+        Ok(crate::commands::setblock_with(&mut self.level, pos(p), &b, strict, |level, be| {
+            if level.be_arena[be].command.is_some() {
+                crate::blocks::actuator::command_load(level, be, data);
+            }
+        }))
+    }
+
     /// `clone p p p replace force` of one block onto itself.
     fn clone_self(&mut self, p: (i32, i32, i32)) -> bool {
         clone_self(&mut self.level, pos(p))
