@@ -651,6 +651,6 @@ def _write_trace(spec, test, rec, rig):
     out.parent.mkdir(parents=True, exist_ok=True)
     # Where it ran: dust and piston order depend on position, so a replay needs the origin.
     out.write_text(json.dumps({"spec": str(spec.path) if spec.path else None, "name": spec.name,
-                               "test": test["name"], "plot": rig.plot, "origin": list(rig.origin),
+                               "test": test["name"], "plot": rig.plot, "origin": list(getattr(rig, "origin", ())),
                                "sparse": not rec.dense, "failures": rec.failures,
                                "frames": rec.frames, **({"door": rec.door} if rec.door else {})}))
