@@ -605,6 +605,9 @@ class Model:
                 if tg is False:
                     continue
                 togs[p] = tg
+                tc = self.iv(0, CODES - 1)
+                for (s_, stage, d, cd, src) in sels:
+                    self.const([tg, s_], tc, cd, "tog-code")
                 for j in range(self.K[p] + 1):
                     L = And(tg, self.sel(a, p, j, False))
                     if L is False:
@@ -616,8 +619,7 @@ class Model:
                     self.tlinks.setdefault((p, j + 1), []).append(L)
                     self.imp(L, r["typ"]["T"], "tog-link")
                     self.same_action(L, (p, j + 1), a, "tog-link")
-                    for (s_, stage, d, cd, src) in sels:
-                        self.const([L, s_], r["scode"], cd, "tog-code")
+                    self.eq([L], r["scode"], tc, 0, "tog-code")
             # pistons check their power when updated
             for p in set(u1) | {nb(m, d) for m in togs for d in range(4)}:
                 if p not in self.inbox or not (self.cap[p] & set(PK)):
@@ -631,10 +633,14 @@ class Model:
                 ups = sorted([u for u in ups if u[3] is not False], key=lambda u: u[:3])
                 if not ups:
                     continue
-                for n1, u in enumerate(ups):
-                    for w in ups[n1 + 1:]:
-                        if u[0] == w[0] and u[5] != w[5]:
-                            self.req(Not(And(u[3], w[3])), "check-order")
+                by = {}
+                for u in ups:
+                    by.setdefault(u[0], {}).setdefault(u[5], []).append(u[3])
+                for srcs in by.values():
+                    any_ = [Or(*lits) for lits in srcs.values()]
+                    for n1, u in enumerate(any_):
+                        for w in any_[n1 + 1:]:
+                            self.req(Or(Not(u), Not(w)), "check-order")
                 earlier, firsts = False, []
                 for u in ups:
                     firsts.append((And(u[3], Not(earlier)), u[4]))
@@ -658,6 +664,11 @@ class Model:
                         self.req(Not(And(rr, two, ra["typ"]["B"])), "B-retract-moving")
                         wants["1"] = Or(wants["1"], And(rr, Not(two)))
                         wants["2"] = Or(wants["2"], And(rr, two))
+                if all(w is False for w in wants.values()):
+                    continue
+                fc = self.iv(0, CODES - 1)
+                for fl, cd in firsts:
+                    self.const([fl], fc, cd, "event-code")
                 for j in range(self.K[p] + 1):
                     s_j = self.sel(a, p, j, True)
                     W = {e: And(wants[e], s_j) for e in "X12"}
@@ -678,8 +689,7 @@ class Model:
                     self.eq([L], r["cpos"], ra["pos"], 0, "event-link")
                     self.eq([L, Not(ra["typ"]["B"])], r["tick"], ra["tick"], 0, "event-time")
                     self.eq([L, ra["typ"]["B"]], r["tick"], ra["tick"], 1, "event-time")
-                    for fl, cd in firsts:
-                        self.const([L, fl], r["code"], cd, "event-code")
+                    self.eq([L], r["code"], fc, 0, "event-code")
         for p in self.box:
             for i in range(1, self.K[p] + 1):
                 t = self.rec[p][i]["typ"]
@@ -888,6 +898,9 @@ class Model:
         false = m.NewConstant(0)
         for cl in self.c.clauses:
             m.AddBoolOr([self._lit(x) for x in cl] or [false])
+        self.c.clauses = []
+        self.c._and.clear()
+        self.memo.clear()
         self._ivs = ivs = [m.NewIntVar(lo, hi, "") for lo, hi in self.ints]
         big = self.POSMAX * CODES * 4
         for enf, terms, lo, hi in self.lins:
@@ -895,6 +908,7 @@ class Model:
                                        -big if lo is None else lo, big if hi is None else hi)
             if enf:
                 ct.OnlyEnforceIf([self._lit(e) for e in enf])
+        self.lins = []
         if self.groups:
             m.AddAssumptions([self._lit(g) for g in self.groups.values()])
         return m

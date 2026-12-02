@@ -123,7 +123,7 @@ def cmd_refill(a):
     built = time.time() - t0
     print(f"slots {slots}; built in {built:.1f}s: {m.stats()}", flush=True)
     status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log, presolve=not a.no_presolve)
-    print(f"{status} in {time.time() - t0 - built:.1f}s")
+    print(f"{status} in {time.time() - t0 - built:.1f}s, {peak()}", flush=True)
     if status in ("OPTIMAL", "FEASIBLE"):
         got = m.design(d["doorway"])
         print("refill:", {p: (d["cells"][p], got["cells"][p]) for p in slots})
@@ -154,8 +154,8 @@ def cmd_solve(a):
     m.build(sorted(cells))
     built = time.time() - t0
     print(f"box {W}x{H} doorway {doorway}; built in {built:.1f}s: {m.stats()}", flush=True)
-    status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log)
-    print(f"{status} in {time.time() - t0 - built:.1f}s", flush=True)
+    status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log, presolve=not a.no_presolve)
+    print(f"{status} in {time.time() - t0 - built:.1f}s, {peak()}", flush=True)
     if status in ("OPTIMAL", "FEASIBLE"):
         got = m.design(doorway)
         print(door.picture(got))
@@ -187,6 +187,12 @@ def cmd_check(a):
     got = {"W": j["W"], "H": j["H"], "doorway": tuple(j["doorway"]), "cells": cells, "ins": ins, "t_open": j["t_open"], "t_close": j["t_close"]}
     print(door.picture(got))
     return 0 if check(got, a.game, a.name) else 1
+
+
+def peak():
+    import resource
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return f"peak memory {r / (1 << 30 if sys.platform == 'darwin' else 1 << 20):.1f} GB"
 
 
 def pair(s):
@@ -238,6 +244,7 @@ def main():
     v.add_argument("--game", action="store_true")
     v.add_argument("--name")
     v.add_argument("--no-check", action="store_true", help="print the design only (a desktop run has no redsim)")
+    v.add_argument("--no-presolve", action="store_true")
     k = sub.add_parser("check")
     k.add_argument("design", help="solve's design JSON, or a file holding it")
     k.add_argument("--game", action="store_true")
