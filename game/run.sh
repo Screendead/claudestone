@@ -2,6 +2,7 @@
 # Compile the in-memory game against the real 26.3 server classes and run it at Jack's load level:
 #   game/run.sh serve <universe> <server.properties>
 #   game/run.sh probe <universe> <server.properties> CASE --k K --draws D ...   (as redsim's probe)
+#   game/run.sh compile
 # SERVER: a server/ with versions/ and libraries/ (default: this checkout's); JAVA_HOME; JAVA_OPTS.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,6 +19,7 @@ if [ ! -f "$stamp" ] || [ -n "$(find "$here" -maxdepth 1 -name '*.java' -newer "
   printf 'Premain-Class: Seeds\n' > "$out/seeds.mf"
   (cd "$out" && "$java_home/bin/jar" cfm seeds.jar seeds.mf Seeds.class)
 fi
+[ "$1" = compile ] && exit 0
 level=$(cat "$HOME/Library/Application Support/ClaudeThrottle/level" 2>/dev/null || echo full)
 case $level in
   gentle) prefix="nice -n 10 taskpolicy -c utility -d utility" ;;

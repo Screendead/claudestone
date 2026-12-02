@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.Block;
  *  as far as it ran, in walk order (for order-independence checks). */
 final class Probe {
     record Cmd(int[] p, String state, boolean strict) {}
+    final long[] ns = new long[4];  // reset, place, settle, schedule
 
     int[] origin = new int[3];
     String floor = "sandstone";
@@ -89,15 +90,21 @@ final class Probe {
     /** The doorway's blocks after every tick of the schedule; stops at the first tick that
      *  differs from `ref` and returns null with fail[0] set to it. */
     Block[][] run(Game g, Map<Integer, String> sub, Block[][] ref, int[] fail, long[] hash) {
+        long t0 = System.nanoTime();
         g.reset(area);
-        g.command("fill " + Math.max(area[0], floorBox[0]) + " " + floorBox[4] + " " + Math.max(area[2], floorBox[2]) + " "
-               + Math.min(area[3], floorBox[1]) + " " + floorBox[5] + " " + Math.min(area[5], floorBox[3]) + " " + floor + " strict");
+        g.fillStrict(new int[]{Math.max(area[0], floorBox[0]), floorBox[4], Math.max(area[2], floorBox[2]),
+                               Math.min(area[3], floorBox[1]), floorBox[5], Math.min(area[5], floorBox[3])}, g.input(floor));
+        long t1 = System.nanoTime();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (int i = 0; i < cmds.size(); i++) {
             Cmd c = cmds.get(i);
             String s = sub.getOrDefault(i, c.state);
-            g.command("setblock " + at(c.p) + " " + s + (c.strict ? " strict" : ""));  // fails harmlessly on a cell that already holds it
+            g.setblock(at.set(origin[0] + c.p[0], origin[1] + c.p[1], origin[2] + c.p[2]), g.input(s), c.strict);
         }
+        long t2 = System.nanoTime();
         for (int t = 0; t < settle; t++) g.turn();
+        long t3 = System.nanoTime();
+        ns[0] += t1 - t0; ns[1] += t2 - t1; ns[2] += t3 - t2;
         ServerLevel l = g.overworld();
         int total = cycles * 2 * half;
         Block[][] rows = new Block[total][];
@@ -106,7 +113,7 @@ final class Probe {
         long h = 1469598103934665603L;
         for (int cy = 0; cy < cycles; cy++)
             for (int on = 1; on >= 0; on--) {
-                g.command("setblock " + at(input) + " " + (on == 1 ? "redstone_block" : "air"));
+                g.setblock(at.set(origin[0] + input[0], origin[1] + input[1], origin[2] + input[2]), g.input(on == 1 ? "redstone_block" : "air"), false);
                 for (int t = 0; t < half; t++) {
                     g.turn();
                     Block[] row = new Block[watch.size()];
@@ -116,10 +123,11 @@ final class Probe {
                         h = (h ^ net.minecraft.core.registries.BuiltInRegistries.BLOCK.getId(row[j])) * 1099511628211L;
                     }
                     if (hash != null) hash[0] = h;
-                    if (ref != null && !Arrays.equals(ref[r], row)) { fail[0] = r; return null; }
+                    if (ref != null && !Arrays.equals(ref[r], row)) { fail[0] = r; ns[3] += System.nanoTime() - t3; return null; }
                     rows[r++] = row;
                 }
             }
+        ns[3] += System.nanoTime() - t3;
         return rows;
     }
 
@@ -208,6 +216,7 @@ final class Probe {
             int[] failTick = new int[c.cycles * 2 * c.half + 1];
             List<String> hitList = new ArrayList<>(), hashes = new ArrayList<>();
             long[] hash = new long[1];
+            Arrays.fill(c.ns, 0);
             for (BigInteger start = BigInteger.ZERO; start.compareTo(total) < 0; start = start.add(BigInteger.valueOf(CHUNK))) {
                 if (start.divide(BigInteger.valueOf(CHUNK)).mod(BigInteger.valueOf(shards)).longValue() != shard) continue;
                 BigInteger end = start.add(BigInteger.valueOf(CHUNK)).min(total);
@@ -240,9 +249,11 @@ final class Probe {
             for (int v : failTick) ft.append(ft.length() > 0 ? "," : "").append(v);
             out.printf(Locale.ROOT, "{\"k\":%d,\"draw\":%d,\"shard\":%d,\"shards\":%d,\"seed\":%d,\"alphabet\":%d,\"slots\":[%s],\"original\":[%s],"
                        + "\"space\":%s,\"evaluated\":%d,\"complete\":%b,\"first_hit\":%s,\"hits\":%d,\"refused\":0,\"hit_list\":[%s],\"fail_tick\":[%s],"
-                       + "\"seconds\":%.3f,\"hashes\":%s}%n",
+                       + "\"seconds\":%.3f,\"ms\":{\"reset\":%.3f,\"place\":%.3f,\"settle\":%.3f,\"schedule\":%.3f},\"hashes\":%s}%n",
                        k, draw, shard, shards, seed, c.alpha.size(), slots, orig, space, evaluated, total.equals(space), firstHit == null ? "null" : firstHit.toString(), hits,
-                       String.join(",", hitList), ft, (System.nanoTime() - started) / 1e9, Game.GSON.toJson(hashes));
+                       String.join(",", hitList), ft, (System.nanoTime() - started) / 1e9,
+                       c.ns[0] / 1e6 / Math.max(1, evaluated), c.ns[1] / 1e6 / Math.max(1, evaluated), c.ns[2] / 1e6 / Math.max(1, evaluated),
+                       c.ns[3] / 1e6 / Math.max(1, evaluated), Game.GSON.toJson(hashes));
             out.flush();
         }
     }

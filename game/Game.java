@@ -17,7 +17,9 @@ import net.minecraft.SystemReport;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.blocks.BlockInput;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
@@ -187,6 +189,50 @@ public class Game extends MinecraftServer {
         if (!command(c)) throw new IllegalStateException(c + ": " + said);
     }
 
+    // ---- setblock without a command ------------------------------------------------------------
+    final Map<String, BlockInput> parsed = new HashMap<>();
+
+    BlockInput input(String state) {
+        return parsed.computeIfAbsent(state, k -> {
+            try {
+                BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(registryAccess().lookupOrThrow(Registries.BLOCK), k, true);
+                return new BlockInput(r.blockState(), r.properties().keySet(), r.nbt());
+            } catch (CommandSyntaxException e) {
+                throw new IllegalArgumentException(k + ": " + e.getMessage());
+            }
+        });
+    }
+
+    /** `setblock x y z STATE [strict]` as SetBlockCommand runs it (replace mode): whether the
+     *  block was set. */
+    boolean setblock(BlockPos pos, BlockInput block, boolean strict) {
+        ServerLevel l = overworld();
+        BlockState old = l.getBlockState(pos);
+        if (!block.place(l, pos, 2 | (strict ? 816 : 256))) return false;
+        if (!strict) l.updateNeighboursOnBlockSet(pos, old);
+        return true;
+    }
+
+    /** `fill AREA STATE strict` over the area, as FillCommand runs it, skipping sections that hold
+     *  only air when the state is air (setting air on air changes nothing). */
+    void fillStrict(int[] a, BlockInput block) {
+        ServerLevel l = overworld();
+        boolean air = block.getState().isAir();
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        for (int sx = a[0] >> 4; sx <= a[3] >> 4; sx++)
+            for (int sz = a[2] >> 4; sz <= a[5] >> 4; sz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = l.getChunk(sx, sz);
+                for (int sy = a[1] >> 4; sy <= a[4] >> 4; sy++) {
+                    int si = l.getSectionIndexFromSectionY(sy);
+                    if (air && (si < 0 || si >= chunk.getSections().length || chunk.getSection(si).hasOnlyAir())) continue;
+                    for (int y = Math.max(a[1], sy << 4); y <= Math.min(a[4], (sy << 4) + 15); y++)
+                        for (int z = Math.max(a[2], sz << 4); z <= Math.min(a[5], (sz << 4) + 15); z++)
+                            for (int x = Math.max(a[0], sx << 4); x <= Math.min(a[3], (sx << 4) + 15); x++)
+                                block.place(l, p.set(x, y, z), 2 | 816);
+                }
+            }
+    }
+
     // ---- a clean slate --------------------------------------------------------------------------
     static final long PHASE = 24000;  // game time is set to a multiple of this before each candidate
     static final long RANDOM_SEED = 0x5eed;
@@ -199,12 +245,8 @@ public class Game extends MinecraftServer {
      *  and ids restarted. The world runs unfrozen afterwards. */
     void reset(int[] area) {
         ServerLevel l = overworld();
-        for (int x = area[0]; x <= area[3]; x += 32)
-            for (int z = area[2]; z <= area[5]; z += 32)
-                for (int y = area[1]; y <= area[4]; y += 32)
-                    command("fill " + x + " " + y + " " + z + " " + Math.min(x + 31, area[3]) + " " + Math.min(y + 31, area[4]) + " "
-                         + Math.min(z + 31, area[5]) + " air strict");
-        command("kill @e[type=!player]");
+        fillStrict(area, input("air"));
+        for (Entity e : com.google.common.collect.Lists.newArrayList(l.getAllEntities())) if (!(e instanceof net.minecraft.world.entity.player.Player)) e.kill(l);
         // Every chunk this game ever loaded: nothing anywhere else can hold a pending tick.
         BoundingBox all = new BoundingBox(Math.min(loaded[0], area[0]), -64, Math.min(loaded[1], area[2]),
                                           Math.max(loaded[2], area[3]), 320, Math.max(loaded[3], area[5]));
