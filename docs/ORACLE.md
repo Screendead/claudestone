@@ -7,7 +7,8 @@ server is the only judge. It runs on Docker satellites only.
 ```sh
 python -m scripts.oracle calibrate [C1 ...] [--sats dsat1,dsat2]   # the nine calibration runs, into oracle/results/calibration.json
 python -m scripts.oracle seeded [--sats ...] [--budget S]           # the seeded-fault test, into oracle/results/seeded.json
-python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N]
+python -m scripts.oracle fuzz --seed N --count N [--profile full|basic|rails|rail_floor] [--subject MODULE] [--shrink N]
+python -m scripts.oracle fuzz ... --judge-here redsim/py/subject.py [--reuse]   # traces judged here by redsim (built for this machine, not the containers)
 python -m scripts.oracle directed                                   # rewrite oracle/directed/ and oracle/controls/
 python -m redstone.oracle.microscope build | start dsatN            # the microscope: its jar, a satellite that loads it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]  # its gate, into oracle/results/microscope.json

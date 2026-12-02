@@ -3,13 +3,18 @@
     python -m scripts.oracle directed                 # rewrite oracle/directed/ and oracle/controls/
     python -m scripts.oracle seeded [--sats a,b]      # the seeded-fault test: exit 0 only if every directed
                                                       # case is reported, bucketed, shrunk and confirmed
-    python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N] [--sats a,b]
+    python -m scripts.oracle fuzz --seed N --count N [--profile full|basic|rails|rail_floor] [--subject MODULE] [--shrink N] [--sats a,b]
+    python -m scripts.oracle fuzz ... --judge-here MODULE [--reuse]   # the server's traces judged on this machine by
+                                                      # MODULE (or a file: redsim/py/subject.py); --reuse: the traces kept last time
     python -m scripts.oracle calibrate [C1 ...] [--sats a,b]   # the calibration runs; results in oracle/results/
     python -m scripts.oracle microscope --sats a,b [--count N]  # the agent's gate: a runs with it, b without
 """
 
 import argparse
+import collections
+import gzip
 import importlib
+import importlib.util
 import json
 import os
 import subprocess
@@ -199,15 +204,63 @@ def packed(cases: list[dict], sats: list[str], subject: str | None = None, per: 
     return out
 
 
-def fuzz(sats: list[str], seed: int, count: int, subject: str | None, profile: str, shrinks: int, budget: float) -> int:
+KEPT = ROOT / "server" / "oracle"
+
+
+def judged_here(cases: list[dict], results: list[dict], module: str) -> dict:
+    """Each server trace judged by a subject imported here, and what the cases held: how many
+    placed a rail, and how many had a rail cell change after frame 0."""
+    if module.endswith(".py"):
+        # A file (redsim/py/subject.py): its directory's `redsim` is the extension, not the folder.
+        spec = importlib.util.spec_from_file_location("judge_subject", module)
+        subject = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(subject)
+    else:
+        subject = importlib.import_module(module)
+    verdicts, railed, rails_moved = {}, 0, 0
+    for i, (case, r) in enumerate(zip(cases, results)):
+        verdicts[i] = diff.judge(case, r["trace"], subject)
+        trace = r["trace"]
+        if any("rail" in b[3] for b in case["blocks"]):
+            railed += 1
+            first = trace["first"]
+            if any("rail" in diff.cell(v)[0] or "rail" in diff.cell(first[c])[0] for _, c, v in trace["changes"]):
+                rails_moved += 1
+    return {"verdicts": verdicts, "with_rails": railed, "rail_cells_changed": rails_moved}
+
+
+def fuzz(sats: list[str], seed: int, count: int, subject: str | None, profile: str, shrinks: int, budget: float,
+         here: str | None = None, reuse: bool = False) -> int:
     cases = generate.batch(seed, count, profile)
     began = time.time()
-    results = packed(cases, sats, subject, traces=subject is None)
+    kept = KEPT / f"fuzz_{seed}_{profile}_{count}.json.gz"
+    reused = here and reuse and kept.exists()
+    if reused:
+        results = json.loads(gzip.decompress(kept.read_bytes()))
+    else:
+        results = packed(cases, sats, subject, traces=subject is None or here is not None)
+        if here:
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_bytes(gzip.compress(json.dumps(results).encode()))
     took = time.time() - began
+    if here:
+        found = judged_here(cases, results, here)
+        for i, r in enumerate(results):
+            r["verdict"] = found["verdicts"][i]
     escaped = sum(1 for r in results if (r["trace"] or {}).get("escaped") is not None
                   or "escaped" in (r["verdict"] or {}).get("skip", ""))
-    summary = {"seed": seed, "count": count, "profile": profile, "subject": subject, "seconds": round(took, 1), "escaped": escaped}
-    if subject:
+    summary = {"seed": seed, "count": count, "profile": profile, "subject": subject or here,
+               "seconds": None if reused else round(took, 1), "escaped": escaped}
+    if here:
+        verdicts = {i: r["verdict"] for i, r in enumerate(results)}
+        found_buckets = diff.buckets(verdicts)
+        summary |= {"judged": "here", "same": sum(1 for v in verdicts.values() if v.get("same")),
+                    "skipped": sum(1 for v in verdicts.values() if "skip" in v),
+                    "skips": dict(collections.Counter(v["skip"].split(":")[0] for v in verdicts.values() if "skip" in v)),
+                    "with_rails": found["with_rails"], "rail_cells_changed": found["rail_cells_changed"],
+                    "buckets": {signature: len(members) for signature, members in found_buckets.items()},
+                    "first": {signature: {"case": members[0], **verdicts[members[0]]} for signature, members in found_buckets.items()}}
+    elif subject:
         verdicts = {i: r["verdict"] for i, r in enumerate(results)}
         found = diff.buckets(verdicts)
         summary |= {"same": sum(1 for v in verdicts.values() if v.get("same")),
@@ -494,7 +547,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--count", type=int, default=250)
     parser.add_argument("--subject", default=None, help="a subject module, e.g. scripts.door2.subject")
-    parser.add_argument("--profile", default="full", choices=("full", "basic", "inputs", "actuators"))
+    parser.add_argument("--profile", default="full", choices=("full", "basic", "inputs", "actuators", "rails", "rail_floor"))
+    parser.add_argument("--judge-here", default=None, help="judge the server's traces on this machine with this subject module")
+    parser.add_argument("--reuse", action="store_true", help="with --judge-here: the traces kept from the last run of these cases")
     parser.add_argument("--shrink", type=int, default=0, help="shrink one case from each of this many buckets")
     args = parser.parse_args(argv)
     sats = args.sats.split(",")
@@ -505,7 +560,7 @@ def main(argv: list[str]) -> int:
     if args.action == "microscope":
         return microscope_gate(sats, args.count)
     if args.action == "fuzz":
-        return fuzz(sats, args.seed, args.count, args.subject, args.profile, args.shrink, args.budget)
+        return fuzz(sats, args.seed, args.count, args.subject, args.profile, args.shrink, args.budget, args.judge_here, args.reuse)
     return calibrate(sats, args.names)
 
 
