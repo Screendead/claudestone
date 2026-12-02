@@ -97,8 +97,12 @@ run against the real classes).
 - Actuators (2026-12-02): nine mechanics specs (door, fence gate, bell, heads and note
   instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 25
   tests, run on dsat5 in mechanics_5: 24 match every frame, 1 refused by design (TNT priming).
-  Oracle `actuators` profile: ACTUATORS_FUZZ
-- Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
-  frame and 421 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
+  Oracle `actuators` profile (`py/oracle_fuzz.py`, seeds 1 and 2, 1,000 cases each): 1,999
+  match every captured cell of every frame (122,000 frames), 1 skipped (a block left its box),
+  no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
+  inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
+  way (a wall bell beside a moving piston base) was fixed first.
+- Whole library (`--all-supported`): 1721 tests agree, none disagree; 658 of them match every
+  frame and 1063 have a server trace older than their spec, so only their verdict is compared
+  (2026-12-02, with plain blocks from the classes, inputs and actuators: 979 and 614 before). A trace now
   names the plot it ran in, and run_specs replays it there.
