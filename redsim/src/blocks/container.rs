@@ -75,9 +75,14 @@ fn charge_anchor(level: &mut Level, target: BlockPos, ts: BlockState, mut stack:
     stack
 }
 
-/// ShulkerBoxDispenseBehavior: BlockItem.place with a DirectionalPlaceContext. Of the blocks
-/// ported, only air is replaceable (Blocks.java), and there are no entities to obstruct it.
+/// ShulkerBoxDispenseBehavior: BlockItem.place with a DirectionalPlaceContext; there are no
+/// entities to obstruct it.
 fn place_shulker_box(level: &mut Level, dispenser: BlockState, target: BlockPos, ts: BlockState, mut stack: super::inventory::Stack) -> super::inventory::Stack {
+    // canBeReplaced(context) with a shulker box in hand is the state's flag for every block
+    // whose override is ported (slabs); only air of the replaceable blocks is ported.
+    if !ts.is_air() && ts.can_be_replaced() {
+        unimplemented!("a shulker box dispensed into {}", ts.block().name());
+    }
     if !ts.is_air() {
         return stack; // canPlace fails: setSuccess(false)
     }

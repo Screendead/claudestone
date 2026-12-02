@@ -190,7 +190,7 @@ def _run(rig: Rig, spec: Spec, test: dict, trace: bool, write_trace: bool = True
     finally:
         _cleanup(rig, test, rec)
         if write_trace:
-            _write_trace(spec, test, rec)
+            _write_trace(spec, test, rec, rig)
     if rec.throughput:
         result["throughput"] = rec.throughput
     if rec.failures:
@@ -646,9 +646,11 @@ def _fmt_levels(d: dict) -> str:
     return " ".join(f"{k}={v}" for k, v in d.items())
 
 
-def _write_trace(spec, test, rec):
+def _write_trace(spec, test, rec, rig):
     out = TRACE_DIR / spec.name / f"{test['name']}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
+    # Where it ran: dust and piston order depend on position, so a replay needs the origin.
     out.write_text(json.dumps({"spec": str(spec.path) if spec.path else None, "name": spec.name,
-                               "test": test["name"], "sparse": not rec.dense, "failures": rec.failures,
+                               "test": test["name"], "plot": rig.plot, "origin": list(getattr(rig, "origin", ())),
+                               "sparse": not rec.dense, "failures": rec.failures,
                                "frames": rec.frames, **({"door": rec.door} if rec.door else {})}))
