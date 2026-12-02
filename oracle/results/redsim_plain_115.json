@@ -9,11 +9,10 @@
   "unsupported: simulator refused: not implemented: a wall under moving_piston, whose ": 1,
   "unsupported: simulator refused: not implemented: a wall under scaffolding, whose co": 1,
   "unsupported: simulator refused: not implemented: dragon_egg falls: falling block en": 2,
-  "unsupported: simulator refused: not implemented: the collision shape of a moving co": 1,
-  "unsupported: simulator refused: not implemented: the collision shape of a moving ho": 1
+  "unsupported: simulator refused: not implemented: the collision shape of a moving co": 1
  },
- "refused": 6,
- "same": 244,
+ "refused": 5,
+ "same": 245,
  "sats": [
   "dsat4"
  ],

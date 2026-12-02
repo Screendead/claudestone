@@ -9,6 +9,7 @@ pub mod leaves;
 pub mod observer;
 pub mod piston;
 pub mod plain;
+pub mod rail;
 pub mod repeater;
 pub mod shape;
 pub mod torch;
@@ -47,6 +48,10 @@ pub enum Kind {
     Log,
     /// Shapes, support, gravity, scaffolding and paths: `plain::rule` says which.
     PlainRule,
+    /// RailBlock, PoweredRailBlock (powered and activator rails) and DetectorRailBlock.
+    Rail,
+    PoweredRail,
+    DetectorRail,
     /// Every *_door (actuator.rs); the oxidising copper ones tick at random.
     Door,
     FenceGate,
@@ -154,6 +159,10 @@ pub fn kinds() -> &'static Kinds {
         kind[b("composter").0 as usize] = Kind::Composter;
         kind[b("mangrove_roots").0 as usize] = Kind::Roots;
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
+        kind[b("rail").0 as usize] = Kind::Rail;
+        kind[b("powered_rail").0 as usize] = Kind::PoweredRail;
+        kind[b("activator_rail").0 as usize] = Kind::PoweredRail;
+        kind[b("detector_rail").0 as usize] = Kind::DetectorRail;
         for n in HEADS {
             kind[b(n).0 as usize] = Kind::Head;
         }
@@ -279,6 +288,7 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_signal(state, d),
+        Kind::DetectorRail => rail::detector_signal(state),
         Kind::Lever | Kind::Button => inputs::attached_get_signal(state),
         Kind::PressurePlate => inputs::plate_signal(state),
         Kind::Target => state.get_int("power"),
@@ -295,6 +305,7 @@ pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Dir
         Kind::Diode => repeater::get_signal(level, state, pos, d),
         Kind::Observer => observer::get_signal(state, d),
         Kind::Torch => torch::get_direct_signal(state, d),
+        Kind::DetectorRail => rail::detector_direct_signal(state, d),
         Kind::Lever | Kind::Button => inputs::attached_get_direct_signal(state, d),
         Kind::PressurePlate => inputs::plate_get_direct_signal(state, d),
         Kind::LightningRod => inputs::rod_get_direct_signal(state, d),
@@ -329,6 +340,7 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::NoteBlock => leaves::note_neighbor_changed(level, state, pos),
         Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
         Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
+        Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::neighbor_changed(level, state, pos, block, moved_by_piston),
         Kind::Door => actuator::door_neighbor_changed(level, state, pos, block),
         Kind::FenceGate => actuator::gate_neighbor_changed(level, state, pos),
         Kind::Bell => actuator::bell_neighbor_changed(level, state, pos),
@@ -377,6 +389,7 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
         Kind::PlainRule => plain::on_place(level, state, pos),
+        Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::on_place(level, state, pos, old, moved_by_piston),
         Kind::Tnt => actuator::tnt_on_place(level, state, pos, old),
         Kind::Target => inputs::target_on_place(level, state, pos, old),
         Kind::LightningRod => inputs::rod_on_place(level, state, pos, old),
@@ -401,6 +414,7 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
         Kind::Diode => repeater::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::Observer => observer::affect_neighbors_after_removal(level, state, pos),
         Kind::Torch => torch::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         // Containers.updateNeighboursAfterDestroy
         Kind::CreakingHeart => level.update_neighbour_for_output_signal(pos, state.block()),
         Kind::Lever | Kind::Button => inputs::attached_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
@@ -430,7 +444,8 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Dispenser => container::dispenser_tick(level, state, pos),
         Kind::Composter => container::composter_tick(level, state, pos),
         Kind::PlainRule => plain::tick(level, state, pos),
-        Kind::CopperBulb | Kind::Roots => {}
+        Kind::DetectorRail => rail::detector_tick(level, state, pos),
+        Kind::CopperBulb | Kind::Roots | Kind::Rail | Kind::PoweredRail => {}
         Kind::BigDripleaf => actuator::leaf_tick(level, state, pos),
         Kind::DripleafStem => actuator::stem_tick(level, state, pos),
         Kind::CommandBlock => actuator::command_tick(level, state, pos),
@@ -489,8 +504,9 @@ pub fn pre_remove_side_effects(level: &mut Level, be: usize, _pos: BlockPos, _ol
         piston::final_tick(level, be);
     }
 }
-pub fn is_rail(_b: Block) -> bool {
-    false
+/// `instanceof BaseRailBlock`.
+pub fn is_rail(b: Block) -> bool {
+    rail::is_rail_block(b)
 }
 /// BlockEntity.isValidBlockState: the block entity type accepts the state's block.
 pub fn block_entity_valid_for(be: &BlockEntity, state: BlockState) -> bool {

@@ -61,6 +61,12 @@ run against the real classes).
   entity through the clone pass), dry potent sulfur and uprooted creaking hearts (refused where
   they would wake), and unlit redstone ore as plain. Ported but never reached without
   entities, so not proven: the dripleaf's tilt ticks.
+  `rail.rs`: rails, block side (BaseRailBlock, RailState's shape logic
+  with corners and slopes, the plain rail's turn at a T junction, popping, the old state's
+  removal updates on every rail change; powered and activator rails' power search, 8 rails
+  each way, along slopes and to a flat rail one block lower; the detector rail as a block: signal 15 all round and
+  hard power down while powered, comparator reading 0, and its check, which with no minecart
+  only ever switches it off). Minecarts are entities and are not modelled.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
@@ -90,6 +96,9 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
+    REDSTONE_PLOT=mechanics_3 py/run_specs.py <spec>...   # a mechanics spec whose traces were taken in that plot
+    python -m scripts.oracle fuzz --profile rails --seed N --count N --sats dsatN --judge-here redsim/py/subject.py
+                                     # random planar cases on a satellite, every cell of every tick judged here
     (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --sats dsat4)   # inputs profile against a dsat
     (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 1000 --profile actuators --sats dsat5)
 
@@ -102,8 +111,8 @@ run against the real classes).
   simulator matches every frame of the 35 it takes and refuses the 24 that need a container
   or another comparator-readable block not ported yet (the push-reaction spec tries each).
   Differential harness, `py/oracle_fuzz.py --profile plain` (seeds 110-118, 2,250 random planar
-  cases on an obsidian floor; oracle/results/redsim_plain_*.json): 2,214 same in every cell of
-  every frame, 36 refused (falls, walls under a moving block, moving blocks whose shape is not
+  cases on an obsidian floor; oracle/results/redsim_plain_*.json): 2,215 same in every cell of
+  every frame, 35 refused (falls, walls under a moving block, moving blocks whose shape is not
   modelled), none differ. In each of the
   11 cases refused for a fall, the simulator matches every frame up to the refusal and on the
   server a gravity block leaves its cell in the next frame (`tools/fall_refusals.py`), so the
@@ -116,10 +125,23 @@ run against the real classes).
 - Piston tier (`run_specs.py --piston-tier`, every mechanics spec with a piston, slime, honey or
   observer): 197 tests agree with the server's verdict and match every frame of its trace
   (traces taken on a Docker satellite on 2026-12-01 where the old ones predated their spec);
-  44 need blocks or steps not ported (containers, shelves, copper, pressure plates, rails, and
-  one check for a dropped item entity). The nine resolver checks pass as cargo tests.
+  44 needed blocks or steps not ported then (containers, shelves, copper, pressure plates, rails,
+  and one check for a dropped item entity). The nine resolver checks pass as cargo tests.
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
+- Rails (2026-12-02, dsat3, traces with every signal cell on every tick): the four new
+  mechanics specs (`rail_shape_by_neighbours`, `powered_rail_slopes_and_steps`,
+  `detector_rail_without_cart`, `rails_moved_by_pistons`, run in mechanics_3) and the seven
+  library specs with rails and no entities: 41 tests agree and match every frame. Oracle
+  fuzz, profile rails, seeds 1-3, 2,500 cases (2,495 with a rail): every cell of every tick the
+  same as the server in all 2,500, none refused; a rail changed after frame 0 in 1,060 of
+  them (rails popped in 569, powered rails switched in 473 and activator rails in 228, moved by
+  pistons in 177). Moving honey's collision shape was added for rails that stand on it.
+  Profile rail_floor (rails of every kind and shape on a 7x7 floor with raised stones, inputs
+  placing rails, redstone blocks and air and removing floor blocks), seed 11, 1,000 cases: all
+  the same as the server. A placed rail's shape changed at placement in 486 (plain), 487
+  (powered), 428 (activator) and 443 (detector) of them, and after frame 0 in 270, 289, 142
+  and 162; a plain rail turned into a curve during the run in 115 and rails popped in 700.
 - Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
   target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
   match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
