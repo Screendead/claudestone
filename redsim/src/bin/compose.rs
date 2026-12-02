@@ -225,6 +225,17 @@ struct Problem {
     conductor: u64,
 }
 
+/// Wiring still owed: the observer in a free cell turns on in tick `j` of every on-half
+/// (phase 0) or off-half (phase 1) by a scheduled tick of its own, as if the cell it watches had
+/// changed. The plan search first makes the door work with real blocks and such pokes, then
+/// makes each poke unnecessary: something real must change in the watched cell two ticks before.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+struct Magic {
+    phase: u8,
+    j: u16,
+    cell: u16,
+}
+
 #[derive(Default)]
 struct Run {
     /// 0 ran, 1 not at rest when placed, 2 refused by the simulator.
@@ -244,8 +255,12 @@ struct Run {
     /// The focus cell's state after the build and after every tick.
     placed: u16,
     fstates: Vec<u16>,
-    /// Pinned cells whose state changed.
+    /// Cells whose state changed (base runs: pinned cells only).
     active: u32,
+    /// Door goal: how many doorway cells were right at the failing tick.
+    partial: u32,
+    /// Plain runs: per region cell, the first tick it changed.
+    changed_at: Vec<u32>,
 }
 
 impl Problem {
@@ -401,13 +416,17 @@ impl Problem {
     /// free cell's states. `focus`: a free cell whose states to keep; without one the run ends at
     /// its first failure.
     fn run(&self, assign: &[u8], horizon: u32, base: bool, focus: Option<usize>) -> Run {
-        match catch_unwind(AssertUnwindSafe(|| self.run_inner(assign, horizon, base, focus))) {
+        self.run_with(assign, horizon, base, focus, &[])
+    }
+
+    fn run_with(&self, assign: &[u8], horizon: u32, base: bool, focus: Option<usize>, magic: &[Magic]) -> Run {
+        match catch_unwind(AssertUnwindSafe(|| self.run_inner(assign, horizon, base, focus, magic))) {
             Ok(r) => r,
             Err(_) => Run { reject: 2, fail: 0, ..Default::default() },
         }
     }
 
-    fn run_inner(&self, assign: &[u8], horizon: u32, base: bool, focus: Option<usize>) -> Run {
+    fn run_inner(&self, assign: &[u8], horizon: u32, base: bool, focus: Option<usize>, magic: &[Magic]) -> Run {
         let mut level = self.build(assign);
         let mut r = Run { fail: NONE, ..Default::default() };
         let placed: Vec<u16> = self.region.iter().map(|p| level.peek(*p).0).collect();
@@ -434,6 +453,8 @@ impl Problem {
             r.hot = vec![NONE; nf];
             r.states = Vec::with_capacity(nf * ticks as usize);
         }
+        let mut moved = if !base && focus.is_none() { vec![NONE; self.region.len()] } else { vec![] };
+        let observer_block = Block::by_name("observer").unwrap();
         let input = self.abs(self.case.input);
         let (on, off) = (BlockInput::parse("redstone_block").unwrap(), BlockInput::parse("air").unwrap());
         let half = self.case.half;
@@ -448,6 +469,13 @@ impl Problem {
                 for j in 1..=half {
                     if t >= ticks {
                         break 'run;
+                    }
+                    for m in magic.iter().filter(|m| m.phase as usize == phase) {
+                        let at = self.free_abs[m.cell as usize];
+                        let lead = (m.j as u32).min(2) - 1;
+                        if m.j as u32 == j + lead && level.peek(at).block() == observer_block {
+                            level.schedule_tick(at, observer_block, lead as i32 + 1, redsim::ticks::TickPriority::Normal);
+                        }
                     }
                     level.tick();
                     let mut h = 0;
@@ -471,6 +499,14 @@ impl Problem {
                             }
                         }
                         level.touch = log;
+                    } else if focus.is_none() {
+                        for (i, p) in self.region.iter().enumerate() {
+                            let s = level.peek(*p).0;
+                            h ^= mix(i, s);
+                            if s != placed[i] && moved[i] == NONE {
+                                moved[i] = t;
+                            }
+                        }
                     } else {
                         h = self.region_hash(&level);
                     }
@@ -486,11 +522,18 @@ impl Problem {
                             }
                             Goal::Door { open, close } => {
                                 let mut bad = self.fixed.iter().any(|&i| level.peek(self.region[i]).0 != placed[i]);
-                                if phase == 0 && j >= open {
-                                    bad |= self.watch_abs.iter().any(|w| !level.peek(*w).is_air());
+                                if !bad && phase == 0 && j >= open {
+                                    r.partial = self.watch_abs.iter().filter(|w| level.peek(**w).is_air()).count() as u32;
+                                    bad = r.partial as usize != self.watch_abs.len();
                                 }
-                                if phase == 1 && j >= close {
-                                    bad |= self.watch_abs.iter().any(|w| level.peek(*w) != self.ground_door(w, &placed));
+                                if !bad && phase == 1 && j >= close {
+                                    r.partial = self.watch_abs.iter().filter(|w| level.peek(**w) == self.ground_door(w, &placed)).count() as u32;
+                                    bad = r.partial as usize != self.watch_abs.len();
+                                }
+                                if bad {
+                                    // Nothing below can add to it.
+                                } else if j == half {
+                                    r.partial = 0;
                                 }
                                 if j == half {
                                     bad |= !self.quiet(&level);
@@ -512,6 +555,10 @@ impl Problem {
                     t += 1;
                 }
             }
+        }
+        if !base {
+            r.active = moved.iter().filter(|m| **m != NONE).count() as u32;
+            r.changed_at = moved;
         }
         if base {
             let log = level.touch.take().unwrap();
@@ -575,8 +622,10 @@ struct Option1 {
     state: u8,
     /// First tick its run differs from the node's.
     at: u32,
-    /// First tick its run fails.
+    /// First tick its run fails, and how many cells changed up to then.
     fail: u32,
+    active: u32,
+    same: u64,
 }
 
 #[derive(Default)]
@@ -647,9 +696,14 @@ fn expand(p: &Problem, mut node: Node, stats: &Stats) -> Expansion {
                 at = base.hot[f];
             }
             if at != NONE {
-                let fail = p.run(&assign, NONE, false, None).fail;
+                let whole = p.run(&assign, NONE, false, None);
                 stats.sims.fetch_add(1, Ordering::Relaxed);
-                options.push(Option1 { cell: f, state: a, at, fail });
+                // The region's trace without this cell: options that leave the same one are one choice so far.
+                let mut same = 0u64;
+                for t in 0..ticks.min(r.th.len()) {
+                    same = (same ^ r.th[t] ^ mix(fr, r.fstates[t])).wrapping_mul(0x100000001B3);
+                }
+                options.push(Option1 { cell: f, state: a, at, fail: whole.fail, active: whole.active, same });
             }
         }
     }
@@ -668,6 +722,407 @@ fn show(p: &Problem, node: &Node) -> String {
         .join(";")
 }
 
+/// A node of the plan search: real blocks, and stand-ins for wiring still owed.
+#[derive(Clone)]
+struct Plan {
+    assign: Vec<u8>,
+    magic: Vec<Magic>,
+    blocks: u32,
+    key: (u32, u32, u32, i64),
+    serial: u64,
+}
+
+impl PartialEq for Plan {
+    fn eq(&self, o: &Self) -> bool {
+        self.serial == o.serial
+    }
+}
+impl Eq for Plan {}
+impl PartialOrd for Plan {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Plan {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.key.cmp(&o.key).then(o.serial.cmp(&self.serial))
+    }
+}
+
+fn dist(a: P3, b: P3) -> i32 {
+    (a.0 - b.0).abs() + (a.1 - b.1).abs() + (a.2 - b.2).abs()
+}
+
+struct Planner<'a> {
+    p: &'a Problem,
+    rel: Vec<P3>,
+    region_rel: Vec<P3>,
+    sims: AtomicU64,
+    wide: bool,
+    threads: usize,
+    /// How many ticks before the poke it replaces a new one may come.
+    back: u32,
+    /// Free cell -> the free cells within `reach` steps (a conductor or quasi-connectivity carries power two).
+    beside: Vec<Vec<u16>>,
+    /// The alphabet's observers.
+    observers: Vec<u8>,
+}
+
+impl<'a> Planner<'a> {
+    fn new(p: &'a Problem, wide: bool, threads: usize, back: u32, reach: i32) -> Planner<'a> {
+        let rel: Vec<P3> = p.free.iter().map(|&i| p.case.cmds[i].0).collect();
+        let o = p.case.origin;
+        let region_rel = p.region.iter().map(|q| (q.x - o.0, q.y - o.1, q.z - o.2)).collect();
+        let beside = rel.iter().map(|a| (0..rel.len()).filter(|&g| { let d = dist(*a, rel[g]); d > 0 && d <= reach }).map(|g| g as u16).collect()).collect();
+        let observers = (0..p.case.alpha.len() as u8).filter(|a| p.case.alpha[*a as usize].0.starts_with("observer[")).collect();
+        Planner { p, rel, region_rel, sims: AtomicU64::new(0), wide, threads, back, beside, observers }
+    }
+
+    fn value(&self, assign: &[u8], magic: &[Magic]) -> Run {
+        self.sims.fetch_add(1, Ordering::Relaxed);
+        self.p.run_with(assign, NONE, false, None, magic)
+    }
+
+    /// (phase, tick in the half) of a run tick.
+    fn when(&self, t: u32) -> (u8, u32) {
+        let half = self.p.case.half;
+        (((t / half) % 2) as u8, t % half + 1)
+    }
+
+    /// How late a stand-in at (cell, phase, j) is for the activity nearest to it in the run:
+    /// 0 or more when an observer line from something that already changes could reach it in time.
+    fn slack(&self, run: &Run, m: Magic) -> i64 {
+        let half = self.p.case.half;
+        let at = m.phase as i64 * half as i64 + m.j as i64;
+        let c = self.rel[m.cell as usize];
+        let mut best = i64::MIN;
+        for (i, &t) in run.changed_at.iter().enumerate() {
+            if t != NONE && (t as i64) < at {
+                best = best.max(at - t as i64 - 2 * dist(c, self.region_rel[i]) as i64);
+            }
+        }
+        best
+    }
+
+    /// Run every candidate, on `threads` threads.
+    fn runs(&self, cands: &[(Vec<u8>, Vec<Magic>)]) -> Vec<Run> {
+        let next = AtomicUsize::new(0);
+        let out: Vec<Mutex<Option<Run>>> = cands.iter().map(|_| Mutex::new(None)).collect();
+        std::thread::scope(|s| {
+            for _ in 0..self.threads.min(cands.len()).max(1) {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= cands.len() {
+                        break;
+                    }
+                    *out[i].lock().unwrap() = Some(self.value(&cands[i].0, &cands[i].1));
+                });
+            }
+        });
+        out.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect()
+    }
+
+    /// A real observer in a free cell with a poke: every one that may be added in `cells` at ticks `from..=to`.
+    fn poked(&self, node_magic: &[Magic], assign: &[u8], cells: &[u16], phase: u8, from: u32, to: u32) -> Vec<(Vec<u8>, Vec<Magic>)> {
+        let half = self.p.case.half;
+        let mut v = vec![];
+        for &g in cells {
+            if assign[g as usize] != self.p.air {
+                continue;
+            }
+            for &o in &self.observers {
+                if !self.feedable(g, o) {
+                    continue;
+                }
+                let mut with = assign.to_vec();
+                with[g as usize] = o;
+                for j in from.max(1)..=to.min(half - 5) {
+                    let mut magic = node_magic.to_vec();
+                    magic.push(Magic { phase, j: j as u16, cell: g });
+                    v.push((with.clone(), magic));
+                }
+            }
+        }
+        v
+    }
+
+    fn watched(&self, cell: u16, observer: u8) -> P3 {
+        let name = &self.p.case.alpha[observer as usize].0;
+        let step = match redsim::state::BlockState::parse(name).unwrap().get("facing").unwrap() {
+            "north" => (0, 0, -1),
+            "south" => (0, 0, 1),
+            "west" => (-1, 0, 0),
+            "east" => (1, 0, 0),
+            "down" => (0, -1, 0),
+            _ => (0, 1, 0),
+        };
+        let c = self.rel[cell as usize];
+        (c.0 + step.0, c.1 + step.1, c.2 + step.2)
+    }
+
+    /// Could the cell this observer watches ever change: a free cell, or one of the build's blocks.
+    fn feedable(&self, cell: u16, observer: u8) -> bool {
+        let w = self.watched(cell, observer);
+        self.rel.contains(&w) || self.p.case.cmds.iter().any(|c| c.0 == w && c.3 != "air")
+    }
+
+    fn child(&self, node: &Plan, c: (Vec<u8>, Vec<Magic>)) -> Plan {
+        let blocks = c.0.iter().filter(|a| **a != self.p.air).count() as u32;
+        Plan { assign: c.0, magic: c.1, blocks, ..node.clone() }
+    }
+
+    /// The moves from a node, each a (plan, run) that does better than `base` did.
+    fn moves(&self, node: &Plan, base: &Run) -> Vec<(Plan, Run, i64)> {
+        let p = self.p;
+        let nf = p.free.len();
+        let all: Vec<u16> = (0..nf as u16).collect();
+        let mut out = vec![];
+        let members = |assign: &[u8], cells: &[u16]| {
+            let mut v = vec![];
+            for &f in cells {
+                if assign[f as usize] != p.air {
+                    continue;
+                }
+                for a in (0..p.case.alpha.len() as u8).filter(|a| *a != p.air) {
+                    let mut with = assign.to_vec();
+                    with[f as usize] = a;
+                    v.push((f, with));
+                }
+            }
+            v
+        };
+        if base.fail != NONE {
+            // The door stops short: a poked observer in a free cell, before the failure.
+            let (phase, jf) = self.when(base.fail);
+            let now = (base.fail, base.partial);
+            let better = |r: &Run| r.reject == 0 && (r.fail, r.partial) > now;
+            let cands = self.poked(&node.magic, &node.assign, &all, phase, 1, jf);
+            let runs = self.runs(&cands);
+            for (c, r) in cands.into_iter().zip(runs) {
+                if better(&r) {
+                    let s = self.slack(base, *c.1.last().unwrap());
+                    out.push((self.child(node, c), r, s));
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+            // None helps: a real block, alone or with a poked observer against it.
+            let singles = members(&node.assign, &all);
+            let cands: Vec<_> = singles.iter().map(|(_, a)| (a.clone(), node.magic.clone())).collect();
+            let alone = self.runs(&cands);
+            let mut pairs = vec![];
+            for ((f, assign), r) in singles.into_iter().zip(alone) {
+                if r.reject != 0 {
+                    continue;
+                }
+                if better(&r) {
+                    out.push((self.child(node, (assign, node.magic.clone())), r, 0));
+                    continue;
+                }
+                pairs.extend(self.poked(&node.magic, &assign, &self.beside[f as usize], phase, jf.saturating_sub(self.back), jf));
+            }
+            let runs = self.runs(&pairs);
+            for (c, r) in pairs.into_iter().zip(runs) {
+                if better(&r) {
+                    let s = self.slack(base, *c.1.last().unwrap());
+                    out.push((self.child(node, c), r, s));
+                }
+            }
+            return out;
+        }
+        // The door works on pokes. Make the earliest unnecessary: a real block near the cell its
+        // observer watches, alone or with a poked observer against it, so that the watched cell
+        // changes by itself.
+        let Some(&m) = node.magic.iter().min() else { return out };
+        // Every poke of that observer moves with it: the block that feeds it is poked as much earlier.
+        let own: Vec<Magic> = node.magic.iter().copied().filter(|x| x.cell == m.cell).collect();
+        let rest: Vec<Magic> = node.magic.iter().copied().filter(|x| x.cell != m.cell).collect();
+        let shifted = |cell: u16, by: u32| -> Option<Vec<Magic>> {
+            let mut magic = rest.clone();
+            for x in &own {
+                if (x.j as u32) <= by {
+                    return None;
+                }
+                magic.push(Magic { phase: x.phase, j: x.j - by as u16, cell });
+            }
+            Some(magic)
+        };
+        let ok = |r: &Run| r.reject == 0 && r.fail == NONE;
+        let cells: Vec<u16> = if self.wide { all.clone() } else { self.around_watched(node, m) };
+        let singles = members(&node.assign, &cells);
+        let cands: Vec<_> = singles.iter().map(|(_, a)| (a.clone(), rest.clone())).collect();
+        let alone = self.runs(&cands);
+        let mut pairs = vec![];
+        for ((f, assign), r) in singles.into_iter().zip(alone) {
+            if r.reject != 0 {
+                continue;
+            }
+            if ok(&r) {
+                out.push((self.child(node, (assign, rest.clone())), r, i64::MAX));
+                continue;
+            }
+            // The block itself may be an observer, poked earlier.
+            if self.observers.contains(&assign[f as usize]) {
+                for by in 1..=self.back {
+                    if let Some(magic) = shifted(f, by) {
+                        pairs.push((assign.clone(), magic));
+                    }
+                }
+            }
+            for &g in &self.beside[f as usize] {
+                if assign[g as usize] != p.air {
+                    continue;
+                }
+                for &o in &self.observers {
+                    let mut with = assign.clone();
+                    with[g as usize] = o;
+                    for by in 0..=self.back + 2 {
+                        if let Some(magic) = shifted(g, by) {
+                            pairs.push((with.clone(), magic));
+                        }
+                    }
+                }
+            }
+        }
+        // Or the poked observer was the wrong block for its cell: any other block there (or none),
+        // with a poked observer near it.
+        for a in (0..p.case.alpha.len() as u8).filter(|a| *a != node.assign[m.cell as usize]) {
+            let mut assign = node.assign.clone();
+            assign[m.cell as usize] = a;
+            for &g in &self.beside[m.cell as usize] {
+                if assign[g as usize] != p.air {
+                    continue;
+                }
+                for &o in self.observers.iter().filter(|o| self.feedable(g, **o)) {
+                    let mut with = assign.clone();
+                    with[g as usize] = o;
+                    for by in 0..=self.back {
+                        if let Some(magic) = shifted(g, by) {
+                            pairs.push((with.clone(), magic));
+                        }
+                    }
+                }
+            }
+        }
+        let runs = self.runs(&pairs);
+        for (c, r) in pairs.into_iter().zip(runs) {
+            if ok(&r) {
+                let s = self.slack(base, *c.1.iter().max().unwrap());
+                out.push((self.child(node, c), r, s));
+            }
+        }
+        out
+    }
+
+    /// Free cells within two steps of the cell the poked observer watches (that cell included).
+    fn around_watched(&self, node: &Plan, m: Magic) -> Vec<u16> {
+        let w = self.watched(m.cell, node.assign[m.cell as usize]);
+        (0..self.rel.len() as u16).filter(|g| dist(self.rel[*g as usize], w) <= 2 && *g != m.cell).collect()
+    }
+
+    /// Pokes the run no longer needs.
+    fn prune(&self, plan: &mut Plan, run: &mut Run) {
+        let mut i = 0;
+        while i < plan.magic.len() {
+            let mut magic = plan.magic.clone();
+            magic.remove(i);
+            let r = self.value(&plan.assign, &magic);
+            if r.reject == 0 && (r.fail, r.partial) >= (run.fail, run.partial) {
+                plan.magic = magic;
+                *run = r;
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    fn show(&self, plan: &Plan) -> String {
+        let p = self.p;
+        let blocks: Vec<String> = (0..p.free.len())
+            .filter(|&f| plan.assign[f] != p.air)
+            .map(|f| format!("{},{},{}={}", self.rel[f].0, self.rel[f].1, self.rel[f].2, p.case.alpha[plan.assign[f] as usize].0))
+            .collect();
+        blocks.join(";")
+    }
+
+    fn show_magic(&self, plan: &Plan) -> String {
+        let v: Vec<String> = plan.magic.iter().map(|m| { let c = self.rel[m.cell as usize]; format!("{}@{},{},{}{}", m.j, c.0, c.1, c.2, if m.phase == 0 { "+" } else { "-" }) }).collect();
+        v.join(" ")
+    }
+}
+
+fn plan_search(p: &Problem, args: &[String]) {
+    let has = |n: &str| args.iter().any(|a| a == n);
+    let quiet = has("--quiet");
+    let nodes_max: u64 = arg(args, "--nodes").map_or(u64::MAX, |v| v.parse::<f64>().unwrap() as u64);
+    let threads: usize = arg(args, "--threads").map_or(1, |v| v.parse().unwrap());
+    let fan: usize = arg(args, "--fan").map_or(6, |v| v.parse().unwrap());
+    let back: u32 = arg(args, "--back").map_or(4, |v| v.parse().unwrap());
+    let reach: i32 = arg(args, "--reach").map_or(2, |v| v.parse().unwrap());
+    let pl = Planner::new(p, has("--wide"), threads, back, reach);
+    let nf = p.free.len();
+    let started = Instant::now();
+    let mut heap = BinaryHeap::from([Plan { assign: vec![p.air; nf], magic: vec![], blocks: 0, key: (0, 0, 0, 0), serial: 0 }]);
+    let mut seen: std::collections::HashSet<(Vec<u8>, Vec<Magic>)> = Default::default();
+    // Children that leave the same trace with the same pokes owed are one choice.
+    let mut prints: std::collections::HashSet<(u32, Vec<Magic>, u64)> = Default::default();
+    let mut serial = 1;
+    let mut nodes = 0u64;
+    let mut sol = None;
+    while let Some(node) = heap.pop() {
+        if nodes >= nodes_max {
+            break;
+        }
+        nodes += 1;
+        let base = pl.value(&node.assign, &node.magic);
+        if base.reject != 0 {
+            continue;
+        }
+        if base.fail == NONE && node.magic.is_empty() {
+            sol = Some(node);
+            break;
+        }
+        let mut moves = pl.moves(&node, &base);
+        for (c, r, _) in moves.iter_mut() {
+            pl.prune(c, r);
+            c.magic.sort();
+        }
+        // Best first: furthest, then fewest stand-ins owed, then the one an observer line could feed most tightly.
+        moves.sort_by_key(|(c, r, slack)| (std::cmp::Reverse((r.fail, r.partial)), c.magic.len(), if *slack < 0 { i64::MAX } else { *slack }));
+        let found = moves.len();
+        let mut kept = 0;
+        for (rank, (mut c, r, _)) in moves.into_iter().enumerate() {
+            if kept == fan {
+                break;
+            }
+            let print = r.changed_at.iter().fold(r.fail as u64, |h, t| (h ^ *t as u64).wrapping_mul(0x100000001B3));
+            if !seen.insert((c.assign.clone(), c.magic.clone())) || !prints.insert((c.blocks, c.magic.clone(), print)) {
+                continue;
+            }
+            c.serial = serial;
+            serial += 1;
+            c.key = (c.blocks, r.fail, r.partial, -(c.magic.len() as i64) * 1000 - rank as i64);
+            heap.push(c);
+            kept += 1;
+        }
+        if !quiet {
+            eprintln!("blocks {:2} fail {:4} part {} owed {:2} -> {found} moves | {} | {}", node.blocks, base.fail as i32, base.partial, node.magic.len(), pl.show_magic(&node), pl.show(&node));
+        }
+    }
+    let cells: Vec<String> = pl.rel.iter().map(|q| format!("[{},{},{}]", q.0, q.1, q.2)).collect();
+    println!(
+        "{{\"result\":\"{}\",\"free\":{nf},\"alphabet\":{},\"nodes\":{},\"sims\":{},\"seconds\":{:.3},\"slots\":[{}],\"solution\":\"{}\"}}",
+        if sol.is_some() { "found" } else if nodes >= nodes_max { "out of nodes" } else { "exhausted" },
+        p.case.alpha.len(),
+        nodes,
+        pl.sims.load(Ordering::Relaxed),
+        started.elapsed().as_secs_f64(),
+        cells.join(","),
+        sol.map_or(String::new(), |s| pl.show(&s))
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let case = load_case(&args[1]);
@@ -678,6 +1133,8 @@ fn main() {
     let max_blocks: u16 = arg(&args, "--max-blocks").map_or(u16::MAX, |v| v.parse().unwrap());
     let dfs = arg(&args, "--order").as_deref() == Some("dfs");
     let all = has("--all");
+    // --merge: of the states that leave the same trace everywhere else when placed in a cell, follow one.
+    let merge = has("--merge");
 
     let free_slots: Vec<usize> = if let Some(k) = arg(&args, "--refill") {
         // The probe's draw: same generator, same choice of slots.
@@ -721,6 +1178,10 @@ fn main() {
         );
     };
 
+    if has("--plan") {
+        plan_search(&p, &args);
+        return;
+    }
     if has("--replay") {
         // Admission: follow the case's own door through the search. At every node the door's
         // block must be offered wherever the door has one that acts, and none may be refused.
@@ -755,7 +1216,8 @@ fn main() {
                 Some(o) => {
                     if !quiet {
                         let q = p.case.cmds[p.free[o.cell]].0;
-                        eprintln!("fail {:4}  place {},{},{} = {} (acts at {}; {} options)", e.base.fail, q.0, q.1, q.2, original[o.cell], o.at, e.options.len());
+                        let better = e.options.iter().filter(|x| (x.fail, x.active) > (o.fail, o.active)).count();
+                        eprintln!("fail {:4}  place {},{},{} = {} (acts at {}; then fail {} active {}; {} options, {} score higher)", e.base.fail, q.0, q.1, q.2, original[o.cell], o.at, o.fail as i64, o.active, e.options.len(), better);
                     }
                     for other in &e.options {
                         node.again[other.cell] |= 1 << other.state;
@@ -825,7 +1287,14 @@ fn main() {
                     for o in &e.options {
                         again[o.cell] |= 1 << o.state;
                     }
+                    let mut seen: Vec<(usize, u64)> = vec![];
                     for o in &e.options {
+                        if merge {
+                            if seen.contains(&(o.cell, o.same)) {
+                                continue;
+                            }
+                            seen.push((o.cell, o.same));
+                        }
                         let mut c = e.node.clone();
                         c.dom = dom.clone();
                         again[o.cell] &= !(1 << o.state);
@@ -834,7 +1303,7 @@ fn main() {
                         c.decided[o.cell] = true;
                         c.blocks += 1;
                         c.serial = serial.fetch_add(1, Ordering::Relaxed);
-                        c.key = if dfs { (c.blocks as u32, o.fail, NONE - o.at) } else { (o.fail, NONE - o.at, 0) };
+                        c.key = if dfs { (c.blocks as u32, o.fail, o.active) } else { (o.fail, o.active, NONE - o.at) };
                         children.push(c);
                         dom[o.cell] &= !(1 << o.state);
                     }
