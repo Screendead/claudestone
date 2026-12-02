@@ -78,6 +78,8 @@ def _on(spec: Spec, snap: dict, name: str) -> bool:
 
 
 def _announce(rig: Rig, title: str, subtitle: str) -> None:
+    if getattr(rig, "offline", False):
+        return
     if rig.plot != MAIN.name:
         rig.heading = [{"text": title + "\n", "color": "red", "bold": True},
                        {"text": subtitle, "color": "#DDDDDD"}, *_owner(rig), {"text": "\n"}]
@@ -92,6 +94,8 @@ def _owner(rig) -> list[dict]:
 
 def status(rig: Rig, text: str) -> None:
     """Progress of a test. In the main plot the watch director shows it (redstone.watch)."""
+    if getattr(rig, "offline", False):
+        return
     if rig.plot != MAIN.name:
         return _sign(rig, text)
     if _watched(rig):
@@ -99,8 +103,8 @@ def status(rig: Rig, text: str) -> None:
 
 
 def _watched(rig) -> bool:
-    """A rig on a server (not the offline fake) reports to the watch director."""
-    return getattr(rig, "server", None) is not None
+    """A rig on a server (not the offline fake or the in-memory game) reports to the watch director."""
+    return getattr(rig, "server", None) is not None and not getattr(rig, "offline", False)
 
 
 def _sign(rig: Rig, text: str) -> None:
@@ -129,7 +133,7 @@ def run(rig: Rig, spec: Spec, test: dict, trace: bool = False) -> dict:
 
 def _idle(rig: Rig, spec: Spec, test: dict, passed: bool) -> None:
     """A plot's status sign keeps only the last result once its test ends."""
-    if rig.plot == MAIN.name:
+    if rig.plot == MAIN.name or getattr(rig, "offline", False):
         return
     body = [{"text": "idle\n", "color": "#DDDDDD"},
             {"text": f"last: {spec.name}\n{test['name']} ", "color": "#BBBBBB"},
