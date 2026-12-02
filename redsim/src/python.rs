@@ -119,6 +119,13 @@ impl Sim {
         Some((m.to_string_full(), m == m.block().default_state(), d.direction.data3d(), d.extending, d.source, d.progress_o))
     }
 
+    /// A comparator block entity's OutputSignal, or None without one.
+    fn comparator_output(&self, p: (i32, i32, i32)) -> Option<i32> {
+        let id = *self.level.block_entities.get(&pos(p))?;
+        let be = &self.level.be_arena[id];
+        (!be.removed && be.state.is(crate::blocks::kinds().comparator)).then_some(be.output)
+    }
+
     /// Whether every block in the build's states is ported.
     #[staticmethod]
     fn supported(state: &str) -> bool {

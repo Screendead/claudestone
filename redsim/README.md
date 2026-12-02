@@ -21,7 +21,12 @@ run against the real classes).
   `container.rs`: dispensers holding one water bucket or empty bucket and facing mangrove
   roots (waterlog and pick up; the roots' fluid ticks are not run, since a full-shape
   waterlogged block never spreads), composters, waxed copper bulbs. Concrete and stained
-  glass are plain solids.
+  glass are plain solids. `rail.rs`: rails, block side (BaseRailBlock, RailState's shape logic
+  with corners and slopes, the plain rail's turn at a T junction, popping, the old state's
+  removal updates on every rail change; powered and activator rails' power search, 8 rails
+  each way, along slopes and to a flat rail one block lower; the detector rail as a block: signal 15 all round and
+  hard power down while powered, comparator reading 0, and its check, which with no minecart
+  only ever switches it off). Minecarts are entities and are not modelled.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
@@ -50,6 +55,9 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
+    REDSTONE_PLOT=mechanics_3 py/run_specs.py <spec>...   # a mechanics spec whose traces were taken in that plot
+    python -m scripts.oracle fuzz --profile rails --seed N --count N --sats dsatN --judge-here redsim/py/subject.py
+                                     # random planar cases on a satellite, every cell of every tick judged here
 
 ## Status (2026-12-01)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.

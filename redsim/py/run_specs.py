@@ -3,9 +3,6 @@ result (traces/<spec>/<test>.json in the repo, or the dirs in $REDSIM_SERVER_TRA
 
     python py/run_specs.py <spec>... | --all-supported
 
-A spec with no plot of its own (mechanics, builds, input) is simulated in main, or in
-$REDSIM_PLOT, the REDSTONE_PLOT its server traces were taken in.
-
 Traces go to target/sim-traces, never the repo's traces/."""
 import collections
 import json
@@ -90,9 +87,8 @@ def main(names):
     for name in names:
         path = library.path_of(name)
         s = fileformat.load(path)
-        # As the harness builds it: the folder's plot, else $REDSIM_PLOT (the REDSTONE_PLOT the
-        # traces were taken in), else main.
-        plot = plot_for(path) or PLOTS[os.environ.get("REDSIM_PLOT", MAIN.name)]
+        # As the harness builds it: $REDSTONE_PLOT, else the folder's plot, else main.
+        plot = PLOTS[os.environ["REDSTONE_PLOT"]] if "REDSTONE_PLOT" in os.environ else plot_for(path) or MAIN
         for t in s.tests:
             rig = SimRig(plot.origin, plot.size, plot.name)
             real_trace, real_time = server_trace(name, t["name"])

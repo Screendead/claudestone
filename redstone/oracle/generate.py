@@ -22,6 +22,11 @@ SOLIDS = {"full": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian", 
 PAYLOADS = {"full": ["stone", "slime_block", "honey_block", "redstone_block", "observer", "glass", "target", "note_block",
                      "obsidian", "redstone_lamp", "oak_leaves[persistent=true]"],
             "basic": ["stone", "cobblestone", "redstone_block", "glass", "obsidian"]}
+# "rails": the full profile's blocks that redsim ports, with rails laid on the floors and
+# carried by pistons.
+SOLIDS["rails"] = [b for b in SOLIDS["full"] if b != "target"]
+PAYLOADS["rails"] = [b for b in PAYLOADS["full"] if b != "target"] + ["powered_rail", "rail"]
+RAILS = ["powered_rail", "powered_rail", "activator_rail", "rail", "detector_rail"]
 PULSES = (1, 2, 3, 4, 6, 10, 20)
 
 
@@ -44,7 +49,13 @@ class Plane:
     def facing(self, horizontal: bool = False) -> str:
         return self.rng.choice(AXIS[self.wall] if horizontal else list(self.dirs))
 
+    def flat(self) -> str:
+        """The rail shape that lies along the plane."""
+        return "east_west" if self.wall == "x" else "north_south"
+
     def oriented(self, block: str) -> str:
+        if block.endswith("rail"):
+            return f"{block}[shape={self.flat()}]"
         return f"observer[facing={self.facing()}]" if block == "observer" else block
 
     def floors(self) -> None:
@@ -61,12 +72,31 @@ class Plane:
         for (a, b) in sorted(self.cells):
             if not self.free(a, b + 1) or "[" in self.cells[(a, b)] or self.rng.random() < 0.35:
                 continue
-            kind = self.rng.choices(["dust", "repeater", "comparator", "torch"], [5, 3, 1 if self.profile == "full" else 0, 1])[0]
+            kind = self.rng.choices(["dust", "repeater", "comparator", "torch"], [5, 3, 0 if self.profile == "basic" else 1, 1])[0]
             self.cells[(a, b + 1)] = {
                 "dust": "redstone_wire" + self.rng.choice(shapes),
                 "repeater": f"repeater[facing={self.facing(True)},delay={self.rng.randint(1, 4)}]",
                 "comparator": f"comparator[facing={self.facing(True)},mode={self.rng.choice(['compare', 'subtract'])}]",
                 "torch": "redstone_torch"}[kind]
+
+    def rails(self) -> None:
+        """Rails on top of floors: flat, or climbing onto a block beside them, now and then
+        turned across the plane, and some placed powered."""
+        up, down = AXIS[self.wall]
+        across = "north_south" if self.wall == "x" else "east_west"
+        for (a, b) in sorted(self.cells):
+            if not self.free(a, b + 1) or "[" in self.cells[(a, b)] or self.rng.random() < 0.3:
+                continue
+            kind = self.rng.choice(RAILS)
+            shape = self.flat()
+            if (a + 1, b + 1) in self.cells and self.rng.random() < 0.7:
+                shape = f"ascending_{up}"
+            elif (a - 1, b + 1) in self.cells and self.rng.random() < 0.7:
+                shape = f"ascending_{down}"
+            elif self.rng.random() < 0.1:
+                shape = across
+            powered = f",powered={str(self.rng.random() < 0.25).lower()}" if kind != "rail" else ""
+            self.cells[(a, b + 1)] = f"{kind}[shape={shape}{powered}]"
 
     def pistons(self) -> None:
         for _ in range(self.rng.randint(1, 4)):
@@ -88,8 +118,9 @@ class Plane:
 
     def extras(self) -> None:
         parts = [f"redstone_wall_torch[facing={self.facing(True)}]", "redstone_block"]
-        if self.profile == "full":
-            parts += [f"observer[facing={self.facing()}]", f"observer[facing={self.facing()}]", "note_block", "target",
+        if self.profile != "basic":
+            parts += [f"observer[facing={self.facing()}]", f"observer[facing={self.facing()}]", "note_block",
+                      *(["target"] if self.profile == "full" else []),
                       f"iron_trapdoor[facing={self.facing(True)},half={self.rng.choice(['top', 'bottom'])}]"]
         for _ in range(self.rng.randint(0, 3)):
             if (p := self.spot()) is not None:
@@ -116,6 +147,8 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
     plane = Plane(wall, rng, profile)
     plane.floors()
     plane.pistons()
+    if profile == "rails":
+        plane.rails()
     plane.surface()
     plane.extras()
     events = plane.inputs(ticks)
