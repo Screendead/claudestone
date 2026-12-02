@@ -14,12 +14,15 @@ import net.minecraft.world.level.block.state.properties.Property;
 /** Ground truth from the real 26.3 classes, run on a real JVM.
  *  hash <cases> <seed> <out>: random add/remove sequences on HashSet<BlockPos> / HashMap<BlockPos,_>,
  *    each followed by its iteration order.
- *  states <out>: every block state in id order with the static properties the simulator tables need. */
+ *  states <out>: every block state in id order with the static properties the simulator tables need.
+ *  classes <out>: every block's class chain and the behaviour methods its classes override, then per state
+ *    the extra static properties shape updates read. */
 public class Oracle {
     public static void main(String[] a) throws Exception {
         switch (a[0]) {
             case "hash" -> hash(Integer.parseInt(a[1]), Long.parseLong(a[2]), a[3]);
             case "states" -> states(a[1]);
+            case "classes" -> classes(a[1]);
             default -> throw new IllegalArgumentException(a[0]);
         }
     }
@@ -108,6 +111,60 @@ public class Oracle {
                     + center + "\t" + rigid + "\t" + s.instrument().getSerializedName() + "\t" + (s.instrument().worksAboveNoteBlock() ? 1 : 0));
             }
         }
+    }
+
+    /** BlockBehaviour and Block methods through which a block acts on the world without an entity or player. */
+    static final Set<String> BEHAVIOUR = Set.of(
+        "updateIndirectNeighbourShapes", "updateShape", "neighborChanged", "onPlace", "affectNeighborsAfterRemoval",
+        "triggerEvent", "hasAnalogOutputSignal", "getAnalogOutputSignal", "shouldChangedStateKeepBlockEntity", "canSurvive",
+        "tick", "randomTick", "isRandomlyTicking", "isSignalSource", "shouldRedstoneWireConnectTo", "getSignal", "ownSignal",
+        "getDirectSignal", "getFluidState", "spawnAfterBreak", "newBlockEntity", "getTicker", "destroy", "handlePrecipitation",
+        "onExplosionHit", "wasExploded",
+        // Helpers the ported shape, support and gravity code calls, so a subclass that changes one is seen.
+        "mayPlaceOn", "getDelayAfterPlace", "canAttachTo", "connectsTo", "attachsTo", "turnToBaseBlock", "isBottom",
+        "getDistance");
+
+    static void classes(String out) throws Exception {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        Class<?> wall = net.minecraft.world.level.block.WallBlock.class;
+        var post = wall.getDeclaredField("TEST_SHAPE_POST");
+        post.setAccessible(true);
+        var sides = wall.getDeclaredField("TEST_SHAPES_WALL");
+        sides.setAccessible(true);
+        var postShape = (net.minecraft.world.phys.shapes.VoxelShape) post.get(null);
+        @SuppressWarnings("unchecked")
+        var sideShapes = (Map<Direction, net.minecraft.world.phys.shapes.VoxelShape>) sides.get(null);
+        try (PrintWriter w = new PrintWriter(new BufferedWriter(new FileWriter(out), 1 << 20))) {
+            w.println("# block\tclass chain (most derived first)\toverridden behaviour methods (method@class)");
+            for (Block b : BuiltInRegistries.BLOCK) {
+                List<String> chain = new ArrayList<>();
+                TreeSet<String> over = new TreeSet<>();
+                for (Class<?> c = b.getClass(); c != Block.class; c = c.getSuperclass()) {
+                    chain.add(c.getSimpleName());
+                    for (var m : c.getDeclaredMethods())
+                        if (BEHAVIOUR.contains(m.getName()) && !m.isSynthetic() && !java.lang.reflect.Modifier.isStatic(m.getModifiers()))
+                            over.add(m.getName() + "@" + c.getSimpleName());
+                }
+                w.println("B\t" + BuiltInRegistries.BLOCK.getKey(b).getPath() + "\t" + String.join("<", chain) + "\t" + String.join(",", over));
+            }
+            // Tags are not bound in a bare Bootstrap: tag reads (isFree's FIRE, isExceptionForConnection's
+            // SHULKER_BOXES) are left to the generator, which reads the jar's tag files.
+            w.println("# id\tisSolid\tcanBeReplaced\tliquid\thasDynamicShape\twall covers (post, N, E, S, W) from the collision shape's down face");
+            for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
+                BlockState s = Block.BLOCK_STATE_REGISTRY.byId(id);
+                var down = s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).getFaceShape(Direction.DOWN);
+                StringBuilder cov = new StringBuilder(covered(down, postShape) ? "1" : "0");
+                for (Direction d : new Direction[]{Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST})
+                    cov.append(covered(down, sideShapes.get(d)) ? '1' : '0');
+                w.println("S\t" + id + "\t" + (s.isSolid() ? 1 : 0) + "\t" + (s.canBeReplaced() ? 1 : 0) + "\t"
+                    + (s.liquid() ? 1 : 0) + "\t" + (s.getBlock().hasDynamicShape() ? 1 : 0) + "\t" + cov);
+            }
+        }
+    }
+
+    static boolean covered(net.minecraft.world.phys.shapes.VoxelShape above, net.minecraft.world.phys.shapes.VoxelShape test) {
+        return !net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(test, above, net.minecraft.world.phys.shapes.BooleanOp.ONLY_FIRST);
     }
 
     static <T extends Comparable<T>> String name(BlockState s, Property<T> p) {
