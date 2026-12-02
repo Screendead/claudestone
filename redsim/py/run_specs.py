@@ -87,11 +87,14 @@ def main(names):
     for name in names:
         path = library.path_of(name)
         s = fileformat.load(path)
-        # As the harness builds it: $REDSTONE_PLOT, else the folder's plot, else main.
-        plot = PLOTS[os.environ["REDSTONE_PLOT"]] if "REDSTONE_PLOT" in os.environ else plot_for(path) or MAIN
         for t in s.tests:
-            rig = SimRig(plot.origin, plot.size, plot.name)
             real_trace, real_time = server_trace(name, t["name"])
+            # Where the server ran it, if its trace says; else as the harness builds it unset:
+            # the folder's plot, else main.
+            plot = plot_for(path) or MAIN
+            if real_trace and real_trace.get("plot") in PLOTS:
+                plot = PLOTS[real_trace["plot"]]
+            rig = SimRig(plot.origin, plot.size, plot.name)
             dense = bool(real_trace) and not real_trace.get("sparse")
             try:
                 spec_module.run(rig, s, t, trace=dense)

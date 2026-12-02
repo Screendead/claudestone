@@ -9,19 +9,35 @@ run against the real classes).
 - `src/javahash.rs`: java.util.HashMap/HashSet (put, remove, resize, treeify trigger) for
   bit-exact iteration order. Refuses (panics) where Java would make a tree bin.
 - `src/core.rs`: BlockPos (Vec3i hash), Direction and the game's direction orders.
-- `src/state/`: dense u16 states with the game's ids; `generated.rs` from `tools/gen_states.py`.
+- `src/state/`: dense u16 states with the game's ids; `generated.rs` from `tools/gen_states.py`;
+  `classes.rs` from `tools/gen_classes.py`: each block's class and the behaviour methods its
+  classes override (read by reflection from the real classes), the block tags the ported code
+  reads (from the jar's tag files: a bare Bootstrap binds none), and per-state isSolid,
+  canBeReplaced, liquid, dynamic shape and WallBlock's cover tests.
 - `src/level.rs`: Level.setBlock, LevelChunk.setBlockState side effects, block entities and
   ticker wrappers, block events, the tick loop in ServerLevel.tick's order, SignalGetter.
 - `src/updater.rs`: CollectingNeighborUpdater. `src/ticks.rs`: LevelTicks (equivalent order).
-- `src/blocks/`: per-block behaviour. Ported: redstone wire (legacy evaluator, shapes),
-  redstone block, plain solids, slime and honey; pistons whole (checkIfExtend, the extend,
+- `src/blocks/`: per-block behaviour. Plain blocks come from the classes (`plain.rs`): a
+  block is plain when every behaviour method its classes override is one read in the
+  decompile and listed there as doing nothing here (waterlog-only shape updates, drops of
+  blocks nothing can break, block entities with no server ticker or an inert one), so every
+  wool, terracotta, ore, plank, brick, glass, slab, pillar and the like is plain, and a new
+  override in a later version leaves its block unported. Ported: redstone wire (legacy evaluator, shapes),
+  redstone block, slime and honey; pistons whole (checkIfExtend, the extend,
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
   resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
   (reading composters and copper bulbs); observer; leaves (distance), logs, trapdoors;
   `container.rs`: dispensers holding one water bucket or empty bucket and facing mangrove
   roots (waterlog and pick up; the roots' fluid ticks are not run, since a full-shape
-  waterlogged block never spreads), composters, waxed copper bulbs. Concrete and stained
-  glass are plain solids.
+  waterlogged block never spreads), composters, waxed copper bulbs. `actuator.rs`: doors
+  (wood, iron, waxed copper: halves, power from either half, popping, flag-2 copies), fence
+  gates (in_wall by shape update), bells (rings as a block event; floor, ceiling, single and
+  double wall support, moving-block faces included), heads and skulls (powered), big dripleaf
+  and its stem (power resets tilt, survival, leaf to stem, the stem's 1 gt break), TNT (refused
+  at the moment it would be primed), command blocks with no command or `Searge` (powered edge,
+  conditional chains, success count to comparators, their block entity through the clone
+  pass), dry potent sulfur and uprooted creaking hearts (refused where they would wake), and
+  unlit redstone ore as plain.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
@@ -45,7 +61,7 @@ run against the real classes).
     jvm/run.sh states target/oracle/states.tsv
     (cd target/reports && java -DbundlerMainClass=net.minecraft.data.Main -jar ../../../server/server.jar --reports --output .)
     python3 tools/gen_states.py
-    python3 tools/gen_tags.py
+    jvm/run.sh classes target/oracle/classes.tsv && python3 tools/gen_classes.py
     taskpolicy -c utility cargo test --release
     PYO3_PYTHON=../.venv/bin/python cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
@@ -67,10 +83,12 @@ run against the real classes).
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
 - Actuators (2026-12-02): nine mechanics specs (door, fence gate, bell, heads and note
-  instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 24
-  tests, run on dsat5 at mechanics_5: 23 match every frame, 1 refused by design (TNT priming).
+  instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 25
+  tests, run on dsat5 at mechanics_5: 24 match every frame, 1 refused by design (TNT priming).
   Differential harness (`py/oracle_check.py`, profile `actuators`): 4,000 random planar cases
   (seeds 1 and 2, 8 x 250 each) matched the server on every captured cell of 244,000 frames,
   none refused (`oracle/results/redsim_actuators_*`).
-- Whole library (`--all-supported`): 979 tests agree, none disagree; 614 of them match every
-  frame and 365 have a server trace older than their spec, so only their verdict is compared.
+- Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
+  frame and 421 have a server trace older than their spec, so only their verdict is compared
+  (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
+  names the plot it ran in, and run_specs replays it there.

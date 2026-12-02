@@ -12,41 +12,9 @@ use super::shape::{face_sturdy, Support};
 use super::{kind, kinds, Kind};
 use crate::core::{BlockPos, Direction};
 use crate::level::{flags, Level};
-use crate::state::{tags, Block, BlockState};
+use crate::state::classes::{PALE_OAK_LOGS, SUPPORTS_BIG_DRIPLEAF, UNSTABLE_BOTTOM_CENTER, WALLS};
+use crate::state::{Block, BlockState};
 use crate::ticks::TickPriority;
-use std::sync::OnceLock;
-
-/// Block tags these blocks test, resolved by tools/gen_tags.py.
-struct Tags {
-    walls: Vec<bool>,
-    unstable_bottom_center: Vec<bool>,
-    supports_big_dripleaf: Vec<bool>,
-    pale_oak_logs: Vec<bool>,
-}
-
-fn tag_table(names: &[&str]) -> Vec<bool> {
-    let mut t = vec![false; crate::state::BLOCK_COUNT];
-    for n in names {
-        if let Some(b) = Block::by_name(n) {
-            t[b.0 as usize] = true;
-        }
-    }
-    t
-}
-
-fn tag() -> &'static Tags {
-    static T: OnceLock<Tags> = OnceLock::new();
-    T.get_or_init(|| Tags {
-        walls: tag_table(tags::WALLS),
-        unstable_bottom_center: tag_table(tags::UNSTABLE_BOTTOM_CENTER),
-        supports_big_dripleaf: tag_table(tags::SUPPORTS_BIG_DRIPLEAF),
-        pale_oak_logs: tag_table(tags::PALE_OAK_LOGS),
-    })
-}
-
-fn is(t: &[bool], s: BlockState) -> bool {
-    t[s.block().0 as usize]
-}
 
 fn is_vertical(d: Direction) -> bool {
     matches!(d, Direction::Up | Direction::Down)
@@ -104,8 +72,7 @@ pub fn gate_update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d:
     if !same_axis(clockwise(state.get_dir("facing")), d) {
         return state;
     }
-    let walls = &tag().walls;
-    let in_wall = is(walls, neighbor_state) || is(walls, level.get_block_state(pos.relative(d.opposite())));
+    let in_wall = neighbor_state.is_tagged(WALLS) || level.get_block_state(pos.relative(d.opposite())).is_tagged(WALLS);
     state.set_bool("in_wall", in_wall)
 }
 
@@ -133,7 +100,7 @@ fn bell_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let n = level.get_block_state(np);
     if d == Direction::Up {
         // Block.canSupportCenter(level, above, DOWN)
-        !is(&tag().unstable_bottom_center, n) && face_sturdy(level, np, n, Direction::Down, Support::Center)
+        !n.is_tagged(UNSTABLE_BOTTOM_CENTER) && face_sturdy(level, np, n, Direction::Down, Support::Center)
     } else {
         face_sturdy(level, np, n, d.opposite(), Support::Full)
     }
@@ -184,7 +151,7 @@ pub fn head_neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos
 fn leaf_can_survive(level: &Level, pos: BlockPos) -> bool {
     let k = kinds();
     let below = level.get_block_state(pos.below());
-    below.is(k.big_dripleaf) || below.is(k.big_dripleaf_stem) || is(&tag().supports_big_dripleaf, below)
+    below.is(k.big_dripleaf) || below.is(k.big_dripleaf_stem) || below.is_tagged(SUPPORTS_BIG_DRIPLEAF)
 }
 
 pub fn leaf_update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_state: BlockState) -> BlockState {
@@ -230,7 +197,7 @@ pub fn leaf_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
 fn stem_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let below = level.get_block_state(pos.below());
     let above = level.get_block_state(pos.above());
-    (below.is(state.block()) || is(&tag().supports_big_dripleaf, below)) && (above.is(state.block()) || above.is(kinds().big_dripleaf))
+    (below.is(state.block()) || below.is_tagged(SUPPORTS_BIG_DRIPLEAF)) && (above.is(state.block()) || above.is(kinds().big_dripleaf))
 }
 
 pub fn stem_update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction) -> BlockState {
@@ -475,7 +442,7 @@ pub fn creaking_heart_tick(level: &mut Level, state: BlockState, pos: BlockPos) 
     };
     let logs = dirs.iter().all(|&d| {
         let n = level.get_block_state(pos.relative(d));
-        is(&tag().pale_oak_logs, n) && n.get("axis") == Some(axis)
+        n.is_tagged(PALE_OAK_LOGS) && n.get("axis") == Some(axis)
     });
     if logs && state.get("creaking_heart_state") == Some("uprooted") {
         // updateState: dormant or awake by the environment, then a ticker on level random.
