@@ -102,7 +102,8 @@ run against the real classes).
 - Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
   target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
   match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
-- Whole library (`--all-supported`): 1072 tests agree, none disagree; 635 of them match every
-  frame and 437 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02, with plain blocks, shapes and support: 979 and 614 before). A trace now
+- Whole library (`--all-supported`, 2026-12-02, with plain blocks, shapes and support and the
+  power sources and inputs): 1874 tests agree, none disagree; 698 of them match every frame and
+  1176 have a server trace older than their spec, so only their verdict is compared (979 and
+  614 on 2026-12-01). A trace now
   names the plot it ran in, and run_specs replays it there.
