@@ -59,6 +59,12 @@ as it is placed, and a subject with no support rule then differs in frame 0 over
 about. A verdict lists such blocks under `fell`; the shrinker judges the candidate again without them and
 keeps only a candidate of which nothing fell (`shrink.standing`).
 
+The `plain` profile (judged by `redsim/py/oracle_fuzz.py --profile plain`) adds plain solids, shapes that
+follow their neighbours (stairs, fences, panes, bars, walls, mushroom blocks, podzol), blocks that break when
+pushed or when their support goes, gravity blocks on top of solids, scaffolding and paths, and lays an
+obsidian floor under each case: a falling block is an entity no shell sees, and without the floor one fell
+into the cases below and showed as a difference there.
+
 `scripts/door2/subject.py` is the old Python simulator as a subject. The seeded-fault test feeds it two
 controls it gets right and three cases it is known to get wrong, and passes only if every one of the three is
 reported, bucketed, shrunk and confirmed, with no one in the loop:

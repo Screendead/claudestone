@@ -46,6 +46,8 @@ pub enum Kind {
     Roots,
     /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
     Log,
+    /// Shapes, support, gravity, scaffolding and paths: `plain::rule` says which.
+    PlainRule,
     /// RailBlock, PoweredRailBlock (powered and activator rails) and DetectorRailBlock.
     Rail,
     PoweredRail,
@@ -127,12 +129,18 @@ pub fn kinds() -> &'static Kinds {
     static K: OnceLock<Kinds> = OnceLock::new();
     K.get_or_init(|| {
         let b = |n: &str| Block::by_name(n).unwrap_or_else(|| panic!("no block {n}"));
-        // From the classes: a block whose overrides all change nothing here is plain; anything
-        // else is unported unless named below.
+        // From the classes: a block whose overrides all change nothing here is plain, one of a
+        // ported class follows its rule, anything else is unported unless named below.
         let mut kind: Vec<Kind> = (0..crate::state::BLOCK_COUNT as u16)
             .map(|i| {
                 let x = Block(i);
-                if plain::relevant(x).is_empty() { Kind::Plain } else { Kind::Unported }
+                if plain::relevant(x).is_empty() {
+                    Kind::Plain
+                } else if plain::rule(x).is_some() {
+                    Kind::PlainRule
+                } else {
+                    Kind::Unported
+                }
             })
             .collect();
         kind[b("redstone_wire").0 as usize] = Kind::RedstoneWire;
@@ -353,6 +361,7 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::Torch => torch::update_shape(level, state, pos, d),
         Kind::NoteBlock => leaves::note_update_shape(level, state, pos, d),
         Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
+        Kind::PlainRule => plain::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
         Kind::Door => actuator::door_update_shape(level, state, pos, d, neighbor_state),
         Kind::FenceGate => actuator::gate_update_shape(level, state, pos, d, neighbor_state),
         Kind::Bell => actuator::bell_update_shape(level, state, pos, d, neighbor_state),
@@ -379,6 +388,7 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Torch => torch::on_place(level, state, pos),
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
+        Kind::PlainRule => plain::on_place(level, state, pos),
         Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::on_place(level, state, pos, old, moved_by_piston),
         Kind::Tnt => actuator::tnt_on_place(level, state, pos, old),
         Kind::Target => inputs::target_on_place(level, state, pos, old),
@@ -433,6 +443,7 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Leaves => leaves::leaves_tick(level, state, pos),
         Kind::Dispenser => container::dispenser_tick(level, state, pos),
         Kind::Composter => container::composter_tick(level, state, pos),
+        Kind::PlainRule => plain::tick(level, state, pos),
         Kind::DetectorRail => rail::detector_tick(level, state, pos),
         Kind::CopperBulb | Kind::Roots | Kind::Rail | Kind::PoweredRail => {}
         Kind::BigDripleaf => actuator::leaf_tick(level, state, pos),

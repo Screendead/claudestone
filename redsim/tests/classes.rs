@@ -1,6 +1,6 @@
 //! The Kind table read from the classes (blocks/plain.rs, state/classes.rs).
 
-use redsim::blocks::{kind, supported, Kind};
+use redsim::blocks::{kind, plain, supported, Kind};
 use redsim::state::{Block, BlockState};
 
 fn k(name: &str) -> Kind {
@@ -32,10 +32,28 @@ fn plain_blocks_follow_from_their_classes() {
 }
 
 #[test]
+fn every_ported_class_still_has_its_overrides() {
+    for (class, rule, _) in plain::PORTED {
+        let blocks: Vec<_> = (0..redsim::state::BLOCK_COUNT as u16).map(Block).filter(|b| b.class_name() == *class).collect();
+        assert!(!blocks.is_empty(), "no block of class {class}");
+        for b in blocks {
+            assert_eq!(plain::rule(b), Some(*rule), "{} ({class}): {:?}", b.name(), plain::relevant(b));
+        }
+    }
+    for n in ["stone_stairs", "oak_fence", "nether_brick_fence", "glass_pane", "iron_bars", "cobblestone_wall", "podzol",
+              "red_mushroom_block", "white_carpet", "moss_carpet", "torch", "wall_torch", "lantern", "ladder", "poppy",
+              "oak_sign", "oak_wall_sign", "white_banner", "sand", "gravel", "anvil", "dragon_egg",
+              "white_concrete_powder", "scaffolding", "dirt_path"] {
+        assert_eq!(k(n), Kind::PlainRule, "{n}");
+    }
+}
+
+#[test]
 fn refusals_hold() {
     let s = |t: &str| BlockState::parse(t).unwrap();
     assert!(!supported(s("grass_block")), "randomly ticking");
-    assert!(!supported(s("smooth_stone_slab[waterlogged=true]")));
-    assert!(supported(s("stone_bricks")));
+    assert!(!supported(s("stone_stairs[waterlogged=true]")));
+    assert!(supported(s("stone_stairs")));
     assert!(!supported(s("powder_snow")), "a plain block with a dynamic shape");
+    assert!(supported(s("scaffolding")));
 }

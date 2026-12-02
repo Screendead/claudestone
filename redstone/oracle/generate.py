@@ -45,6 +45,23 @@ PAYLOADS["rails"] = [b for b in PAYLOADS["full"] if b != "target"] + ["powered_r
 RAILS = ["powered_rail", "powered_rail", "activator_rail", "rail", "detector_rail"]
 SOLIDS["inputs"], PAYLOADS["inputs"] = SOLIDS["full"], PAYLOADS["full"]
 SOLIDS["sculk"], PAYLOADS["sculk"] = SOLIDS["full"] + ["white_wool", "amethyst_block"], PAYLOADS["full"] + ["white_wool"]
+# The plain profile adds blocks with no redstone role of their own: plain solids, shapes that
+# follow their neighbours, blocks that break when pushed or when their support goes, blocks
+# that fall, and heads that take power.
+PLAIN = ["lime_wool", "orange_terracotta", "soul_sand", "mud", "iron_ore", "tinted_glass", "glowstone", "hay_block",
+         "crying_obsidian", "podzol", "red_mushroom_block", "oak_fence", "nether_brick_fence", "cobblestone_wall",
+         "glass_pane", "iron_bars", "smooth_stone_slab[type=top]", "smooth_stone_slab[type=bottom]",
+         "lime_glazed_terracotta[facing=north]", "white_carpet", "skeleton_skull"]
+# Target blocks are left out: the simulator does not port them, so they would refuse the case.
+SOLIDS["plain"] = [b for b in SOLIDS["full"] if b != "target"] + PLAIN + ["stairs"] * 2
+PAYLOADS["plain"] = [b for b in PAYLOADS["full"] if b != "target"] + PLAIN + ["stairs", "torch", "lantern",
+                                                                            "scaffolding[distance=0]"]
+# On top of a solid, besides dust and diodes. Blocks that fall only here, where they stand at
+# first, and an obsidian floor under the core keeps a falling block, an entity no shell sees,
+# out of the cases below.
+ON_TOP = ["white_carpet", "torch", "lantern", "poppy", "oak_sign", "white_banner", "skeleton_skull", "sand", "gravel",
+          "white_concrete_powder", "dragon_egg", "stairs", "oak_fence", "cobblestone_wall", "glass_pane", "scaffolding[distance=0]"]
+PROFILES = ("full", "basic", "inputs", "actuators", "sculk", "rails", "rail_floor", "plain")
 PULSES = (1, 2, 3, 4, 6, 10, 20)
 WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove", "poplar", "bamboo",
          "crimson", "warped"]
@@ -85,6 +102,9 @@ class Plane:
             return f"{block}[shape={self.flat()}]"
         if block == "observer":
             return f"observer[facing={self.facing()}]"
+        if block == "stairs":
+            return (f"{self.rng.choice(['stone_stairs', 'oak_stairs'])}[facing={self.rng.choice(['north', 'south', 'east', 'west'])},"
+                    f"half={self.rng.choice(['top', 'bottom'])}]")
         if block == "oak_fence_gate":
             return f"oak_fence_gate[facing={self.facing(True)}]"
         if block == "iron_door":
@@ -98,7 +118,7 @@ class Plane:
             b, a0, n = self.rng.randrange(CORE[1] - 1), self.rng.randrange(CORE[0] - 1), self.rng.randint(2, 6)
             for a in range(a0, min(a0 + n, CORE[0])):
                 if self.free(a, b):
-                    self.cells[(a, b)] = self.rng.choice(SOLIDS[self.profile])
+                    self.cells[(a, b)] = self.oriented(self.rng.choice(SOLIDS[self.profile]))
 
     def surface(self) -> None:
         """Dust, diodes and torches on top of what is there."""
@@ -107,7 +127,11 @@ class Plane:
         for (a, b) in sorted(self.cells):
             if not self.free(a, b + 1) or "[" in self.cells[(a, b)] or self.rng.random() < 0.35:
                 continue
-            kind = self.rng.choices(["dust", "repeater", "comparator", "torch"], [5, 3, 1 if self.profile != "basic" else 0, 1])[0]
+            kind = self.rng.choices(["dust", "repeater", "comparator", "torch", "plain"],
+                                    [5, 3, 0 if self.profile == "basic" else 1, 1, 4 if self.profile == "plain" else 0])[0]
+            if kind == "plain":
+                self.cells[(a, b + 1)] = self.oriented(self.rng.choice(ON_TOP))
+                continue
             self.cells[(a, b + 1)] = {
                 "dust": "redstone_wire" + self.rng.choice(shapes),
                 "repeater": f"repeater[facing={self.facing(True)},delay={self.rng.randint(1, 4)}]",
@@ -155,8 +179,12 @@ class Plane:
         parts = [f"redstone_wall_torch[facing={self.facing(True)}]", "redstone_block"]
         if self.profile != "basic":
             parts += [f"observer[facing={self.facing()}]", f"observer[facing={self.facing()}]", "note_block",
-                      *(["target"] if self.profile != "rails" else []),
+                      *{"rails": [], "plain": ["glowstone"]}.get(self.profile, ["target"]),
                       f"iron_trapdoor[facing={self.facing(True)},half={self.rng.choice(['top', 'bottom'])}]"]
+        if self.profile == "plain":
+            side = self.facing(True)
+            parts += [f"wall_torch[facing={side}]", f"ladder[facing={side}]", f"oak_wall_sign[facing={side}]",
+                      f"skeleton_wall_skull[facing={side}]", "lantern[hanging=true]", "dirt_path"]
         for _ in range(self.rng.randint(0, 3)):
             if (p := self.spot()) is not None:
                 self.cells[p] = self.rng.choice(parts)
@@ -296,7 +324,8 @@ class Plane:
 
     def inputs(self, ticks: int) -> list[tuple[int, tuple[int, int], str]]:
         beside = sorted({(a + da, b + db) for (a, b) in self.cells for da, db in self.dirs.values()
-                         if (a + da, b + db) not in self.cells})
+                         if (a + da, b + db) not in self.cells
+                         and -MARGIN <= a + da < CORE[0] + MARGIN and -MARGIN <= b + db < CORE[1] + MARGIN})
         out = []
         for cell in self.rng.sample(beside, min(len(beside), self.rng.randint(1, 3))):
             t = self.rng.randint(1, 12)
@@ -323,6 +352,9 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
         plane.rails()
     plane.surface()
     plane.extras()
+    if profile == "plain":
+        for a in range(-MARGIN, CORE[0] + MARGIN):
+            plane.cells[(a, -1)] = "obsidian"
     if profile in FAMILY:
         plane.attachments()
     if profile == "actuators":

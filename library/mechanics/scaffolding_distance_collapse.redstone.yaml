@@ -1,0 +1,36 @@
+name: scaffolding_distance_collapse
+description: 'A scaffolding arm takes its distance from the post one tick per step; with the post''s support gone every piece counts up from its neighbours until it reaches 7 and breaks (it falls only if it was already at 7). Its scheduled ticks fire on every shape update, so an observer sees each step.'
+traits: [observer_based, pistonless]
+palette:
+  .: air
+  '=': smooth_stone
+  '#': stone
+  '0': scaffolding[distance=0,bottom=false]
+  '1': scaffolding[distance=1,bottom=true]
+  '2': scaffolding[distance=2,bottom=true]
+  '3': scaffolding[distance=3,bottom=true]
+  '4': scaffolding[distance=4,bottom=true]
+  '5': scaffolding[distance=5,bottom=true]
+  '6': scaffolding[distance=6,bottom=true]
+  O: observer[facing=north]
+  d: {name: watch, block: redstone_wire}
+layers:
+  0: |
+    #......
+    .......
+    ...=...
+  1: |
+    0123456
+    ...O...
+    ...d...
+tests:
+- name: holds, then collapses when the post loses its support
+  steps:
+  - check: if block ~0 ~1 ~0 scaffolding[distance=0] if block ~3 ~1 ~0 scaffolding[distance=3,bottom=true] if block ~6 ~1 ~0 scaffolding[distance=6]
+  - wait: 5
+  - check: if block ~0 ~1 ~0 scaffolding[distance=0] if block ~6 ~1 ~0 scaffolding[distance=6]
+  - run: setblock ~0 ~0 ~0 air
+  - wait: 1
+  - check: if block ~0 ~1 ~0 scaffolding[distance=2,bottom=true]
+  - wait: 40
+  - check: if block ~0 ~1 ~0 air if block ~3 ~1 ~0 air if block ~6 ~1 ~0 air

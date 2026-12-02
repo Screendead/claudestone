@@ -1,0 +1,70 @@
+name: dust_steps_over_leaves_and_observers
+description: 'Leaves, observers and tinted glass are not conductors, so above a dust that steps up onto a block they do not cut its connection, where stone does; dust cannot lie on leaves (their support shape is empty). An observer as the step carries power up but not down, as glass does.'
+traits: [pistonless, one_wide, vertical]
+palette:
+  .: air
+  '=': stone
+  '#': stone
+  a: {input: a}
+  b: {input: b}
+  p: {name: lead, block: redstone_wire}
+  l: {name: low, block: redstone_wire}
+  C: oak_leaves[persistent=true]
+  u: {name: up, block: redstone_wire}
+  q: {name: tail, block: redstone_wire}
+layers:
+  0: |
+    .==...
+  1: |
+    apl#=.
+  2: |
+    ..Cuqb
+tests:
+- name: leaves above do not cut the step up
+  steps:
+  - drive: {a: 1}
+  - wait: 1
+  - expect: {low: 1, up: 1}
+- name: leaves above do not cut the step down
+  steps:
+  - drive: {b: 1}
+  - wait: 1
+  - expect: {up: 1, low: 1}
+- name: stone above cuts it (control)
+  steps:
+  - run: setblock ~2 ~2 ~0 stone
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 2
+  - expect: {low: 1, up: 0}
+- name: observer above does not cut it
+  steps:
+  - run: setblock ~2 ~2 ~0 observer[facing=south]
+  - wait: 4
+  - drive: {a: 1}
+  - wait: 2
+  - expect: {low: 1, up: 1}
+- name: tinted glass above does not cut it
+  steps:
+  - run: setblock ~2 ~2 ~0 tinted_glass
+  - wait: 2
+  - drive: {a: 1}
+  - wait: 2
+  - expect: {low: 1, up: 1}
+- name: dust on leaves breaks
+  steps:
+  - run: setblock ~2 ~2 ~0 air
+  - run: setblock ~3 ~1 ~0 oak_leaves[persistent=true]
+  - wait: 2
+  - check: if block ~3 ~2 ~0 air
+- name: observer step carries power up only
+  steps:
+  - run: setblock ~2 ~2 ~0 air
+  - run: setblock ~3 ~1 ~0 observer[facing=south]
+  - wait: 4
+  - drive: {b: 1}
+  - wait: 2
+  - expect: {up: 1, low: 0}
+  - drive: {b: 0, a: 1}
+  - wait: 2
+  - expect: {low: 1, up: 1}

@@ -22,7 +22,14 @@ run against the real classes).
   decompile and listed there as doing nothing here (waterlog-only shape updates, drops of
   blocks nothing can break, block entities with no server ticker or an inert one), so every
   wool, terracotta, ore, plank, brick, glass, slab, pillar and the like is plain, and a new
-  override in a later version leaves its block unported. Ported: redstone wire (legacy evaluator, shapes),
+  override in a later version leaves its block unported. Blocks of the classes `plain.rs` lists
+  follow a rule there: stairs, fences, panes and bars, walls (tall and low from the block
+  above's collision shape; refused under a block with a dynamic shape), snowy dirt and
+  mushroom blocks update their shapes; carpets, torches, wall torches, lanterns, ladders,
+  flowers, signs and banners break when their support goes; sand, gravel, concrete powder,
+  anvils and the dragon egg schedule their tick and stay where supported (a fall, which
+  makes an entity, is refused); scaffolding counts its distance and breaks at 7 (a fall is
+  refused); a dirt path under a solid block turns to dirt. Ported: redstone wire (legacy evaluator, shapes),
   redstone block, slime and honey; pistons whole (checkIfExtend, the extend,
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
   resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
@@ -96,6 +103,20 @@ run against the real classes).
     (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 1000 --profile actuators --sats dsat5)
 
 ## Status (2026-12-01)
+- Plain blocks, shapes and support (2026-12-02): eight mechanics specs
+  (`plain_blocks_move_with_pistons`, `piston_push_reactions_by_block`,
+  `blocks_break_when_support_goes`, `shapes_follow_pushed_neighbours`,
+  `scaffolding_distance_collapse`, `dirt_path_under_solid_turns_dirt`, `heads_take_power`,
+  `dust_steps_over_leaves_and_observers`): all 59 tests pass on dsat6 with dense traces; the
+  simulator matches every frame of the 35 it takes and refuses the 24 that need a container
+  or another comparator-readable block not ported yet (the push-reaction spec tries each).
+  Differential harness, `py/oracle_fuzz.py --profile plain` (seeds 110-118, 2,250 random planar
+  cases on an obsidian floor; oracle/results/redsim_plain_*.json): 2,215 same in every cell of
+  every frame, 35 refused (falls, walls under a moving block, moving blocks whose shape is not
+  modelled), none differ. In each of the
+  11 cases refused for a fall, the simulator matches every frame up to the refusal and on the
+  server a gravity block leaves its cell in the next frame (`tools/fall_refusals.py`), so the
+  falling blocks' tick delays hold.
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
 - M0 locational gate: Python model and the Rust port (through setblock, the clone pass and the
   drive) both predict all 15 observed outcomes at three origins: main (sat3, 2026-11-21, from
@@ -141,8 +162,9 @@ run against the real classes).
   mismatch; 2,184 sensor activations in 1,167 cases (oracle/results/redsim_sculk_*.json).
   With it, `--all-supported` against the main checkout's traces: 1,717 agree, none disagree,
   654 match every frame, no test that agreed before changed.
-- Whole library (`--all-supported`): 1721 tests agree, none disagree; 658 of them match every
-  frame and 1063 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02, with plain blocks from the classes, inputs and actuators: 979 and 614 before). A trace now
-  names the plot it ran in, and run_specs replays it there. With rails as well: 1758 agree, none
-  disagree, 695 match every frame, 1063 compare their verdict only.
+- Whole library (`--all-supported`, 2026-12-02, with plain blocks, shapes and support, inputs,
+  actuators, sculk and rails; this checkout's traces, then the inputs family's, then the main
+  checkout's): 1949 tests agree, none disagree; 758 of them match every frame and 1191 have a
+  server trace older than their spec, so only their verdict is compared. No test that agreed
+  or matched every frame before (979 and 614 on 2026-12-01) changed. A trace now
+  names the plot it ran in, and run_specs replays it there.
