@@ -60,8 +60,8 @@ python -m scripts.status                 # jobs, search CPUs, servers, plots, RA
 python -m scripts.blockdata              # regenerate redstone/blocks.json after a server upgrade
 python -m scripts.oracle calibrate [C1 ...] [--sats dsat1,dsat2]   # the differential harness's calibration runs, into oracle/results/
 python -m scripts.oracle seeded [--sats ...] [--budget S]   # seeded-fault test: the old simulator against the server on oracle/directed/
-python -m scripts.oracle fuzz --seed N --count N [--profile full|basic|inputs|actuators|rails|rail_floor] [--subject MODULE] [--shrink N]   # random planar cases (rail_floor: rails on a floor), packed
-(cd redsim/py && python oracle_fuzz.py --seed N --count N [--profile inputs|actuators] --sats dsatN [--rejudge])   # redsim against the server on those cases, every cell every tick
+python -m scripts.oracle fuzz --seed N --count N [--profile full|basic|inputs|actuators|sculk|rails|rail_floor|plain] [--subject MODULE] [--shrink N]   # random planar cases (rail_floor: rails on a floor), packed
+(cd redsim/py && python oracle_fuzz.py --seed N --count N [--profile inputs|actuators|sculk|plain] --sats dsatN [--rejudge])   # redsim against the server on those cases, every cell every tick
 python -m scripts.oracle fuzz ... --judge-here redsim/py/subject.py [--reuse]   # the server's traces judged by redsim on this machine; --reuse: the traces kept in server/oracle/
 python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
 python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it

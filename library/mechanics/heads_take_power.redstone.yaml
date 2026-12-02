@@ -1,0 +1,39 @@
+name: heads_take_power
+description: 'A head (standing, on a wall, or a player head) takes powered=true from any neighbouring signal and false when it goes, with no delay; an observer watching it fires each time.'
+traits: [observer_based, pistonless, flat]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  K: skeleton_skull
+  W: skeleton_wall_skull[facing=north]
+  H: player_head
+  O: observer[facing=west]
+  '1': {name: skull, block: redstone_wire}
+  '2': {name: wallskull, block: redstone_wire}
+  '3': {name: playerhead, block: redstone_wire}
+layers:
+  0: |
+    =====
+    =====
+    =====
+    =====
+    =====
+  1: |
+    .aKO1
+    .....
+    .bWO2
+    .....
+    .cHO3
+tests:
+- name: powered by a neighbour
+  steps:
+  - check: if block ~2 ~1 ~0 skeleton_skull[powered=false] if block ~2 ~1 ~2 skeleton_wall_skull[powered=false] if block ~2 ~1 ~4 player_head[powered=false]
+  - drive: {a: 1, b: 1, c: 1}
+  - check: if block ~2 ~1 ~0 skeleton_skull[powered=true] if block ~2 ~1 ~2 skeleton_wall_skull[powered=true] if block ~2 ~1 ~4 player_head[powered=true]
+  - wait: 4
+  - drive: {a: 0, b: 0, c: 0}
+  - check: if block ~2 ~1 ~0 skeleton_skull[powered=false] if block ~2 ~1 ~2 skeleton_wall_skull[powered=false] if block ~2 ~1 ~4 player_head[powered=false]
+  - wait: 4

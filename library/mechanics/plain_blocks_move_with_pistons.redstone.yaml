@@ -1,0 +1,82 @@
+name: plain_blocks_move_with_pistons
+description: 'Blocks with no redstone role of their own (wool, terracotta, ores, infested stone, mud, hay, soul sand, carpet, chain, sand, gravel, concrete powder) are pushed and pulled like stone; glazed terracotta is pushed but never pulled; wool is a conductor. Sand, gravel and concrete powder schedule a tick when moved and stay where a floor holds them.'
+traits: [piston_based, flat]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  P: sticky_piston[facing=east]
+  w: lime_wool
+  t: orange_terracotta
+  o: iron_ore
+  i: infested_stone
+  m: mud
+  h: hay_block[axis=x]
+  s: soul_sand
+  g: lime_glazed_terracotta[facing=north]
+  c: white_carpet
+  q: iron_chain[axis=x]
+  S: sand
+  G: gravel
+  C: white_concrete_powder
+  r: repeater[facing=west]
+  W: lime_wool
+  L: {name: lamp, block: redstone_lamp}
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ......
+    ======
+  1: |
+    aPw...
+    aPt...
+    aPo...
+    aPi...
+    aPm...
+    aPh...
+    aPs...
+    aPg...
+    aPc...
+    aPq...
+    aPS...
+    aPG...
+    aPC...
+    ......
+    brWL..
+tests:
+- name: pushed and pulled back
+  steps:
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~3 ~1 ~0 lime_wool if block ~3 ~1 ~1 orange_terracotta if block ~3 ~1 ~2 iron_ore if block ~3 ~1 ~3 infested_stone if block ~3 ~1 ~4 mud if block ~3 ~1 ~5 hay_block if block ~3 ~1 ~6 soul_sand
+  - check: if block ~3 ~1 ~7 lime_glazed_terracotta if block ~3 ~1 ~8 white_carpet if block ~3 ~1 ~9 iron_chain if block ~3 ~1 ~10 sand if block ~3 ~1 ~11 gravel if block ~3 ~1 ~12 white_concrete_powder
+  - wait: 10
+  - check: if block ~3 ~1 ~10 sand if block ~3 ~1 ~11 gravel if block ~3 ~1 ~12 white_concrete_powder
+  - drive: {a: 0}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 lime_wool if block ~2 ~1 ~1 orange_terracotta if block ~2 ~1 ~2 iron_ore if block ~2 ~1 ~3 infested_stone if block ~2 ~1 ~4 mud if block ~2 ~1 ~5 hay_block if block ~2 ~1 ~6 soul_sand
+  - check: if block ~3 ~1 ~7 lime_glazed_terracotta if block ~2 ~1 ~7 air if block ~2 ~1 ~8 white_carpet if block ~2 ~1 ~9 iron_chain if block ~2 ~1 ~10 sand if block ~2 ~1 ~11 gravel if block ~2 ~1 ~12 white_concrete_powder
+  - wait: 10
+  - check: if block ~2 ~1 ~10 sand if block ~2 ~1 ~11 gravel if block ~2 ~1 ~12 white_concrete_powder
+- name: wool is a conductor
+  steps:
+  - expect: {lamp: 0}
+  - drive: {b: 1}
+  - wait: 3
+  - expect: {lamp: 1}
+  - drive: {b: 0}
+  - wait: 6
+  - expect: {lamp: 0}

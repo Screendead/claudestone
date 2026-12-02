@@ -45,6 +45,23 @@ PAYLOADS["rails"] = [b for b in PAYLOADS["full"] if b != "target"] + ["powered_r
 RAILS = ["powered_rail", "powered_rail", "activator_rail", "rail", "detector_rail"]
 SOLIDS["inputs"], PAYLOADS["inputs"] = SOLIDS["full"], PAYLOADS["full"]
 SOLIDS["sculk"], PAYLOADS["sculk"] = SOLIDS["full"] + ["white_wool", "amethyst_block"], PAYLOADS["full"] + ["white_wool"]
+# The plain profile adds blocks with no redstone role of their own: plain solids, shapes that
+# follow their neighbours, blocks that break when pushed or when their support goes, blocks
+# that fall, and heads that take power.
+PLAIN = ["lime_wool", "orange_terracotta", "soul_sand", "mud", "iron_ore", "tinted_glass", "glowstone", "hay_block",
+         "crying_obsidian", "podzol", "red_mushroom_block", "oak_fence", "nether_brick_fence", "cobblestone_wall",
+         "glass_pane", "iron_bars", "smooth_stone_slab[type=top]", "smooth_stone_slab[type=bottom]",
+         "lime_glazed_terracotta[facing=north]", "white_carpet", "skeleton_skull"]
+# Target blocks are left out: the simulator does not port them, so they would refuse the case.
+SOLIDS["plain"] = [b for b in SOLIDS["full"] if b != "target"] + PLAIN + ["stairs"] * 2
+PAYLOADS["plain"] = [b for b in PAYLOADS["full"] if b != "target"] + PLAIN + ["stairs", "torch", "lantern",
+                                                                            "scaffolding[distance=0]"]
+# On top of a solid, besides dust and diodes. Blocks that fall only here, where they stand at
+# first, and an obsidian floor under the core keeps a falling block, an entity no shell sees,
+# out of the cases below.
+ON_TOP = ["white_carpet", "torch", "lantern", "poppy", "oak_sign", "white_banner", "skeleton_skull", "sand", "gravel",
+          "white_concrete_powder", "dragon_egg", "stairs", "oak_fence", "cobblestone_wall", "glass_pane", "scaffolding[distance=0]"]
+PROFILES = ("full", "basic", "inputs", "actuators", "sculk", "rails", "rail_floor", "plain")
 PULSES = (1, 2, 3, 4, 6, 10, 20)
 WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove", "poplar", "bamboo",
          "crimson", "warped"]
@@ -55,6 +72,12 @@ RODS = ["waxed_lightning_rod", "waxed_exposed_lightning_rod", "waxed_weathered_l
 FAMILY = ("inputs", "sculk")
 # Slots skipped between cases: along the wall, up, across.
 STRIDE = {"inputs": (3, 1, 1), "sculk": (3, 2, 3)}
+SOLIDS["containers"] = ["stone", "smooth_stone", "glass", "obsidian", "barrel[facing=up]", "redstone_lamp"]
+PAYLOADS["containers"] = ["stone", "redstone_block", "glass", "obsidian", "barrel", "white_shulker_box", "hopper"]
+# Items by stack size (none is cooked or burnt), and what a composter takes at any level.
+ITEMS = [("redstone", 64), ("cobblestone", 64), ("ender_pearl", 16), ("snowball", 16), ("diamond_sword", 1), ("shears", 1)]
+SLOTS = {"chest": 27, "trapped_chest": 27, "barrel": 27, "white_shulker_box": 27, "hopper": 5, "dropper": 9,
+         "dispenser": 9, "furnace": 3, "smoker": 3, "decorated_pot": 1}
 
 
 class Plane:
@@ -85,20 +108,96 @@ class Plane:
             return f"{block}[shape={self.flat()}]"
         if block == "observer":
             return f"observer[facing={self.facing()}]"
+        if block == "stairs":
+            return (f"{self.rng.choice(['stone_stairs', 'oak_stairs'])}[facing={self.rng.choice(['north', 'south', 'east', 'west'])},"
+                    f"half={self.rng.choice(['top', 'bottom'])}]")
         if block == "oak_fence_gate":
             return f"oak_fence_gate[facing={self.facing(True)}]"
         if block == "iron_door":
             return f"iron_door[facing={self.facing(True)},half={self.rng.choice(['lower', 'upper'])}]"
         if block == "bell":
             return f"bell[facing={self.facing(True)},attachment={self.rng.choice(['floor', 'ceiling'])}]"
+        if block in ("barrel", "white_shulker_box"):
+            return f"{block}[facing={self.facing()}]" + self.items(block, 0.5)
+        if block == "hopper":
+            return self.hopper()
         return block
+
+    def items(self, block: str, empty: float = 0.3, slots: int | None = None) -> str:
+        """Random contents: a few stacks of one stack class, in random slots."""
+        name = block.split("[")[0]
+        n = SLOTS[name] if slots is None else slots
+        if self.rng.random() < empty:
+            return ""
+        item, k = self.rng.choice(ITEMS)
+        if name in ("furnace", "smoker"):
+            item, k = self.rng.choice([("redstone", 64), ("ender_pearl", 16), ("diamond_sword", 1)])
+        chosen = sorted(self.rng.sample(range(n), self.rng.randint(1, min(n, 4))))
+        if name == "decorated_pot":
+            return f'{{item:{{id:"minecraft:{item}",count:{self.rng.randint(1, k)}}}}}'
+        return "{Items:[" + ",".join(f'{{Slot:{s}b,id:"minecraft:{item}",count:{self.rng.randint(1, k)}}}' for s in chosen) + "]}"
+
+    def hopper(self) -> str:
+        facing = self.rng.choice(["down", *AXIS[self.wall]])
+        return f"hopper[facing={facing},enabled=true]" + self.items("hopper", 0.4)
+
+    def containers(self) -> None:
+        """Containers in the plane, comparators reading them, hoppers feeding them, droppers
+        moving one item into them, and composters fed with pumpkin pie."""
+        along = AXIS[self.wall]
+        for _ in range(self.rng.randint(2, 6)):
+            if (p := self.spot()) is None:
+                return
+            kind = self.rng.choices(["hopper", "dropper", "container", "composter", "crafter"], [5, 2, 4, 1, 1])[0]
+            if kind == "hopper":
+                self.cells[p] = self.hopper()
+            elif kind == "dropper":
+                # It faces a container that nothing can break: an item it spat would be an
+                # entity, and could land in another case's hopper.
+                facing = self.facing()
+                q = (p[0] + self.dirs[facing][0], p[1] + self.dirs[facing][1])
+                if not self.free(*q):
+                    continue
+                item, k = self.rng.choice(ITEMS)
+                stack = f'{{Items:[{{Slot:{self.rng.randrange(9)}b,id:"minecraft:{item}",count:{self.rng.randint(1, min(k, 8))}}}]}}'
+                self.cells[p] = f"dropper[facing={facing}]" + (stack if self.rng.random() < 0.8 else "")
+                self.cells[q] = self.rng.choice(["barrel[facing=up]", "chest[facing=north]", "hopper[facing=down]"])
+            elif kind == "composter":
+                self.cells[p] = f"composter[level={self.rng.randint(0, 8)}]"
+            elif kind == "crafter":
+                # Every slot disabled: it never holds a recipe, so never spits a result.
+                self.cells[p] = (f"crafter[orientation={self.rng.choice(['north_up', 'up_east', 'down_east'])}]"
+                                 "{disabled_slots:[I;0,1,2,3,4,5,6,7,8]}")
+            else:
+                name = self.rng.choice(["chest", "trapped_chest", "barrel", "white_shulker_box", "furnace", "smoker",
+                                        "decorated_pot", "dispenser"])
+                state = {"chest": f"chest[facing={self.rng.choice(['north', 'south', 'east', 'west'])}]",
+                         "trapped_chest": "trapped_chest[facing=north]", "barrel": f"barrel[facing={self.facing()}]",
+                         "white_shulker_box": f"white_shulker_box[facing={self.facing()}]",
+                         "furnace": "furnace[facing=north]", "smoker": "smoker[facing=south]",
+                         "decorated_pot": "decorated_pot[facing=north]", "dispenser": f"dispenser[facing={self.facing()}]"}[name]
+                # A dispenser's item would leave as an entity: it stays empty.
+                self.cells[p] = state + ("" if name == "dispenser" else self.items(name, 0.25))
+            # Something to fill it from above, and a comparator reading it beside, on a floor.
+            above = (p[0], p[1] + 1)
+            if self.free(*above) and self.rng.random() < 0.4:
+                self.cells[above] = self.hopper() if self.rng.random() < 0.6 else "barrel[facing=down]" + self.items("barrel", 0.2)
+            side = self.rng.choice([-1, 1])
+            c, o = (p[0] + side, p[1]), (p[0] + 2 * side, p[1])
+            if self.free(*c) and self.free(*o) and self.rng.random() < 0.7:
+                facing = along[1] if side == 1 else along[0]
+                self.cells[c] = f"comparator[facing={facing},mode={self.rng.choice(['compare', 'subtract'])}]"
+                self.cells[o] = "redstone_wire"
+                for q in ((c[0], c[1] - 1), (o[0], o[1] - 1)):
+                    if self.free(*q):
+                        self.cells[q] = "smooth_stone"
 
     def floors(self) -> None:
         for _ in range(self.rng.randint(2, 4)):
             b, a0, n = self.rng.randrange(CORE[1] - 1), self.rng.randrange(CORE[0] - 1), self.rng.randint(2, 6)
             for a in range(a0, min(a0 + n, CORE[0])):
                 if self.free(a, b):
-                    self.cells[(a, b)] = self.rng.choice(SOLIDS[self.profile])
+                    self.cells[(a, b)] = self.oriented(self.rng.choice(SOLIDS[self.profile]))
 
     def surface(self) -> None:
         """Dust, diodes and torches on top of what is there."""
@@ -107,7 +206,11 @@ class Plane:
         for (a, b) in sorted(self.cells):
             if not self.free(a, b + 1) or "[" in self.cells[(a, b)] or self.rng.random() < 0.35:
                 continue
-            kind = self.rng.choices(["dust", "repeater", "comparator", "torch"], [5, 3, 1 if self.profile != "basic" else 0, 1])[0]
+            kind = self.rng.choices(["dust", "repeater", "comparator", "torch", "plain"],
+                                    [5, 3, 0 if self.profile == "basic" else 1, 1, 4 if self.profile == "plain" else 0])[0]
+            if kind == "plain":
+                self.cells[(a, b + 1)] = self.oriented(self.rng.choice(ON_TOP))
+                continue
             self.cells[(a, b + 1)] = {
                 "dust": "redstone_wire" + self.rng.choice(shapes),
                 "repeater": f"repeater[facing={self.facing(True)},delay={self.rng.randint(1, 4)}]",
@@ -134,7 +237,7 @@ class Plane:
             self.cells[(a, b + 1)] = f"{kind}[shape={shape}{powered}]"
 
     def pistons(self) -> None:
-        for _ in range(self.rng.randint(1, 4)):
+        for _ in range(self.rng.randint(0, 2) if self.profile == "containers" else self.rng.randint(1, 4)):
             if (p := self.spot()) is None:
                 return
             facing = self.facing()
@@ -155,8 +258,12 @@ class Plane:
         parts = [f"redstone_wall_torch[facing={self.facing(True)}]", "redstone_block"]
         if self.profile != "basic":
             parts += [f"observer[facing={self.facing()}]", f"observer[facing={self.facing()}]", "note_block",
-                      *(["target"] if self.profile != "rails" else []),
+                      *{"rails": [], "plain": ["glowstone"]}.get(self.profile, ["target"]),
                       f"iron_trapdoor[facing={self.facing(True)},half={self.rng.choice(['top', 'bottom'])}]"]
+        if self.profile == "plain":
+            side = self.facing(True)
+            parts += [f"wall_torch[facing={side}]", f"ladder[facing={side}]", f"oak_wall_sign[facing={side}]",
+                      f"skeleton_wall_skull[facing={side}]", "lantern[hanging=true]", "dirt_path"]
         for _ in range(self.rng.randint(0, 3)):
             if (p := self.spot()) is not None:
                 self.cells[p] = self.rng.choice(parts)
@@ -296,7 +403,8 @@ class Plane:
 
     def inputs(self, ticks: int) -> list[tuple[int, tuple[int, int], str]]:
         beside = sorted({(a + da, b + db) for (a, b) in self.cells for da, db in self.dirs.values()
-                         if (a + da, b + db) not in self.cells})
+                         if (a + da, b + db) not in self.cells
+                         and -MARGIN <= a + da < CORE[0] + MARGIN and -MARGIN <= b + db < CORE[1] + MARGIN})
         out = []
         for cell in self.rng.sample(beside, min(len(beside), self.rng.randint(1, 3))):
             t = self.rng.randint(1, 12)
@@ -318,11 +426,16 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
     if profile == "sculk":
         plane.sensors()
     plane.floors()
+    if profile == "containers":
+        plane.containers()
     plane.pistons()
     if profile == "rails":
         plane.rails()
     plane.surface()
     plane.extras()
+    if profile == "plain":
+        for a in range(-MARGIN, CORE[0] + MARGIN):
+            plane.cells[(a, -1)] = "obsidian"
     if profile in FAMILY:
         plane.attachments()
     if profile == "actuators":

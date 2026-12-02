@@ -31,26 +31,47 @@ impl Sim {
         Ok(setblock(&mut self.level, pos(p), &b, strict))
     }
 
-    /// `setblock` with the block-entity NBT the specs use: a comparator's OutputSignal, a
-    /// dispenser's one item ("water_bucket" or "bucket").
-    #[pyo3(signature = (p, block, strict=false, output=None, item=None))]
-    fn setblock_nbt(&mut self, p: (i32, i32, i32), block: &str, strict: bool, output: Option<i32>, item: Option<&str>) -> PyResult<bool> {
+    /// `setblock` with block-entity NBT; a ValueError names NBT the simulator does not model.
+    #[pyo3(signature = (p, block, nbt, strict=false))]
+    fn setblock_nbt(&mut self, p: (i32, i32, i32), block: &str, nbt: &str, strict: bool) -> PyResult<bool> {
         let b = BlockInput::parse(block.trim_start_matches("minecraft:"))
             .ok_or_else(|| PyValueError::new_err(format!("unknown block state {block}")))?;
-        let item = match item {
-            None => None,
-            Some("water_bucket") => Some(crate::level::ITEM_WATER_BUCKET),
-            Some("bucket") => Some(crate::level::ITEM_BUCKET),
-            Some(other) => return Err(PyValueError::new_err(format!("item not modelled: {other}"))),
-        };
-        Ok(crate::commands::setblock_with(&mut self.level, pos(p), &b, strict, |level, be| {
-            if let Some(o) = output {
-                level.be_arena[be].output = o;
-            }
-            if let Some(i) = item {
-                level.be_arena[be].item = i;
-            }
-        }))
+        let v = crate::nbt::parse(nbt).map_err(|e| PyValueError::new_err(format!("NBT not modelled: {nbt}: {e}")))?;
+        crate::commands::setblock_nbt(&mut self.level, pos(p), &b, strict, &v).map_err(|e| PyValueError::new_err(format!("NBT not modelled: {e}")))
+    }
+
+    /// The block entity's data as `data get` sees it (saveWithoutMetadata), as SNBT; None when
+    /// there is no block entity, a ValueError when its data is not modelled.
+    fn be_nbt(&mut self, p: (i32, i32, i32)) -> PyResult<Option<String>> {
+        let Some(be) = self.level.get_block_entity(pos(p)) else { return Ok(None) };
+        match crate::commands::be_save(&self.level, be) {
+            Some(v) => Ok(Some(crate::nbt::to_snbt(&v))),
+            None => Err(PyValueError::new_err(format!("block-entity data of {} not modelled", self.level.be_arena[be].state.block().name()))),
+        }
+    }
+
+    /// BlockDataAccessor.setData: load the data, then setChanged.
+    fn be_load(&mut self, p: (i32, i32, i32), nbt: &str) -> PyResult<()> {
+        let v = crate::nbt::parse(nbt).map_err(|e| PyValueError::new_err(format!("NBT not modelled: {nbt}: {e}")))?;
+        let be = self.level.get_block_entity(pos(p)).ok_or_else(|| PyValueError::new_err("no block entity"))?;
+        crate::commands::be_load(&mut self.level, be, &v).map_err(|e| PyValueError::new_err(format!("NBT not modelled: {e}")))?;
+        crate::blocks::inventory::set_changed_be(&mut self.level, be);
+        Ok(())
+    }
+
+    /// `item replace block <pos> container.<slot> with <item> <count>`.
+    fn item_replace(&mut self, p: (i32, i32, i32), slot: usize, item: &str, count: i32) -> PyResult<()> {
+        crate::blocks::inventory::item_replace(&mut self.level, pos(p), slot, item, count).map_err(PyValueError::new_err)
+    }
+
+    /// Whether a block dropped an item entity (none exist otherwise: what would spawn one is refused).
+    fn items_dropped(&self) -> bool {
+        self.level.items_dropped
+    }
+
+    /// The block_drops gamerule (the differential harness turns it off).
+    fn set_block_drops(&mut self, on: bool) {
+        self.level.block_drops = on;
     }
 
     /// `setblock` of a command block with its NBT: a command that is empty or "Searge" (any

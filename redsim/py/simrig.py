@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import nbtpath  # noqa: E402
 import redsim  # noqa: E402
 from redstone.build import Build  # noqa: E402
 from redstone.harness import BUTTON_TICKS, FLUSH_TICKS, PLAIN_SUPPORTS, _checks, attached_to, format_state, parse_state, signal  # noqa: E402
@@ -80,18 +81,6 @@ def _nbt_subset(want, have) -> bool:
     if want[0] == "s" or have[0] == "s":
         return False
     return want[0] == have[0] and want[1] == have[1]
-
-
-def _block_entity(nbt: str) -> dict:
-    """The block-entity NBT the simulator models: a comparator's OutputSignal, or one item in a
-    dispenser's slot 0."""
-    m = re.fullmatch(r"\{OutputSignal:(\d+)\}", nbt)
-    if m:
-        return {"output": int(m.group(1))}
-    m = re.fullmatch(r'\{Items:\[\{Slot:0b,id:"minecraft:(water_bucket|bucket)",count:1\}\]\}', nbt)
-    if m:
-        return {"item": m.group(1)}
-    raise Unsupported(f"NBT not modelled: {nbt}")
 
 
 SENSORS = {"sculk_sensor", "calibrated_sculk_sensor"}
@@ -212,7 +201,10 @@ class SimRig:
             if nbt and parse_state(block)[0].removeprefix("minecraft:") in COMMAND_BLOCKS:
                 ok = self.sim.setblock_command(rel(1), block, strict, **_command_block("{" + nbt))
             elif nbt:
-                ok = self.sim.setblock_nbt(rel(1), block, strict, **_block_entity("{" + nbt))
+                try:
+                    ok = self.sim.setblock_nbt(rel(1), block, "{" + nbt, strict)
+                except ValueError as e:
+                    raise Unsupported(str(e)) from None
             else:
                 ok = self.sim.setblock(rel(1), block, strict)
             return ok, "Changed the block" if ok else "Could not set the block"
@@ -227,31 +219,137 @@ class SimRig:
                 raise Unsupported(f"command not modelled: {command}")
             n = self.sim.clone(rel(1), rel(4), rel(7), masked, mode, strict)
             return (n is not None), f"Successfully cloned {n} block(s)" if n else "No blocks were cloned"
+        if t[:3] == ["item", "replace", "block"] and t[6].startswith("container.") and t[7] == "with" and len(t) <= 10:
+            if "{" in t[8] or "[" in t[8]:
+                raise Unsupported(f"command not modelled: {command}")
+            x, y, z = rel(3)
+            try:
+                self.sim.item_replace((x, y, z), int(t[6].split(".")[1]), t[8], int(t[9]) if len(t) == 10 else 1)
+            except ValueError as e:
+                if str(e) == "not a container":
+                    return False, f"Target position {x}, {y}, {z} is not a container"
+                raise Unsupported(str(e)) from None
+            return True, f"Replaced a slot at {x}, {y}, {z}"
+        if t[0] == "data" and t[2] == "block" and not (t[1] == "get" and t[6:] == ["progress"]):
+            return self._data(rel(3), t[1], " ".join(t[6:]), command)
         if t[:2] == ["data", "get"] and t[2] == "block" and t[6:] == ["progress"]:
             x, y, z = rel(3)
             v = self.sim.piston_progress((x, y, z))
             if v is None:
                 return False, "The target block is not a block entity"
             return True, f"{x}, {y}, {z} has the following block data: {v!r}f"
+        if t[0] == "positioned" and len(t) > 5 and t[4] in ("if", "unless") and t[5] == "entity":
+            t = t[4:]  # only an item selector follows, which needs no position
+        if t[0] in ("if", "unless") and t[1] == "entity" and re.search(r"\btype=(minecraft:)?item\b", t[2]):
+            # No item entity exists unless a block dropped one: whatever else would spawn one is refused.
+            if self.sim.items_dropped():
+                raise Unsupported(f"command not modelled: {command}")
+            if t[0] == "if":
+                return False, "Test failed"
+            if len(t) == 3:
+                return True, "Test passed"
+            if t[3] == "run":
+                return self._local(" ".join(t[4:]))
+            raise Unsupported(f"command not modelled: {command}")
         if t[0] in ("if", "unless"):
             # A chain of `if|unless block <x y z> <predicate>` clauses, optionally then `run ...`.
             i = 0
+            count = None
             while i < len(t) and t[i] in ("if", "unless"):
                 if t[i + 1:i + 3] == ["data", "block"]:
-                    if self._data_matches(rel(i + 3), t[i + 6]) != (t[i] == "if"):
+                    pos = rel(i + 3)
+                    found = (int(self._data_matches(pos, t[i + 6])) if self.sim.sculk_frequency(pos) is not None
+                             else self._data_count(pos, t[i + 6]))
+                    if (found > 0) != (t[i] == "if"):
                         return False, "Test failed"
+                    count = found if t[i] == "if" else 1
                     i += 7
                     continue
                 if t[i + 1] != "block":
                     raise Unsupported(f"command not modelled: {command}")
                 if self._matches(rel(i + 2), t[i + 5]) != (t[i] == "if"):
                     return False, "Test failed"
+                count = None
                 i += 6
+            if i == len(t) and count is not None:
+                return True, f"Test passed. Count: {count}"
             if i == len(t):
                 return True, "Test passed"
             if t[i] == "run":
                 return self._local(" ".join(t[i + 1:]))
         raise Unsupported(f"command not modelled: {command}")
+
+    def _be(self, pos):
+        """The block entity's data as a tag, or None when there is none."""
+        try:
+            text = self.sim.be_nbt(pos)
+        except ValueError as e:
+            raise Unsupported(str(e)) from None
+        return None if text is None else nbtpath.parse(text)
+
+    def _data_count(self, pos, path: str) -> int:
+        """ExecuteCommand's `if data block`: how many tags the path selects."""
+        tag = self._be(pos)
+        if tag is None:
+            return 0
+        try:
+            return len(nbtpath.select(nbtpath.path(path), tag))
+        except nbtpath.PathError as e:
+            raise Unsupported(str(e)) from None
+
+    def _data(self, pos, op: str, rest: str, command: str) -> tuple[bool, str]:
+        """`data get|merge|remove|modify block <pos> ...` (DataCommands, BlockDataAccessor)."""
+        tag = self._be(pos)
+        if tag is None:
+            return False, "The target block is not a block entity"
+        where = ", ".join(map(str, pos))
+        modified = f"Modified block data of {where}"
+        try:
+            if op == "get":
+                if not rest:
+                    raise Unsupported(f"command not modelled: {command}")  # needs the metadata keys
+                found = nbtpath.select(nbtpath.path(rest), tag)
+                if not found:
+                    return False, f"Found no elements matching {rest}"
+                if len(found) > 1:
+                    return False, "Only one NBT element allowed, but found multiple"
+                return True, f"{where} has the following block data: {nbtpath.pretty(found[0][2])}"
+            new = nbtpath.copy(tag)
+            if op == "merge":
+                nbtpath.merge(new, nbtpath.parse(rest))
+                if nbtpath.same(new, tag):
+                    return False, "Nothing changed. The specified properties already have these values"
+            elif op == "remove":
+                if nbtpath.remove(nbtpath.path(rest), new) == 0:
+                    return False, f"Found no elements matching {rest}"
+            elif op == "modify":
+                m = re.fullmatch(r"(\S+) (append|set) value (.+)", rest)
+                if not m:
+                    raise Unsupported(f"command not modelled: {command}")
+                value = nbtpath.parse(m.group(3))
+                found = nbtpath.select(nbtpath.path(m.group(1)), new)
+                if not found:
+                    return False, f"Found no elements matching {m.group(1)}"
+                for parent, key, t in found:
+                    if m.group(2) == "append":
+                        if isinstance(t, dict) or t[0] != "list":
+                            raise Unsupported(f"command not modelled: {command}")
+                        t[1].append(value)
+                    elif isinstance(parent, dict) or (parent is not None and parent[0] == "list"):
+                        (parent if isinstance(parent, dict) else parent[1])[key] = value
+                    else:
+                        raise Unsupported(f"command not modelled: {command}")
+                if nbtpath.same(new, tag):
+                    return False, "Nothing changed. The specified properties already have these values"
+            else:
+                raise Unsupported(f"command not modelled: {command}")
+        except nbtpath.PathError as e:
+            raise Unsupported(str(e)) from None
+        try:
+            self.sim.be_load(pos, nbtpath.to_snbt(new))
+        except ValueError as e:
+            raise Unsupported(str(e)) from None
+        return True, modified
 
     def _data_matches(self, pos, nbt: str) -> bool:
         """`if data block <pos> <nbt>`: the block-entity NBT redsim models, a sculk sensor's frequency."""
@@ -272,7 +370,13 @@ class SimRig:
         if data is None:
             if parse_state(block)[0].removeprefix("minecraft:") == "moving_piston":
                 return False
-            raise Unsupported(f"block entity data of {block} is not modelled")
+            tag = self._be(pos)  # BlockPredicateArgument: compareNbt against the entity's data
+            if tag is None:
+                return False
+            try:
+                return nbtpath.subset(nbtpath.parse(nbt), tag)
+            except (nbtpath.PathError, AssertionError, IndexError) as e:
+                raise Unsupported(f"NBT not modelled: {nbt}: {e}") from None
         moved, default, facing, extending, source, progress = data
         name, props = parse_state(moved)
         name = "minecraft:" + name.removeprefix("minecraft:")

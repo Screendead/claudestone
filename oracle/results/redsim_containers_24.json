@@ -1,0 +1,19 @@
+{
+ "buckets": {},
+ "cells": 36000,
+ "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
+ "profile": "containers",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a furnace given something it cooks": 1,
+  "unsupported: simulator refused: not implemented: a hopper that may pick up a droppe": 1
+ },
+ "refused": 2,
+ "same": 248,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 24,
+ "server_s": 47.4
+}

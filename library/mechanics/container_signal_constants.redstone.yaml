@@ -1,0 +1,231 @@
+name: container_signal_constants
+description: 'What a comparator reads from block entities and states without a fullness: a jukebox''s disc, a lectern''s page of its book, a chiseled bookshelf''s last slot, a crafter''s filled or disabled slots, a decorated pot''s one stack, a copper golem statue''s pose, an end portal frame''s eye, a respawn anchor''s charges and a beehive''s honey.'
+traits: [analog, comparator_based, pistonless, entityless, flat]
+palette:
+  '.': 'air'
+  '=': 'smooth_stone'
+  c: 'comparator[facing=west]'
+  '-': 'redstone_wire'
+  α: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_13",count:1}}'
+  β: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_cat",count:1}}'
+  γ: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_blocks",count:1}}'
+  δ: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_chirp",count:1}}'
+  ε: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_far",count:1}}'
+  ζ: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_mall",count:1}}'
+  η: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_mellohi",count:1}}'
+  θ: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_bounce",count:1}}'
+  ι: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_lava_chicken",count:1}}'
+  κ: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_ward",count:1}}'
+  λ: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_creator_music_box",count:1}}'
+  μ: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_creator",count:1}}'
+  ν: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_pigstep",count:1}}'
+  ξ: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_otherside",count:1}}'
+  ο: 'jukebox[has_record=true]{RecordItem:{id:"minecraft:music_disc_5",count:1}}'
+  π: 'jukebox'
+  ρ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:0}'
+  ς: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:1}'
+  σ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:2}'
+  τ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:3}'
+  υ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:4}'
+  φ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:5}'
+  χ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:6}'
+  ψ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:7}'
+  ω: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:8}'
+  Α: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:9}'
+  Β: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:10}'
+  Γ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:11}'
+  Δ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:12}'
+  Ε: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:13}'
+  Ζ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:14}'
+  Η: 'lectern[facing=north,has_book=false]'
+  Θ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0"]}}},Page:0}'
+  Ι: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:[]}}},Page:0}'
+  Κ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9"]}}},Page:5}'
+  Λ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9"]}}},Page:9}'
+  Μ: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1"]}}},Page:1}'
+  Ν: 'lectern[facing=north,has_book=true]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2"]}}},Page:1}'
+  Ξ: 'lectern[facing=north,has_book=false]{Book:{id:"minecraft:writable_book",count:1,components:{"minecraft:writable_book_content":{pages:["p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13","p14"]}}},Page:7}'
+  Ο: 'chiseled_bookshelf[facing=north]{last_interacted_slot:-1}'
+  Π: 'chiseled_bookshelf[facing=north]{last_interacted_slot:0}'
+  Ρ: 'chiseled_bookshelf[facing=north]{last_interacted_slot:1}'
+  Σ: 'chiseled_bookshelf[facing=north]{last_interacted_slot:2}'
+  Τ: 'chiseled_bookshelf[facing=north]{last_interacted_slot:3}'
+  Υ: 'chiseled_bookshelf[facing=north]{last_interacted_slot:4}'
+  Φ: 'chiseled_bookshelf[facing=north]{last_interacted_slot:5}'
+  Χ: 'waxed_copper_golem_statue[facing=north,copper_golem_pose=standing]'
+  Ψ: 'waxed_copper_golem_statue[facing=north,copper_golem_pose=sitting]'
+  Ω: 'waxed_copper_golem_statue[facing=north,copper_golem_pose=running]'
+  а: 'waxed_copper_golem_statue[facing=north,copper_golem_pose=star]'
+  б: 'end_portal_frame[facing=north,eye=true]'
+  в: 'end_portal_frame[facing=north,eye=false]'
+  г: 'respawn_anchor[charges=0]'
+  д: 'respawn_anchor[charges=1]'
+  е: 'respawn_anchor[charges=2]'
+  ж: 'respawn_anchor[charges=3]'
+  з: 'respawn_anchor[charges=4]'
+  и: 'beehive[facing=north,honey_level=0]'
+  й: 'beehive[facing=north,honey_level=3]'
+  к: 'beehive[facing=north,honey_level=5]'
+  л: 'bee_nest[facing=north,honey_level=4]'
+  м: 'crafter{Items:[]}'
+  н: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1}]}'
+  о: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1},{Slot:1b,id:"minecraft:stick",count:2}]}'
+  п: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1},{Slot:1b,id:"minecraft:stick",count:2},{Slot:2b,id:"minecraft:stick",count:3}]}'
+  р: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1},{Slot:1b,id:"minecraft:stick",count:2},{Slot:2b,id:"minecraft:stick",count:3},{Slot:3b,id:"minecraft:stick",count:4}]}'
+  с: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1},{Slot:1b,id:"minecraft:stick",count:2},{Slot:2b,id:"minecraft:stick",count:3},{Slot:3b,id:"minecraft:stick",count:4},{Slot:4b,id:"minecraft:stick",count:5}]}'
+  т: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1},{Slot:1b,id:"minecraft:stick",count:2},{Slot:2b,id:"minecraft:stick",count:3},{Slot:3b,id:"minecraft:stick",count:4},{Slot:4b,id:"minecraft:stick",count:5},{Slot:5b,id:"minecraft:stick",count:6}]}'
+  у: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1},{Slot:1b,id:"minecraft:stick",count:2},{Slot:2b,id:"minecraft:stick",count:3},{Slot:3b,id:"minecraft:stick",count:4},{Slot:4b,id:"minecraft:stick",count:5},{Slot:5b,id:"minecraft:stick",count:6},{Slot:6b,id:"minecraft:stick",count:7}]}'
+  ф: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1},{Slot:1b,id:"minecraft:stick",count:2},{Slot:2b,id:"minecraft:stick",count:3},{Slot:3b,id:"minecraft:stick",count:4},{Slot:4b,id:"minecraft:stick",count:5},{Slot:5b,id:"minecraft:stick",count:6},{Slot:6b,id:"minecraft:stick",count:7},{Slot:7b,id:"minecraft:stick",count:8}]}'
+  х: 'crafter{Items:[{Slot:0b,id:"minecraft:stick",count:1},{Slot:1b,id:"minecraft:stick",count:2},{Slot:2b,id:"minecraft:stick",count:3},{Slot:3b,id:"minecraft:stick",count:4},{Slot:4b,id:"minecraft:stick",count:5},{Slot:5b,id:"minecraft:stick",count:6},{Slot:6b,id:"minecraft:stick",count:7},{Slot:7b,id:"minecraft:stick",count:8},{Slot:8b,id:"minecraft:stick",count:9}]}'
+  ц: 'crafter{disabled_slots:[I;0,4,8]}'
+  ч: 'crafter{Items:[{Slot:1b,id:"minecraft:stick",count:1}],disabled_slots:[I;0,1,2]}'
+  ш: 'decorated_pot[facing=north]{item:{id:"minecraft:redstone",count:1}}'
+  щ: 'decorated_pot[facing=north]{item:{id:"minecraft:redstone",count:5}}'
+  ъ: 'decorated_pot[facing=north]{item:{id:"minecraft:redstone",count:64}}'
+layers:
+  0: |
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+    ====================
+  1: |
+    αc-.ρc-.Θc-.Χc-.мc-.
+    ....................
+    βc-.ςc-.Ιc-.Ψc-.нc-.
+    ....................
+    γc-.σc-.Κc-.Ωc-.оc-.
+    ....................
+    δc-.τc-.Λc-.аc-.пc-.
+    ....................
+    εc-.υc-.Μc-.бc-.рc-.
+    ....................
+    ζc-.φc-.Νc-.вc-.сc-.
+    ....................
+    ηc-.χc-.Ξc-.гc-.тc-.
+    ....................
+    θc-.ψc-.Οc-.дc-.уc-.
+    ....................
+    ιc-.ωc-.Πc-.еc-.фc-.
+    ....................
+    κc-.Αc-.Ρc-.жc-.хc-.
+    ....................
+    λc-.Βc-.Σc-.зc-.цc-.
+    ....................
+    μc-.Γc-.Τc-.иc-.чc-.
+    ....................
+    νc-.Δc-.Υc-.йc-.шc-.
+    ....................
+    ξc-.Εc-.Φc-.кc-.щc-.
+    ....................
+    οc-.Ζc-.....лc-.ъc-.
+    ....................
+    πc-.Ηc-.............
+    ....................
+tests:
+- name: each block's reading
+  steps:
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=1]
+  - check: if block ~2 ~1 ~2 redstone_wire[power=2]
+  - check: if block ~2 ~1 ~4 redstone_wire[power=3]
+  - check: if block ~2 ~1 ~6 redstone_wire[power=4]
+  - check: if block ~2 ~1 ~8 redstone_wire[power=5]
+  - check: if block ~2 ~1 ~10 redstone_wire[power=6]
+  - check: if block ~2 ~1 ~12 redstone_wire[power=7]
+  - check: if block ~2 ~1 ~14 redstone_wire[power=8]
+  - check: if block ~2 ~1 ~16 redstone_wire[power=9]
+  - check: if block ~2 ~1 ~18 redstone_wire[power=10]
+  - check: if block ~2 ~1 ~20 redstone_wire[power=11]
+  - check: if block ~2 ~1 ~22 redstone_wire[power=12]
+  - check: if block ~2 ~1 ~24 redstone_wire[power=13]
+  - check: if block ~2 ~1 ~26 redstone_wire[power=14]
+  - check: if block ~2 ~1 ~28 redstone_wire[power=15]
+  - check: if block ~2 ~1 ~30 redstone_wire[power=0]
+  - check: if block ~6 ~1 ~0 redstone_wire[power=1]
+  - check: if block ~6 ~1 ~2 redstone_wire[power=2]
+  - check: if block ~6 ~1 ~4 redstone_wire[power=3]
+  - check: if block ~6 ~1 ~6 redstone_wire[power=4]
+  - check: if block ~6 ~1 ~8 redstone_wire[power=5]
+  - check: if block ~6 ~1 ~10 redstone_wire[power=6]
+  - check: if block ~6 ~1 ~12 redstone_wire[power=7]
+  - check: if block ~6 ~1 ~14 redstone_wire[power=8]
+  - check: if block ~6 ~1 ~16 redstone_wire[power=9]
+  - check: if block ~6 ~1 ~18 redstone_wire[power=10]
+  - check: if block ~6 ~1 ~20 redstone_wire[power=11]
+  - check: if block ~6 ~1 ~22 redstone_wire[power=12]
+  - check: if block ~6 ~1 ~24 redstone_wire[power=13]
+  - check: if block ~6 ~1 ~26 redstone_wire[power=14]
+  - check: if block ~6 ~1 ~28 redstone_wire[power=15]
+  - check: if block ~6 ~1 ~30 redstone_wire[power=0]
+  - check: if block ~10 ~1 ~0 redstone_wire[power=15]
+  - check: if block ~10 ~1 ~2 redstone_wire[power=15]
+  - check: if block ~10 ~1 ~4 redstone_wire[power=8]
+  - check: if block ~10 ~1 ~6 redstone_wire[power=15]
+  - check: if block ~10 ~1 ~8 redstone_wire[power=15]
+  - check: if block ~10 ~1 ~10 redstone_wire[power=8]
+  - check: if block ~10 ~1 ~12 redstone_wire[power=0]
+  - check: if block ~10 ~1 ~14 redstone_wire[power=0]
+  - check: if block ~10 ~1 ~16 redstone_wire[power=1]
+  - check: if block ~10 ~1 ~18 redstone_wire[power=2]
+  - check: if block ~10 ~1 ~20 redstone_wire[power=3]
+  - check: if block ~10 ~1 ~22 redstone_wire[power=4]
+  - check: if block ~10 ~1 ~24 redstone_wire[power=5]
+  - check: if block ~10 ~1 ~26 redstone_wire[power=6]
+  - check: if block ~14 ~1 ~0 redstone_wire[power=1]
+  - check: if block ~14 ~1 ~2 redstone_wire[power=2]
+  - check: if block ~14 ~1 ~4 redstone_wire[power=3]
+  - check: if block ~14 ~1 ~6 redstone_wire[power=4]
+  - check: if block ~14 ~1 ~8 redstone_wire[power=15]
+  - check: if block ~14 ~1 ~10 redstone_wire[power=0]
+  - check: if block ~14 ~1 ~12 redstone_wire[power=0]
+  - check: if block ~14 ~1 ~14 redstone_wire[power=3]
+  - check: if block ~14 ~1 ~16 redstone_wire[power=7]
+  - check: if block ~14 ~1 ~18 redstone_wire[power=11]
+  - check: if block ~14 ~1 ~20 redstone_wire[power=15]
+  - check: if block ~14 ~1 ~22 redstone_wire[power=0]
+  - check: if block ~14 ~1 ~24 redstone_wire[power=3]
+  - check: if block ~14 ~1 ~26 redstone_wire[power=5]
+  - check: if block ~14 ~1 ~28 redstone_wire[power=4]
+  - check: if block ~18 ~1 ~0 redstone_wire[power=0]
+  - check: if block ~18 ~1 ~2 redstone_wire[power=1]
+  - check: if block ~18 ~1 ~4 redstone_wire[power=2]
+  - check: if block ~18 ~1 ~6 redstone_wire[power=3]
+  - check: if block ~18 ~1 ~8 redstone_wire[power=4]
+  - check: if block ~18 ~1 ~10 redstone_wire[power=5]
+  - check: if block ~18 ~1 ~12 redstone_wire[power=6]
+  - check: if block ~18 ~1 ~14 redstone_wire[power=7]
+  - check: if block ~18 ~1 ~16 redstone_wire[power=8]
+  - check: if block ~18 ~1 ~18 redstone_wire[power=9]
+  - check: if block ~18 ~1 ~20 redstone_wire[power=3]
+  - check: if block ~18 ~1 ~22 redstone_wire[power=3]
+  - check: if block ~18 ~1 ~24 redstone_wire[power=1]
+  - check: if block ~18 ~1 ~26 redstone_wire[power=2]
+  - check: if block ~18 ~1 ~28 redstone_wire[power=15]
