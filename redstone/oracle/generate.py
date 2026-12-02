@@ -88,14 +88,22 @@ class Plane:
             if kind == "hopper":
                 self.cells[p] = self.hopper()
             elif kind == "dropper":
+                # It faces a container that nothing can break: an item it spat would be an
+                # entity, and could land in another case's hopper.
                 facing = self.facing()
+                q = (p[0] + self.dirs[facing][0], p[1] + self.dirs[facing][1])
+                if not self.free(*q):
+                    continue
                 item, k = self.rng.choice(ITEMS)
                 stack = f'{{Items:[{{Slot:{self.rng.randrange(9)}b,id:"minecraft:{item}",count:{self.rng.randint(1, min(k, 8))}}}]}}'
                 self.cells[p] = f"dropper[facing={facing}]" + (stack if self.rng.random() < 0.8 else "")
+                self.cells[q] = self.rng.choice(["barrel[facing=up]", "chest[facing=north]", "hopper[facing=down]"])
             elif kind == "composter":
                 self.cells[p] = f"composter[level={self.rng.randint(0, 8)}]"
             elif kind == "crafter":
-                self.cells[p] = f"crafter[orientation={self.rng.choice(['north_up', 'up_east', 'down_east'])}]"
+                # Every slot disabled: it never holds a recipe, so never spits a result.
+                self.cells[p] = (f"crafter[orientation={self.rng.choice(['north_up', 'up_east', 'down_east'])}]"
+                                 "{disabled_slots:[I;0,1,2,3,4,5,6,7,8]}")
             else:
                 name = self.rng.choice(["chest", "trapped_chest", "barrel", "white_shulker_box", "furnace", "smoker",
                                         "decorated_pot", "dispenser"])

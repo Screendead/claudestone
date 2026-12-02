@@ -58,7 +58,7 @@ for n in names:
     # ComposterBlock.addLayer: every provider adds one at level 0; only always_add_one does above it.
     compost = 0 if compost is None else 2 if compost["layers"] == "minecraft:compostable/always_add_one" else 1
     disc, length = song(c["minecraft:jukebox_playable"].removeprefix("minecraft:")) if "minecraft:jukebox_playable" in c else (0, 0)
-    flags = (n in books) | (n in bottom) << 1 | (n in shulkers) << 2 | cooks.get(n, 0)
+    flags = (n in books) | (n in bottom) << 1 | (n in shulkers) << 2 | cooks.get(n, 0) | ("minecraft:cooking_fuel" in c) << 6
     rows.append(f'    ("{n}", {c["minecraft:max_stack_size"]}, {compost}, {disc}, {length}, {flags}),')
 
 (ROOT / "src/items.rs").write_text(
@@ -66,6 +66,6 @@ for n in names:
     "/// (name, max stack size, compostable: 0 no, 1 adds a layer only at level 0, 2 always,\n"
     "/// jukebox comparator output, song length in ticks, tag bits: 1 bookshelf_books,\n"
     "/// 2 furnace_fuel_bottom_takeable, 4 shulker_boxes; 8, 16, 32: an ingredient of a smelting,\n"
-    "/// blasting, smoking recipe), indexed by item id.\n"
+    "/// blasting, smoking recipe; 64 a cooking fuel), indexed by item id.\n"
     "pub const ITEMS: &[(&str, u8, u8, u8, u32, u8)] = &[\n" + "\n".join(rows) + "\n];\n")
 print(len(rows), "items")

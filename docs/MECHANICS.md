@@ -579,6 +579,32 @@ Control: the same stone one cell past the head leaves the piston extended.
 - Ten place, fill and break cycles put ten boxes in the hopper, none lost and no item entity left.
 - Stability: across six satellite runs in two plots, the locked-hopper test failed once. The box's item was not within 1 block of the hopper 20 gt after the break. The other tests passed every time. [inferred: a dropped item gets a random initial motion]
 **Use:** A slab-and-piston box breaker with no item entity left behind, if the collecting hopper unlocks in the break tick. The full signal (15) needs every slot full, so a comparator at 15 is a clean "box full" detector.
+
+### container_signal_chest, container_signal_trapped_chest, container_signal_barrel, container_signal_shulker_box, container_signal_dispenser, container_signal_dropper, container_signal_hopper, container_signal_furnace, container_signal_blast_furnace, container_signal_smoker, container_signal_brewing_stand
+**Verdict:** confirmed
+**Behaviour:** One container and comparator per strength, each holding the fewest 64-, 16- or 1-stackable items (redstone, ender pearls, diamond swords) that give it, placed by `setblock` with `Items` NBT and through the clone pass, then one container stepped up 1..15 and back to 0 by `data merge`. Every reading is AbstractContainerMenu's: the sum over slots of count / min(99, the item's stack size), in float32, divided by the slot count, then 1 + floor(14x) when anything is in it. Slots: 27 (chest, trapped chest, barrel, shulker box), 9 (dispenser, dropper), 5 (hopper), 3 (furnaces), 5 (brewing stand). Every strength 0..15 is reached with 64- and 16-stackables in each, except a brewing stand with its ingredient slot left empty (12 at most). Unstackables reach only: 27 slots every strength; 9 slots 0, 2, 4, 5, 7, 8, 10, 11, 13, 15; 5 slots 0, 3, 6, 9, 12, 15; 3 slots 0, 5, 10, 15; the brewing stand's four 0, 3, 6, 9, 12. The fewest 64-stackables for strength s in a 27-slot container are those just past (s-1)/14 of 1728 (2 for strength 2 is 124 items, not 123). redsim matches every frame of all 23 tests (dense traces, dsat1, 2026-12-02).
+**Use:** Exact constants and item-count memories: the fill tables in the specs are the minimal counts for each strength; unstackables in a hopper give a 6-state store, in a dropper a 10-state one.
+
+### container_signal_double_chest
+**Verdict:** confirmed
+**Behaviour:** A comparator at either half reads both halves as one 54-slot container, the right half's 27 slots first; every strength 0..15 with 64-, 16- and 1-stackables. A conductor above either half makes the chest read 0, but only once something updates the comparator: stone above the right half left the reading at 15 until the left half's contents changed (then 0); glass there and a new item read 8 again; stone above the left half read 0 at the next change. redsim matches every frame.
+**Use:** A 54-slot fine counter (one 64-stack is a little over a quarter of a level); a block above a chest is a cheap way to make its next read 0.
+
+### container_hopper_composter_cycle
+**Verdict:** confirmed
+**Behaviour:** A hopper above an empty composter with 9 pumpkin pies adds a layer every 8 gt (levels 1..7 at +1, +9, ..., +49), the composter turns 8 at +69, and in that same tick the hopper below takes the bone meal (level 0) and the hopper above adds its eighth pie (level 1): the composter's comparator goes 7 to 1 without showing 8 or 0. The ninth pie makes level 2 at +77. redsim matches every frame.
+**Use:** A self-resetting 7-count with a 20 gt dwell at 7; the reset and the next count land in one tick.
+
+### container_dropper_into_containers
+**Verdict:** confirmed
+**Behaviour:** A pulsed dropper with one filled slot moves one item into the container it faces: 4 redstone into a chest in 4 pulses (the fifth does nothing), 3 ender pearls into a hopper (reading 1), 3 redstone from above into a furnace's input slot. A shulker box will not take a shulker box (the dropper keeps it and reads 2), and a full chest takes nothing (it reads 15, the dropper 1). Which slot a dropper with two or more filled slots uses is random, so these hold one stack each. redsim matches every frame.
+**Use:** Exact one-item moves into any container without entities, for counters and item clocks.
+
+### container_dispense_and_blocked_reads
+**Verdict:** confirmed
+**Behaviour:** A dispenser with one shulker box places it in the air it faces, facing up when the block below is solid ground (else its own facing), and its comparator drops from 2 to 0; a second pulse does nothing. With the cell taken by another shulker box the dispenser keeps its box. Five glowstone in a dispenser charge a respawn anchor to 4 over four pulses (comparator 15) and the fifth pulse leaves the last glowstone. A chest under stone reads 0 while a hopper below it still drains it (3 redstone in 30 gt). A crafter with an empty grid and one disabled slot (reading 1) is triggered and crafts nothing. A brewing stand placed with bottles in slots 0 and 2 shows has_bottle_0 and has_bottle_2 after its first tick. redsim matches every frame.
+**Use:** Entity-free shulker box placement and anchor charging as one-shot or counting outputs; a crafter as a trigger-only block.
+
 ---
 
 ## 10. Comparator-readable blocks and analog sources
@@ -629,6 +655,11 @@ Control: the same stone one cell past the head leaves the piston extended.
 **Use:** A slab-height constant-15 source only when fully enclosed and inverted. A roofed-only detector is a day/night sensor. It recomputes on game time mod 20, giving a 20 gt divider aligned to game time; a power written by setblock lasts until that boundary.
 
 ---
+
+### container_signal_constants
+**Verdict:** confirmed
+**Behaviour:** Read with no fullness: a jukebox holding a disc (placed with RecordItem, not playing) gives that disc's comparator output, one disc for each of 1..15, and 0 empty; a lectern gives floor(14 page / (pages - 1)) + 1 for a book of pages > 1 (15 pages: page p gives p + 1), 15 for a book of 0 or 1 pages, 0 with has_book=false whatever its book; a chiseled bookshelf gives last_interacted_slot + 1 (0..6); a crafter counts slots that are filled or disabled (0..9, stack sizes ignored); a decorated pot's one stack reads like a 1-slot container (1, 5, 64 redstone give 1, 2, 15); a waxed copper golem statue gives 1..4 by pose (standing, sitting, running, star); an end portal frame 15 with an eye, else 0; a respawn anchor floor(charges / 4 x 15) = 0, 3, 7, 11, 15; a beehive or bee nest its honey level. redsim matches every frame.
+**Use:** Constants without items to keep track of: a 15-page lectern is an exact 1..15 selector set by `data merge {Page:n}`.
 
 ## 11. Sculk and vibrations
 

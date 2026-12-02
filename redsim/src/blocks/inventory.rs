@@ -162,7 +162,7 @@ impl Inventory {
             brew_time: 0,
             potion_bits: None,
             song: None,
-            other: Vec::new(),
+            other: extra(kind, None).expect("defaults"),
         }
     }
     pub fn is_empty(&self) -> bool {
@@ -233,10 +233,10 @@ pub fn load(inv: &mut Inventory, v: &Value) -> Result<(), String> {
     let allowed: &[&str] = match inv.kind {
         InvKind::Chest | InvKind::Barrel | InvKind::Shulker | InvKind::Dispenser => &["Items"],
         InvKind::Hopper => &["Items", "TransferCooldown"],
-        InvKind::Furnace => &["Items", "lit_time_remaining", "cooking_time_spent", "cooking_total_time", "lit_total_time", "RecipesUsed"],
-        InvKind::Brewing => &["Items", "BrewTime", "total_brew_time", "Fuel", "total_fuel"],
+        InvKind::Furnace => &["Items", "lit_time_remaining", "cooking_time_spent", "cooking_total_time", "lit_total_time", "speed_multiplier", "RecipesUsed"],
+        InvKind::Brewing => &["Items", "BrewTime", "total_brew_time", "Fuel", "total_fuel", "speed_multiplier"],
         InvKind::Crafter => &["Items", "crafting_ticks_remaining", "disabled_slots", "triggered"],
-        InvKind::Pot => &["item", "sherds"],
+        InvKind::Pot => &["item"],
         InvKind::Bookshelf => &["Items", "last_interacted_slot"],
         InvKind::Jukebox => &["RecordItem", "ticks_since_song_started"],
         InvKind::Lectern => &["Book", "Page"],
@@ -247,11 +247,7 @@ pub fn load(inv: &mut Inventory, v: &Value) -> Result<(), String> {
             return Err(format!("block-entity key {k} of {:?} not modelled", inv.kind));
         }
     }
-    inv.other = allowed[1..]
-        .iter()
-        .filter(|k| matches!(**k, "cooking_time_spent" | "cooking_total_time" | "lit_total_time" | "RecipesUsed" | "total_brew_time" | "total_fuel" | "sherds"))
-        .filter_map(|k| v.get(k).map(|x| (k.to_string(), x.clone())))
-        .collect();
+    inv.other = extra(inv.kind, Some(v))?;
     match inv.kind {
         InvKind::Chest | InvKind::Barrel | InvKind::Shulker | InvKind::Dispenser => load_items(inv, v)?,
         InvKind::Hopper => {
@@ -334,6 +330,41 @@ pub fn load(inv: &mut Inventory, v: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The fields a furnace or brewing stand saves that nothing here changes: a new block entity's
+/// (`v` None), or as loadAdditional reads them with its defaults. A furnace's cooking timer
+/// runs down by itself, so one loaded above 0 is refused.
+fn extra(kind: InvKind, v: Option<&Value>) -> Result<Vec<(String, Value)>, String> {
+    let int = |k: &str, new: i32, loaded: i32| -> Result<Value, String> {
+        Ok(Value::Int(match v {
+            None => new,
+            Some(v) => int_or(v, k, loaded)?,
+        }))
+    };
+    let speed = match v.and_then(|v| v.get("speed_multiplier")) {
+        None => Value::Float(1.0),
+        Some(Value::Float(f)) => Value::Float(*f),
+        Some(x) => Value::Float(x.as_int().ok_or("speed_multiplier not a number")? as f32),
+    };
+    Ok(match kind {
+        InvKind::Furnace => {
+            let timer = int("cooking_time_spent", 0, 0)?;
+            if timer != Value::Int(0) {
+                unimplemented!("a furnace loaded part-way through cooking");
+            }
+            let recipes = match v.and_then(|v| v.get("RecipesUsed")) {
+                None => Value::Compound(vec![]),
+                Some(Value::Compound(kv)) if kv.is_empty() => Value::Compound(vec![]),
+                Some(_) => return Err("RecipesUsed not modelled".into()),
+            };
+            vec![("cooking_time_spent".into(), timer), ("cooking_total_time".into(), int("cooking_total_time", 0, 0)?),
+                 ("lit_total_time".into(), int("lit_total_time", 0, 0)?), ("speed_multiplier".into(), speed), ("RecipesUsed".into(), recipes)]
+        }
+        InvKind::Brewing => vec![("total_brew_time".into(), int("total_brew_time", 0, 400)?), ("total_fuel".into(), int("total_fuel", 0, 20)?),
+                                 ("speed_multiplier".into(), speed)],
+        _ => vec![],
+    })
+}
+
 /// WrittenBookContent.getPageCount: written pages, else writable pages, else none.
 fn page_count(book: &Value) -> Result<i32, String> {
     let Some(c) = book.get("components") else { return Ok(0) };
@@ -371,13 +402,13 @@ pub fn save(inv: &Inventory) -> Value {
             put("TransferCooldown", Value::Int(inv.cooldown));
         }
         InvKind::Furnace => {
-            put("lit_time_remaining", Value::Short(inv.lit as i16));
+            put("lit_time_remaining", Value::Int(inv.lit));
             put("Items", items_value(inv));
         }
         InvKind::Brewing => {
-            put("BrewTime", Value::Short(inv.brew_time as i16));
+            put("BrewTime", Value::Int(inv.brew_time));
             put("Items", items_value(inv));
-            put("Fuel", Value::Byte(inv.fuel as i8));
+            put("Fuel", Value::Int(inv.fuel));
         }
         InvKind::Crafter => {
             put("crafting_ticks_remaining", Value::Int(inv.crafting_ticks));
@@ -695,12 +726,23 @@ impl Cont {
                         set_changed_be(level, b);
                     }
                     InvKind::Furnace => {
+                        // AbstractFurnaceBlockEntity.setItem: only a new ingredient resets the
+                        // cooking times (getTotalCookTime: 200 with no recipe) and calls setChanged.
                         let old = inv_ref(level, b).items[i];
+                        let same = !s.is_empty() && old.same_item(s);
                         inv_mut(level, b).items[i] = s;
-                        if i == 0 && !(old.is_empty() == false && old.same_item(s)) {
-                            // AbstractFurnaceBlockEntity.setItem resets cooking progress, which nothing reads here.
+                        if i == 0 && !same {
+                            let own = furnace_recipe_bit(level.be_arena[b].state);
+                            if !s.is_empty() && tag(s.item, own) {
+                                unimplemented!("a furnace given something it cooks (cooking times are not ported)");
+                            }
+                            for (k, v) in inv_mut(level, b).other.iter_mut() {
+                                if k == "cooking_total_time" {
+                                    *v = Value::Int(200);
+                                }
+                            }
+                            set_changed_be(level, b);
                         }
-                        set_changed_be(level, b);
                     }
                     InvKind::Chest | InvKind::Barrel | InvKind::Shulker | InvKind::Dispenser => {
                         inv_mut(level, b).items[i] = s;
@@ -840,7 +882,12 @@ impl Cont {
             Some(InvKind::Jukebox | InvKind::Brewing) => unimplemented!("items moved into a jukebox or brewing stand"),
             Some(InvKind::Furnace) => match slot {
                 2 => false,
-                1 => unimplemented!("a furnace's fuel slot filled by a hopper (fuel values are not ported)"),
+                1 => {
+                    // AbstractFurnaceBlockEntity.canPlaceItem: a cooking fuel, or a bucket onto no bucket.
+                    let Cont::Be(b) = *self else { unreachable!() };
+                    let bucket = item_id("bucket").unwrap();
+                    tag(s.kind(), 64) || s.kind() == bucket && inv_ref(level, b).items[1].kind() != bucket
+                }
                 _ => true,
             },
             _ => {
@@ -872,6 +919,15 @@ impl Cont {
     }
     fn changed_flag(&self) -> bool {
         matches!(*self, Cont::ComposterIn(_, _, _, true) | Cont::ComposterOut(_, _, _, true))
+    }
+}
+
+/// The item tag bit (items.rs) of the furnace's own recipe type.
+fn furnace_recipe_bit(state: BlockState) -> u8 {
+    match state.block().name() {
+        "blast_furnace" => 16,
+        "smoker" => 32,
+        _ => 8,
     }
 }
 
@@ -1232,13 +1288,9 @@ pub fn tick(level: &mut Level, be: usize, pos: BlockPos, state: BlockState) {
             // AbstractFurnaceBlockEntity.serverTick does nothing a block sees while unlit, unless
             // it has fuel and an ingredient of one of its own recipes.
             let i = inv_ref(level, be);
-            let own = match state.block().name() {
-                "blast_furnace" => 16,
-                "smoker" => 32,
-                _ => 8,
-            };
-            if i.lit > 0 || !i.items[0].is_empty() && !i.items[1].is_empty() && tag(i.items[0].item, own) {
-                unimplemented!("a furnace burning, or with fuel and something it cooks (fuel values are not ported)");
+            let own = furnace_recipe_bit(state);
+            if i.lit > 0 || !i.items[0].is_empty() && tag(i.items[0].item, own) && tag(i.items[1].kind(), 64) {
+                unimplemented!("a furnace burning, or with fuel and something it cooks (smelting is not ported)");
             }
         }
         InvKind::Brewing => {

@@ -25,16 +25,37 @@ run against the real classes).
   override in a later version leaves its block unported. Ported: redstone wire (legacy evaluator, shapes),
   redstone block, slime and honey; pistons whole (checkIfExtend, the extend,
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
-  resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
-  (reading composters and copper bulbs); observer; leaves (distance), logs, trapdoors;
-  `container.rs`: dispensers holding one water bucket or empty bucket and facing mangrove
-  roots (waterlog and pick up; the roots' fluid ticks are not run, since a full-shape
-  waterlogged block never spreads), composters, waxed copper bulbs.
+  resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator;
+  observer; leaves (distance), logs, trapdoors;
+  `container.rs`: dispensers (water and empty buckets into mangrove roots, whose fluid ticks
+  are not run since a full-shape waterlogged block never spreads; shulker boxes placed into
+  air; glowstone into a respawn anchor), composters, waxed copper bulbs;
+  `inventory.rs`: every block entity with an inventory (chests single and double, trapped
+  chests, barrels, all shulker boxes, dispensers, droppers, hoppers, furnaces, blast furnaces,
+  smokers, brewing stands, crafters, decorated pots, chiseled bookshelves, jukeboxes, lecterns)
+  with any contents, loaded from and saved to the NBT `setblock`, `clone`, `data` and
+  `item replace` use; AbstractContainerMenu's fullness in float32 with each type's slot count
+  and stack limit, item stack sizes, compostables, disc outputs, cooking ingredients and item
+  tags generated from the server's reports and data (`tools/gen_items.py`, `src/items.rs`);
+  getAnalogOutputSignal of every block a comparator reads (cakes, candle cakes, beehives, bee
+  nests, respawn anchors, end portal frames, copper golem statues besides the containers),
+  a chest's read blocked by a conductor above either half; HopperBlockEntity whole (ticker,
+  cooldowns and the skip tick, pull from above, push into the facing container, WorldlyContainer
+  faces, locking by power), droppers moving one item into a container, a crafter's trigger and
+  its smart slot filling, composters fed and emptied by hoppers, bookshelves filled and drained
+  by hoppers, setChanged's comparator update on every change, tickers of furnaces, brewing
+  stands, crafters and jukeboxes where they need no recipe. Refused (`unimplemented!`): a
+  dispenser or dropper choosing among two or more filled slots (the level's random), a
+  dispense that spits an item entity, smelting, brewing, crafting a non-empty grid, a furnace's
+  fuel slot filled from the side (fuel values), a composter layer above level 0 that has a
+  chance, a hopper that could pick up a dropped item, items moved into or out of a jukebox or
+  brewing stand, stacks with components or over their stack size. Shelves are not ported.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
 - `src/commands.rs`: setblock (BlockInput.place) and clone, as the harness sends them;
-  `setblock_with` loads block-entity NBT (a comparator's OutputSignal, a dispenser's item).
+  `setblock_nbt` loads block-entity NBT as BlockInput.place does (setChanged when the saved
+  data changed), and `clone` copies it as CloneCommands does. `src/nbt.rs`: the SNBT they use.
 - `src/cause.rs`: the opt-in causal log (`Level::cause`, None by default): each change with
   the update, scheduled tick, block event or piston move it came from, refused piston moves
   with the block in the way, glue carriers, and what powers each changed block. Read by
@@ -45,6 +66,12 @@ run against the real classes).
   schedules (`scripts/fill_screen.py` writes the case; docs/AUTHORING.md).
 - `src/python.rs` + `py/simrig.py`: `import redsim`, and SimRig, the Rig surface that
   `redstone.spec.run` drives.
+- `py/nbtpath.py`: the `data` command's paths and `data get`'s text for SimRig.
+- `py/oracle_subject.py` + `py/fuzz_local.py`: redsim as a subject of the differential harness,
+  judged on the laptop against traces a Docker satellite sends back (profile `containers` in
+  `redstone/oracle/generate.py`).
+- `tools/gen_signal_specs.py`: writes the `container_signal_*` mechanics specs;
+  `tools/server_traces.sh`: runs specs on a satellite, one test per process, with dense traces.
 - `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties).
 
 ## Regenerate and check (all seconds; run from redsim/, the repo's server/ beside it)
@@ -53,6 +80,7 @@ run against the real classes).
     jvm/run.sh states target/oracle/states.tsv
     (cd target/reports && java -DbundlerMainClass=net.minecraft.data.Main -jar ../../../server/server.jar --reports --output .)
     python3 tools/gen_states.py
+    python3 tools/gen_items.py      # src/items.rs, from the reports and the server jar's data
     jvm/run.sh classes target/oracle/classes.tsv && python3 tools/gen_classes.py
     taskpolicy -c utility cargo test --release
     PYO3_PYTHON=../.venv/bin/python cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
