@@ -119,28 +119,28 @@ def ext_ticks(case):
     return {t: [p for _, p in sorted(v, key=lambda x: x[0])] for t, v in out.items()}
 
 
-def run_machine(case, stop_on_forbid=True):
+def run_machine(case, stop_on_forbid=True, machine=plane):
     """The machine on a concrete case: yields (tick, frame, forbids raised in that tick)."""
     w, h = case["w"], case["h"]
     design = {(x, y): {case["cells"].get((x, y), "AIR"): True} for x in range(w) for y in range(h)}
     ring = [p for p in design if p[0] in (0, w - 1) or p[1] in (0, h - 1)]
-    st = plane.initial(design)
+    st = machine.initial(design)
     ext = ext_ticks(case)
     for t in range(1, case["ticks"] + 1):
-        st, F = plane.step(st, {p: True for p in ext.get(t, [])}, ring)
+        st, F = machine.step(st, {p: True for p in ext.get(t, [])}, ring)
         raised = [(n, p) for n, p, lit in F if lit is True]
         if raised and stop_on_forbid:
             yield t, None, raised
             return
-        yield t, plane.frame(st), raised
+        yield t, machine.frame(st), raised
 
 
-def compare(case):
+def compare(case, machine=plane):
     """(verdict, detail, cell-ticks that changed): ("admitted", None) | ("refused", (tick, forbids)) |
     ("mismatch", (tick, cell, machine, reference))."""
     ref = Ref(case)
     was, changes = None, 0
-    for t, fr, raised in run_machine(case):
+    for t, fr, raised in run_machine(case, machine=machine):
         ref.tick()
         if raised:
             return "refused", (t, raised), changes
@@ -202,8 +202,11 @@ def spec_case(spec):
     by_name = {v.split("[")[0]: k for k, v in BLOCK.items()}
     cells, fixture, bad = {}, {}, collections.Counter()
     for (x, y, pz), b in blocks.items():
-        name, _, props = b.removeprefix("minecraft:").partition("[")
+        name, _, props = b.split("{")[0].removeprefix("minecraft:").partition("[")
         pr = dict(kv.split("=") for kv in props.rstrip("]").split(",")) if props else {}
+        if "{" in b:
+            bad[name + " with block-entity data"] += 1
+            continue
         if pz != z:
             if name in INERT or (name == "stone" and (x, y + 1, pz) in blocks and "repeater" in blocks[(x, y + 1, pz)]):
                 continue
@@ -235,7 +238,7 @@ def spec_case(spec):
     return {"w": w, "h": h, "cells": cells, "ticks": 0}, z, fixture
 
 
-def compare_spec(spec, edges, ticks):
+def compare_spec(spec, edges, ticks, machine=plane):
     """The machine against redsim on a door spec, its input switched before the ticks in
     `edges`. Returns compare()'s verdicts, and the number of cell-ticks that changed."""
     from simrig import SimRig
@@ -246,7 +249,7 @@ def compare_spec(spec, edges, ticks):
     w, h = case["w"], case["h"]
     design = {(x, y): {case["cells"].get((x, y), "AIR"): True} for x in range(w) for y in range(h)}
     ring = [p for p in design if p[0] in (0, w - 1) or p[1] in (0, h - 1)]
-    st = plane.initial(design)
+    st = machine.initial(design)
 
     def world(p):
         q = rig._at((p[0] - 1, p[1], z))
@@ -254,7 +257,7 @@ def compare_spec(spec, edges, ticks):
         return canon(s, rig.sim.piston_data(q) if "moving_piston" in s else None)
 
     rep = {p: rig.sim.get(rig._at(q)) for p, q in fixture.items()}
-    on, changes, was = False, 0, plane.frame(st)
+    on, changes, was = False, 0, machine.frame(st)
     for t in range(1, ticks + 1):
         if t - 1 in edges:
             on = not on
@@ -262,12 +265,12 @@ def compare_spec(spec, edges, ticks):
                 rig.drive(p, on)
         rig.sim.tick(1)
         now = {p: rig.sim.get(rig._at(q)) for p, q in fixture.items()}
-        st, F = plane.step(st, {p: True for p in fixture if now[p] != rep[p]}, ring)
+        st, F = machine.step(st, {p: True for p in fixture if now[p] != rep[p]}, ring)
         rep = now
         raised = [(n, p) for n, p, lit in F if lit is True]
         if raised:
             return "refused", (t, raised), changes
-        fr = plane.frame(st)
+        fr = machine.frame(st)
         for p in sorted(fr):
             want = world(p)
             if fr[p] != want:

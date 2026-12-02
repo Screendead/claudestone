@@ -547,7 +547,7 @@ def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
 GLYPH = {"AIR": ".", "ST": "K", "QZ": "Q", "OB": "O", "TD": "D", "OW": "<", "OE": ">", "OD": "v", "OU": "^", "OS": "I",
          "RB": "R", "PU1": "U", "PD1": "T", "PE1": "E", "PW1": "X", "PU0": "u", "PD0": "t", "PE0": "e", "PW0": "x"}
 NB_GLYPH = {"iH": "N", "iD": "B", "iB": "b"}
-_spare = iter("123456789acfghjkmnpqrswyzACFGHJLMPSVYZ")
+_spare = iter("123456789acfghjkmnpqwyzACFGHJLMPSVYZ")
 GLYPH.update({k: next(_spare) for k in plane.DESIGN_KINDS if k not in GLYPH and k != "NB"})
 
 
@@ -600,11 +600,11 @@ def write_spec(design, path, name, description="", slack=8):
             behind.append(b)
             drive.append("i" if p == (ox, oy) else ".")
         rows_by_y[y] = ("".join(wall), "".join(plane_row), "".join(behind), "".join(drive))
-    q = lambda s: f"'{s}'" if not s.isalnum() else s
+    q = lambda s: "'" + s.replace("'", "''") + "'"
     out = [f"name: {name}", f"description: {q(description) if description else 'Synthesised one-plane door.'}",
            "traits: [piston_based, observer_based, entityless]", "update_pass: strict", "palette:",
            "  .: air", "  W: white_concrete"]
-    out += [f"  {q(g)}: '{s}'" for g, s in sorted(glyphs.items())]
+    out += [f"  {q(g)}: {q(s)}" for g, s in sorted(glyphs.items())]
     out += ["  r: {name: rep, block: 'repeater[facing=south]', fixture: true}", "  s: {block: stone, fixture: true}",
             "  i: {input: door_in}", "layers:"]
     for y in range(0, H + 1):
@@ -707,6 +707,8 @@ def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=prin
                ins=pin_ins, alphabet=alphabet, exhaustive=exhaustive, build_seconds=build_seconds)
     status, d, st = cegis(e, seconds=seconds, log=log)
     div = diverge(e, dict(orig, t_open=t_open, t_close=t_close)) if e.exhaustive and e.status == "built" else None
+    if div and status == "unsat":
+        status = "diverged"
     out = {"k": k, "divergence": div, "seed": seed, "slots": slots, "pool": len(slots_pool), "t_open": t_open, "t_close": t_close,
            "vars": e.n_vars, "clauses": len(e.clauses), "build_time": e.build_time, "forbid_lits": e.n_forbids,
            "space": e.space, "exhaustive": e.exhaustive, "solutions": e.solutions, "built": e.status,
@@ -736,7 +738,8 @@ def minimise(w, h, t_open, t_close, max_area=40, seconds=60, conflicts=None, mir
                 r = {"box": (W, H), "doorway": doorway, "status": status, "vars": e.n_vars, "clauses": len(e.clauses),
                      "build_time": e.build_time, **st}
                 results.append(r)
-                log(f"box {W}x{H} doorway at {dx},{dy}: {status} (build {e.build_time:.1f}s, solve {st['solve_time']:.1f}s, "
+                why = f" {st['trivial'][0]}" if st.get("trivial") else ""
+                log(f"box {W}x{H} doorway at {dx},{dy}: {status}{why} (build {e.build_time:.1f}s, solve {st['solve_time']:.1f}s, "
                     f"{st['conflicts']} conflicts, {e.n_vars} vars, {len(e.clauses)} clauses)")
                 if status == "sat":
                     return d, results
