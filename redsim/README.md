@@ -80,13 +80,15 @@ run against the real classes).
   (`plain_blocks_move_with_pistons`, `piston_push_reactions_by_block`,
   `blocks_break_when_support_goes`, `shapes_follow_pushed_neighbours`,
   `scaffolding_distance_collapse`, `dirt_path_under_solid_turns_dirt`, `heads_take_power`,
-  `dust_steps_over_leaves_and_observers`): all 44 tests pass on dsat6 with dense traces; the
-  simulator matches every frame of the 34 it takes and refuses the 10 that need containers
-  (chests, barrels, hoppers, droppers, furnaces, brewing stands, crafters, shulker boxes) or
-  the end portal frame. Differential harness, `fuzz --profile plain --here
+  `dust_steps_over_leaves_and_observers`): all 59 tests pass on dsat6 with dense traces; the
+  simulator matches every frame of the 35 it takes and refuses the 24 that need a container
+  or another comparator-readable block not ported yet (the push-reaction spec tries each). Differential harness, `fuzz --profile plain --here
   redstone.oracle.redsim_local` (seeds 110-118, 2,250 random planar cases on an obsidian
   floor, judged here): 2,214 same in every cell of every frame, 36 refused (falls, walls
-  under a moving block, moving blocks whose shape is not modelled), none differ.
+  under a moving block, moving blocks whose shape is not modelled), none differ. In each of the
+  11 cases refused for a fall, the simulator matches every frame up to the refusal and on the
+  server a gravity block leaves its cell in the next frame (`tools/fall_refusals.py`), so the
+  falling blocks' tick delays hold.
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
 - M0 locational gate: Python model and the Rust port (through setblock, the clone pass and the
   drive) both predict all 15 observed outcomes at three origins: main (sat3, 2026-11-21, from

@@ -812,10 +812,10 @@ Control: the same stone one cell past the head leaves the piston extended.
 ### piston_push_reactions_by_block
 **Verdict:** confirmed
 **Behaviour:** A piston facing each block, driven for 3 gt:
-- Moves: stone (control).
-- Stays, piston stays retracted: obsidian, crying obsidian, reinforced deepslate, anvil (immoveable); bedrock and end portal frame (unbreakable); every block with a block entity, even with a push reaction of normal: standing sign, standing banner, chest, trapped chest, barrel, hopper, dispenser, dropper, furnace, brewing stand, crafter, ender chest, enchanting table, beacon.
-- Broken, the head takes the cell: shulker box, dragon egg, skeleton skull, torch, lantern, scaffolding.
-**Use:** A sign, banner or any container is an immovable block that is not obsidian (cheap, and a container also feeds a comparator). Shulker boxes, unlike every other container, are destroyed.
+- Moves: stone (control), a composter, an empty cauldron, a water cauldron (no block entity).
+- Stays, piston stays retracted: obsidian, crying obsidian, reinforced deepslate, anvil, respawn anchor (immoveable); bedrock and end portal frame (unbreakable); every block with a block entity that was tried, even with a push reaction of normal: standing sign, standing banner, chest, trapped chest, waxed copper chest, barrel, hopper, dispenser, dropper, furnace, blast furnace, smoker, brewing stand, crafter, chiseled bookshelf, lectern, jukebox, beehive, shelf, ender chest, enchanting table, beacon.
+- Broken, the head takes the cell: shulker box, decorated pot, cake, bell, dragon egg, skeleton skull, torch, lantern, scaffolding.
+**Use:** A sign, banner or container is an immovable block that is not obsidian (and a container also feeds a comparator). Of the containers tried, shulker boxes and decorated pots are destroyed; composters and cauldrons move.
 
 ### blocks_break_when_support_goes
 **Verdict:** confirmed
