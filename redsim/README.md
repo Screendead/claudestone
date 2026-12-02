@@ -9,19 +9,27 @@ run against the real classes).
 - `src/javahash.rs`: java.util.HashMap/HashSet (put, remove, resize, treeify trigger) for
   bit-exact iteration order. Refuses (panics) where Java would make a tree bin.
 - `src/core.rs`: BlockPos (Vec3i hash), Direction and the game's direction orders.
-- `src/state/`: dense u16 states with the game's ids; `generated.rs` from `tools/gen_states.py`.
+- `src/state/`: dense u16 states with the game's ids; `generated.rs` from `tools/gen_states.py`;
+  `classes.rs` from `tools/gen_classes.py`: each block's class and the behaviour methods its
+  classes override (read by reflection from the real classes), the block tags the ported code
+  reads (from the jar's tag files: a bare Bootstrap binds none), and per-state isSolid,
+  canBeReplaced, liquid, dynamic shape and WallBlock's cover tests.
 - `src/level.rs`: Level.setBlock, LevelChunk.setBlockState side effects, block entities and
   ticker wrappers, block events, the tick loop in ServerLevel.tick's order, SignalGetter.
 - `src/updater.rs`: CollectingNeighborUpdater. `src/ticks.rs`: LevelTicks (equivalent order).
-- `src/blocks/`: per-block behaviour. Ported: redstone wire (legacy evaluator, shapes),
-  redstone block, plain solids, slime and honey; pistons whole (checkIfExtend, the extend,
+- `src/blocks/`: per-block behaviour. Plain blocks come from the classes (`plain.rs`): a
+  block is plain when every behaviour method its classes override is one read in the
+  decompile and listed there as doing nothing here (waterlog-only shape updates, drops of
+  blocks nothing can break, block entities with no server ticker or an inert one), so every
+  wool, terracotta, ore, plank, brick, glass, slab, pillar and the like is plain, and a new
+  override in a later version leaves its block unported. Ported: redstone wire (legacy evaluator, shapes),
+  redstone block, slime and honey; pistons whole (checkIfExtend, the extend,
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
   resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
   (reading composters and copper bulbs); observer; leaves (distance), logs, trapdoors;
   `container.rs`: dispensers holding one water bucket or empty bucket and facing mangrove
   roots (waterlog and pick up; the roots' fluid ticks are not run, since a full-shape
-  waterlogged block never spreads), composters, waxed copper bulbs. Concrete and stained
-  glass are plain solids. `inputs.rs`, block side with no entities: levers and every button
+  waterlogged block never spreads), composters, waxed copper bulbs. `inputs.rs`, block side with no entities: levers and every button
   (signals, support pop, the attached block's update), every pressure plate (powered or
   weighted power), targets (power, placement reset), waxed and oxidized lightning rods (the
   8-tick pulse), tripwire hooks and string (attach and arm, the 41-cell scan, breaking by
@@ -52,6 +60,7 @@ run against the real classes).
     jvm/run.sh states target/oracle/states.tsv
     (cd target/reports && java -DbundlerMainClass=net.minecraft.data.Main -jar ../../../server/server.jar --reports --output .)
     python3 tools/gen_states.py
+    jvm/run.sh classes target/oracle/classes.tsv && python3 tools/gen_classes.py
     taskpolicy -c utility cargo test --release
     PYO3_PYTHON=../.venv/bin/python cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
@@ -75,5 +84,7 @@ run against the real classes).
 - Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
   target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
   match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
-- Whole library (`--all-supported`): 979 tests agree, none disagree; 614 of them match every
-  frame and 365 have a server trace older than their spec, so only their verdict is compared.
+- Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
+  frame and 421 have a server trace older than their spec, so only their verdict is compared
+  (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
+  names the plot it ran in, and run_specs replays it there.
