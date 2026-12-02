@@ -13,6 +13,8 @@ GLYPHS = {
     "I": "observer[facing=south]",
     "U": "sticky_piston[facing=up]", "T": "sticky_piston[facing=down]", "E": "sticky_piston[facing=east]",
     "X": "sticky_piston[facing=west]",
+    "A": "piston[facing=up]", "B": "piston[facing=down]", "C": "piston[facing=east]", "F": "piston[facing=west]",
+    "R": "redstone_block",
 }
 
 

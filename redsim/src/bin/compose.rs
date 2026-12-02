@@ -111,7 +111,7 @@ fn load_case(path: &str) -> Case {
         volatile: vec![],
     };
     let mut slots: Vec<(P3, String)> = vec![];
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+    for line in text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
         let w: Vec<&str> = line.split_whitespace().collect();
         match w[0] {
             "origin" => c.origin = rel(&w[1..4]),
@@ -225,13 +225,13 @@ struct Problem {
     conductor: u64,
 }
 
-/// Wiring still owed: the observer in a free cell turns on in tick `j` of every on-half
-/// (phase 0) or off-half (phase 1) by a scheduled tick of its own, as if the cell it watches had
-/// changed. The plan search first makes the door work with real blocks and such pokes, then
-/// makes each poke unnecessary: something real must change in the watched cell two ticks before.
+/// Wiring still owed: the observer in a free cell turns on in tick `j` of every half, on and off
+/// alike, by a scheduled tick of its own, as if the cell it watches had changed. (A network of
+/// observers answers both edges of the input with the same pulses, so a poke is owed in both.)
+/// The plan search first makes the door work with real blocks and such pokes, then makes each
+/// poke unnecessary: something real must change in the watched cell two ticks before.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 struct Magic {
-    phase: u8,
     j: u16,
     cell: u16,
 }
@@ -261,6 +261,8 @@ struct Run {
     partial: u32,
     /// Plain runs: per region cell, the first tick it changed.
     changed_at: Vec<u32>,
+    /// The tick of the half by which whatever is missing has to have happened.
+    due: u32,
 }
 
 impl Problem {
@@ -459,6 +461,7 @@ impl Problem {
         let (on, off) = (BlockInput::parse("redstone_block").unwrap(), BlockInput::parse("air").unwrap());
         let half = self.case.half;
         let mut ends: [Option<u64>; 2] = [None, None];
+        let mut held = vec![true; self.watch_abs.len()];
         let mut t = 0u32;
         'run: for _ in 0..self.case.cycles {
             for (phase, drive) in [&on, &off].into_iter().enumerate() {
@@ -470,7 +473,7 @@ impl Problem {
                     if t >= ticks {
                         break 'run;
                     }
-                    for m in magic.iter().filter(|m| m.phase as usize == phase) {
+                    for m in magic {
                         let at = self.free_abs[m.cell as usize];
                         let lead = (m.j as u32).min(2) - 1;
                         if m.j as u32 == j + lead && level.peek(at).block() == observer_block {
@@ -514,41 +517,48 @@ impl Problem {
                     if let Some(f) = focus {
                         r.fstates.push(level.peek(self.free_abs[f]).0);
                     }
-                    if r.fail == NONE {
-                        let bad = match self.case.goal {
-                            Goal::Reference => {
-                                let row = &self.reference[t as usize];
-                                self.watch_abs.iter().zip(row).any(|(w, b)| level.peek(*w).block() != *b)
+                    match self.case.goal {
+                        Goal::Reference => {
+                            let row = &self.reference[t as usize];
+                            if r.fail == NONE && self.watch_abs.iter().zip(row).any(|(w, b)| level.peek(*w).block() != *b) {
+                                r.fail = t;
+                                r.due = j;
+                                if focus.is_none() {
+                                    break 'run;
+                                }
                             }
-                            Goal::Door { open, close } => {
-                                let mut bad = self.fixed.iter().any(|&i| level.peek(self.region[i]).0 != placed[i]);
-                                if !bad && phase == 0 && j >= open {
-                                    r.partial = self.watch_abs.iter().filter(|w| level.peek(**w).is_air()).count() as u32;
-                                    bad = r.partial as usize != self.watch_abs.len();
+                        }
+                        // Every check counts, so a run is scored on the whole schedule: each doorway
+                        // cell open from `open` to the end of each on-half and back from `close` to
+                        // the end of each off-half, each half ending at rest, each cycle as the first.
+                        Goal::Door { open, close } => {
+                            if self.fixed.iter().any(|&i| level.peek(self.region[i]).0 != placed[i]) {
+                                r.reject = 3;
+                                r.fail = 0;
+                                return r;
+                            }
+                            if j >= [open, close][phase] {
+                                for (k, w) in self.watch_abs.iter().enumerate() {
+                                    let right = if phase == 0 { level.peek(*w).is_air() } else { level.peek(*w) == self.ground_door(w, &placed) };
+                                    held[k] &= right;
                                 }
-                                if !bad && phase == 1 && j >= close {
-                                    r.partial = self.watch_abs.iter().filter(|w| level.peek(**w) == self.ground_door(w, &placed)).count() as u32;
-                                    bad = r.partial as usize != self.watch_abs.len();
-                                }
-                                if bad {
-                                    // Nothing below can add to it.
-                                } else if j == half {
-                                    r.partial = 0;
-                                }
-                                if j == half {
-                                    bad |= !self.quiet(&level);
-                                    match ends[phase] {
-                                        None => ends[phase] = Some(h),
-                                        Some(e) => bad |= e != h,
+                            }
+                            if j == half {
+                                let mut good = held.iter().filter(|h| **h).count() as u32;
+                                held.iter_mut().for_each(|h| *h = true);
+                                good += self.quiet(&level) as u32;
+                                good += match ends[phase] {
+                                    None => {
+                                        ends[phase] = Some(h);
+                                        1
                                     }
+                                    Some(e) => (e == h) as u32,
+                                };
+                                if good != self.watch_abs.len() as u32 + 2 && r.fail == NONE {
+                                    r.fail = 0;
+                                    r.due = [open, close][phase];
                                 }
-                                bad
-                            }
-                        };
-                        if bad {
-                            r.fail = t;
-                            if focus.is_none() {
-                                break 'run;
+                                r.partial += good;
                             }
                         }
                     }
@@ -783,22 +793,14 @@ impl<'a> Planner<'a> {
         self.p.run_with(assign, NONE, false, None, magic)
     }
 
-    /// (phase, tick in the half) of a run tick.
-    fn when(&self, t: u32) -> (u8, u32) {
-        let half = self.p.case.half;
-        (((t / half) % 2) as u8, t % half + 1)
-    }
-
-    /// How late a stand-in at (cell, phase, j) is for the activity nearest to it in the run:
-    /// 0 or more when an observer line from something that already changes could reach it in time.
+    /// How late a poke is for the activity nearest to it in the run: 0 or more when an
+    /// observer line from something that already changes could reach it in time.
     fn slack(&self, run: &Run, m: Magic) -> i64 {
-        let half = self.p.case.half;
-        let at = m.phase as i64 * half as i64 + m.j as i64;
         let c = self.rel[m.cell as usize];
         let mut best = i64::MIN;
         for (i, &t) in run.changed_at.iter().enumerate() {
-            if t != NONE && (t as i64) < at {
-                best = best.max(at - t as i64 - 2 * dist(c, self.region_rel[i]) as i64);
+            if t != NONE && (t as i64) < m.j as i64 {
+                best = best.max(m.j as i64 - t as i64 - 2 * dist(c, self.region_rel[i]) as i64);
             }
         }
         best
@@ -823,7 +825,7 @@ impl<'a> Planner<'a> {
     }
 
     /// A real observer in a free cell with a poke: every one that may be added in `cells` at ticks `from..=to`.
-    fn poked(&self, node_magic: &[Magic], assign: &[u8], cells: &[u16], phase: u8, from: u32, to: u32) -> Vec<(Vec<u8>, Vec<Magic>)> {
+    fn poked(&self, node_magic: &[Magic], assign: &[u8], cells: &[u16], from: u32, to: u32) -> Vec<(Vec<u8>, Vec<Magic>)> {
         let half = self.p.case.half;
         let mut v = vec![];
         for &g in cells {
@@ -838,7 +840,7 @@ impl<'a> Planner<'a> {
                 with[g as usize] = o;
                 for j in from.max(1)..=to.min(half - 5) {
                     let mut magic = node_magic.to_vec();
-                    magic.push(Magic { phase, j: j as u16, cell: g });
+                    magic.push(Magic { j: j as u16, cell: g });
                     v.push((with.clone(), magic));
                 }
             }
@@ -892,22 +894,11 @@ impl<'a> Planner<'a> {
             v
         };
         if base.fail != NONE {
-            // The door stops short: a poked observer in a free cell, before the failure.
-            let (phase, jf) = self.when(base.fail);
+            // The door stops short. A real block that gets it further by itself, or a poked observer
+            // in a free cell before the failure; if neither, a real block with a poked observer near it.
+            let jf = base.due;
             let now = (base.fail, base.partial);
             let better = |r: &Run| r.reject == 0 && (r.fail, r.partial) > now;
-            let cands = self.poked(&node.magic, &node.assign, &all, phase, 1, jf);
-            let runs = self.runs(&cands);
-            for (c, r) in cands.into_iter().zip(runs) {
-                if better(&r) {
-                    let s = self.slack(base, *c.1.last().unwrap());
-                    out.push((self.child(node, c), r, s));
-                }
-            }
-            if !out.is_empty() {
-                return out;
-            }
-            // None helps: a real block, alone or with a poked observer against it.
             let singles = members(&node.assign, &all);
             let cands: Vec<_> = singles.iter().map(|(_, a)| (a.clone(), node.magic.clone())).collect();
             let alone = self.runs(&cands);
@@ -918,13 +909,77 @@ impl<'a> Planner<'a> {
                 }
                 if better(&r) {
                     out.push((self.child(node, (assign, node.magic.clone())), r, 0));
-                    continue;
+                } else {
+                    pairs.push((f, assign));
                 }
-                pairs.extend(self.poked(&node.magic, &assign, &self.beside[f as usize], phase, jf.saturating_sub(self.back), jf));
             }
+            let cands = self.poked(&node.magic, &node.assign, &all, 1, jf);
+            let runs = self.runs(&cands);
+            for (c, r) in cands.into_iter().zip(runs) {
+                if better(&r) {
+                    let s = self.slack(base, *c.1.last().unwrap());
+                    out.push((self.child(node, c), r, s));
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+            let singles = pairs;
+            let pairs: Vec<_> = singles.iter().flat_map(|(f, assign)| self.poked(&node.magic, assign, &self.beside[*f as usize], jf.saturating_sub(self.back), jf)).collect();
             let runs = self.runs(&pairs);
             for (c, r) in pairs.into_iter().zip(runs) {
                 if better(&r) {
+                    let s = self.slack(base, *c.1.last().unwrap());
+                    out.push((self.child(node, c), r, s));
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
+            // Still nothing: two real blocks near each other (a conductor and the piston it powers, say).
+            let mut twos = vec![];
+            for (f, assign) in &singles {
+                for &g in self.beside[*f as usize].iter().filter(|g| **g > *f && assign[**g as usize] == p.air) {
+                    for a in (0..p.case.alpha.len() as u8).filter(|a| *a != p.air) {
+                        let mut with = assign.clone();
+                        with[g as usize] = a;
+                        twos.push((with, node.magic.clone()));
+                    }
+                }
+            }
+            let runs = self.runs(&twos);
+            for (c, r) in twos.into_iter().zip(runs) {
+                if better(&r) {
+                    out.push((self.child(node, c), r, 0));
+                }
+            }
+            // Or a poked observer is the wrong block for its cell: another block there (or none) and
+            // a poked observer near it on the same schedule, if the door does no worse for it.
+            let mut swaps = vec![];
+            let mut cells: Vec<u16> = node.magic.iter().map(|m| m.cell).collect();
+            cells.dedup();
+            for c in cells {
+                let own: Vec<Magic> = node.magic.iter().copied().filter(|x| x.cell == c).collect();
+                let rest: Vec<Magic> = node.magic.iter().copied().filter(|x| x.cell != c).collect();
+                for a in (0..p.case.alpha.len() as u8).filter(|a| *a != node.assign[c as usize]) {
+                    let mut assign = node.assign.clone();
+                    assign[c as usize] = a;
+                    for &g in self.beside[c as usize].iter().filter(|g| assign[**g as usize] == p.air) {
+                        for &o in self.observers.iter().filter(|o| self.feedable(g, **o)) {
+                            let mut with = assign.clone();
+                            with[g as usize] = o;
+                            for by in 0..=self.back.min(own[0].j as u32 - 1) {
+                                let mut magic = rest.clone();
+                                magic.extend(own.iter().map(|x| Magic { j: x.j - by as u16, cell: g }));
+                                swaps.push((with.clone(), magic));
+                            }
+                        }
+                    }
+                }
+            }
+            let runs = self.runs(&swaps);
+            for (c, r) in swaps.into_iter().zip(runs) {
+                if r.reject == 0 && (r.fail, r.partial) >= now {
                     let s = self.slack(base, *c.1.last().unwrap());
                     out.push((self.child(node, c), r, s));
                 }
@@ -944,7 +999,7 @@ impl<'a> Planner<'a> {
                 if (x.j as u32) <= by {
                     return None;
                 }
-                magic.push(Magic { phase: x.phase, j: x.j - by as u16, cell });
+                magic.push(Magic { j: x.j - by as u16, cell });
             }
             Some(magic)
         };
@@ -1047,7 +1102,7 @@ impl<'a> Planner<'a> {
     }
 
     fn show_magic(&self, plan: &Plan) -> String {
-        let v: Vec<String> = plan.magic.iter().map(|m| { let c = self.rel[m.cell as usize]; format!("{}@{},{},{}{}", m.j, c.0, c.1, c.2, if m.phase == 0 { "+" } else { "-" }) }).collect();
+        let v: Vec<String> = plan.magic.iter().map(|m| { let c = self.rel[m.cell as usize]; format!("{}@{},{},{}", m.j, c.0, c.1, c.2) }).collect();
         v.join(" ")
     }
 }
@@ -1065,8 +1120,6 @@ fn plan_search(p: &Problem, args: &[String]) {
     let started = Instant::now();
     let mut heap = BinaryHeap::from([Plan { assign: vec![p.air; nf], magic: vec![], blocks: 0, key: (0, 0, 0, 0), serial: 0 }]);
     let mut seen: std::collections::HashSet<(Vec<u8>, Vec<Magic>)> = Default::default();
-    // Children that leave the same trace with the same pokes owed are one choice.
-    let mut prints: std::collections::HashSet<(u32, Vec<Magic>, u64)> = Default::default();
     let mut serial = 1;
     let mut nodes = 0u64;
     let mut sol = None;
@@ -1096,8 +1149,7 @@ fn plan_search(p: &Problem, args: &[String]) {
             if kept == fan {
                 break;
             }
-            let print = r.changed_at.iter().fold(r.fail as u64, |h, t| (h ^ *t as u64).wrapping_mul(0x100000001B3));
-            if !seen.insert((c.assign.clone(), c.magic.clone())) || !prints.insert((c.blocks, c.magic.clone(), print)) {
+            if !seen.insert((c.assign.clone(), c.magic.clone())) {
                 continue;
             }
             c.serial = serial;
@@ -1112,14 +1164,16 @@ fn plan_search(p: &Problem, args: &[String]) {
     }
     let cells: Vec<String> = pl.rel.iter().map(|q| format!("[{},{},{}]", q.0, q.1, q.2)).collect();
     println!(
-        "{{\"result\":\"{}\",\"free\":{nf},\"alphabet\":{},\"nodes\":{},\"sims\":{},\"seconds\":{:.3},\"slots\":[{}],\"solution\":\"{}\"}}",
+        "{{\"result\":\"{}\",\"free\":{nf},\"alphabet\":{},\"nodes\":{},\"sims\":{},\"seconds\":{:.3},\"slots\":[{}],\"solution\":\"{}\",\"eval\":\"{}\"}}",
         if sol.is_some() { "found" } else if nodes >= nodes_max { "out of nodes" } else { "exhausted" },
         p.case.alpha.len(),
         nodes,
         pl.sims.load(Ordering::Relaxed),
         started.elapsed().as_secs_f64(),
         cells.join(","),
-        sol.map_or(String::new(), |s| pl.show(&s))
+        sol.as_ref().map_or(String::new(), |s| pl.show(s)),
+        // Every free cell, air included: the probe's --eval argument, for the game.
+        sol.as_ref().map_or(String::new(), |s| (0..nf).map(|f| format!("{},{},{}={}", pl.rel[f].0, pl.rel[f].1, pl.rel[f].2, p.case.alpha[s.assign[f] as usize].0)).collect::<Vec<_>>().join(";"))
     );
 }
 
