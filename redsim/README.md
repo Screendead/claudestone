@@ -213,28 +213,26 @@ run against the real classes).
   no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
   inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
   way (a wall bell beside a moving piston base) was fixed first.
-- Fluids (2026-12-02): ten mechanics specs proved frame for frame (water spread and sources, washing redstone away,
-  waterlogged slabs and trapdoors, lava and water, cauldron levels, bucket dispensers, pistons and
-  water, bubble columns, sponges, concrete powder), 32 tests, run on dsat2 in mechanics_6
-  (`REDSIM_PLOT=mechanics_6`); each test checks every cell that changes in the tick before and
-  the tick it changes, and `py/oracle_specs.py` compares every cell of each build's box (grown
-  by 2) on every tick: all 32 the same (the trapdoor test first leaked water past its build;
-  its pocket is now closed). Oracle `fluids` profile (seeds 1-5, 500 cases each, on
-  dsat2): 2,375 match every captured cell of every frame (152,500 frames), 125 refused (bucket
-  dispensers that would spit an item, falling concrete powder, comparators reading a
-  dispenser), no mismatch (oracle/results/redsim_fluids_*.json); seed 6, with waterlogged
-  lightning rods, light blocks, ender chests and copper trapdoors added: 484 the same, 16 refused,
-  no mismatch. In about 1,450 of the first 2,500 cases a cell turns to water or lava during the
-  run (strict placement wakes a fluid only when something updates it). After the merge with the
-  inputs and actuators families, one more seed of each on dsat2: inputs 500 the same, actuators
-  499 the same and 1 refused, no mismatch. Two more specs are server-only proofs (redsim
-  refuses them): lava lights no fire with no player near (and does with the radius rule off),
-  and a dispenser's empty bucket does not take a cauldron's water.
-- Whole library (`--all-supported`): 1753 tests agree, none disagree; 690 of them match every
-  frame and 1063 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02 with fluids, traces from the inputs, actuators and main checkouts; 1721 and 658
-  before fluids, 979 and 614 before the classes, inputs and actuators). A trace now names the
-  plot it ran in, and run_specs replays it there.
+- Fluids (2026-12-02, after merging containers, rails, sculk and plain shapes): ten mechanics
+  specs (water spread and sources, washing redstone away, waterlogged slabs and trapdoors, lava
+  and water, cauldron levels, bucket dispensers, pistons and water, bubble columns, sponges,
+  concrete powder), 32 tests, run on dsat2 in mechanics_6 (`REDSIM_PLOT=mechanics_6`): each
+  test checks every cell that changes in the tick before and the tick it changes, run_specs
+  matches every frame, and `py/oracle_specs.py` finds every cell of each build's box (grown by 2)
+  the same on every tick in all 32 (the trapdoor test first leaked water past its build, and
+  out of its showroom slot on main; its pocket is now closed). Two more specs prove on the
+  server what redsim refuses: lava lights no fire with no player near (and does with the radius
+  rule off), and a dispenser's empty bucket leaves a full cauldron full and drops as an item.
+  Oracle `fluids` profile, seeds 1-5, 2,500 cases on dsat2: 2,387 match every captured cell of
+  every frame (152,500 frames), 113 refused (a bucket dispensed as an item 97, a falling
+  powder or scaffolding 16), no mismatch (oracle/results/redsim_fluids_*.json); a cell turns
+  to water or lava in 1,470 of them, obsidian, cobblestone or stone appears in 183, a bubble
+  column in 17. On the same build, one seed of the neighbouring profiles: containers 250 the
+  same, inputs 500, actuators 499 and 1 refused, no mismatch.
+- Whole library with fluids (`--all-supported`, traces of this checkout, then the containers,
+  plain shapes, inputs and actuators checkouts', then main's): 2301 tests agree, none disagree,
+  none differ in frames; 933 match every frame, 1368 compare their verdict only. Every test that
+  agreed on 2026-12-01 still agrees.
 - Sculk (2026-12-02): the five sculk mechanics specs that need no entity (strength by
   distance, the tuned sensor's filter, amethyst relay, note block and trapdoor frequencies,
   wool occlusion) plus two new ones (block events heard, the inert shrieker), and the amethyst

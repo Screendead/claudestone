@@ -6,17 +6,15 @@
  "mismatched": 0,
  "profile": "fluids",
  "refusals": {
-  "unsupported: simulator refused: not implemented: a falling block at BlockPos { x: 1": 1,
-  "unsupported: simulator refused: not implemented: a falling block at BlockPos { x: 2": 5,
-  "unsupported: simulator refused: not implemented: a full bucket dispensed as an item": 12,
-  "unsupported: simulator refused: not implemented: an empty bucket dispensed as an it": 5,
-  "unsupported: simulator refused: not implemented: analog output of dispenser": 3
+  "unsupported: simulator refused: not implemented: a full bucket dispensed as an item": 9,
+  "unsupported: simulator refused: not implemented: an empty bucket dispensed as an it": 3,
+  "unsupported: simulator refused: not implemented: scaffolding falls: falling block e": 2
  },
- "refused": 26,
- "same": 474,
+ "refused": 14,
+ "same": 486,
  "sats": [
   "dsat2"
  ],
  "seed": 4,
- "server_s": 83.0
+ "server_s": 71.2
 }
