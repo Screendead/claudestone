@@ -244,3 +244,36 @@ What it costs. A free cell carries every role, and every entry is compared with 
 
 Each extra CP-SAT worker adds about 1.5 GB at the 8x4 size, so the desktop's 7 GB containers hold one or two
 workers: two 8x4 runs there with 6 and 2 workers were killed for memory within minutes.
+
+### A 2x2 from nothing (gate 3)
+
+`python -m scripts.synth_events solve --box WxH --at X,Y`: the doorway's four door blocks are the only cells given;
+opening and closing within 12 gt each, 6 entries a cell, lines of one block.
+
+With every cell free over all 18 kinds and the input cell free, the instance is at the edge of the memory limits and
+was not solved: 7x4 (1.26 M booleans, 4.8 GB) no answer in 1,500 s on one worker; 8x4 needs 4.2 to 5.5 GB for one
+worker.
+
+With a skeleton it is small and fast. `--skeleton` pins, by rule, a sticky piston two cells out from each doorway
+cell on its own side and the parking cell between; `--wiring` keeps pistons out of every other cell, so only those
+four can move anything and every piston-related term of the other cells folds away. All other cells are free over
+air, stone, obsidian, redstone block, note block, trapdoor and the four observers, and the input cell is free.
+
+| Box | Doorway at | Model | Result |
+|---|---|---|---|
+| 8x4 (32) | 4,3 | 0.17 M booleans, 2.2 GB on four workers | a door in 79 s; passes the game: open 12, close 10, volume 32 |
+| 7x3 (21) | 3,1 | 1.1 GB | a door in 6.7 s; passes the game: open 12, close 10, volume 21 (7x3x1), `sketches/door/synth/door_2x2_plane_7x3` |
+| 7x3 | 3,2 and 4,2 | | infeasible, 2 s each |
+| 6x3 (18) | 3,1 and 3,2 | | infeasible, 1 to 2 s; also with 24 gt each way and 8 entries a cell, 6 to 16 s |
+| 7x2, 8x2 (two positions), 9x2 at 4,1, 10x2 at 5,1 and 4,1 | | | infeasible, 1 to 15 s each |
+
+```
+N>>DO>I      N note block, > observer facing east, D iron trapdoor, O obsidian, I the input observer
+E.QQ.X^      E X sticky pistons, Q the door, ^ observer facing up
+E.QQ.XN
+```
+
+The infeasible rows are bounds for this class only: the side-on skeleton, no other pistons, this alphabet, the
+entry and tick budgets, and the refusals above. They say nothing about a door with pistons elsewhere, and they rest
+on the encoding refusing no run of its class, which is tested on the three admitted doors, not proven. Boxes 9x2 at
+3,1 and 10x2 at 3,1 were not run.

@@ -109,9 +109,10 @@ def cmd_refill(a):
     d, sch, actions, ends = witness(a.spec)
     recs = trace.entries(actions)
     doorway = set(door.doorway_cells(d["doorway"]))
-    pool = sorted(p for p, k in d["cells"].items() if k not in ("AIR", "OS") and p not in doorway)
+    pool = sorted(p for p, k in d["cells"].items() if k not in ("AIR", "OS") and p not in doorway and not (a.wiring and k in events.PK))
     slots = sorted(random.Random(a.seed).sample(pool, a.k))
-    allowed = {p: (ALPHABET if p in slots else (k,)) for p, k in d["cells"].items()}
+    free = tuple(k for k in ALPHABET if not (a.wiring and k in events.PK))
+    allowed = {p: (free if p in slots else (k,)) for p, k in d["cells"].items()}
     K = {p: max(len(recs.get(p, [])) + a.slack, a.free if p in slots else 0) for p in allowed}
     rise = sch["rise"]
     fall = sch["fall"] + a.time_slack
@@ -122,7 +123,7 @@ def cmd_refill(a):
     if a.doorway_trace:
         m.pin(recs, sorted(doorway))
     built = time.time() - t0
-    print(f"slots {slots}; built in {built:.1f}s: {m.stats()}", flush=True)
+    print(f"pool {len(pool)}, slots {slots}; built in {built:.1f}s: {m.stats()}", flush=True)
     status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log, presolve=not a.no_presolve)
     print(f"{status} in {time.time() - t0 - built:.1f}s, {peak()}", flush=True)
     if status in ("OPTIMAL", "FEASIBLE"):
@@ -248,6 +249,7 @@ def main():
                    help="the doorway's cells change exactly as in the original, tick for tick (scripts.probe's criterion)")
     r.add_argument("--no-presolve", action="store_true")
     r.add_argument("--no-check", action="store_true")
+    r.add_argument("--wiring", action="store_true", help="pistons are neither emptied nor put in")
     v = sub.add_parser("solve")
     v.add_argument("--box", type=pair, required=True, help="WxH")
     v.add_argument("--door", type=pair, default=(2, 2), help="WxH of the doorway")

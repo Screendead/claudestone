@@ -1,19 +1,19 @@
 name: door_2x2_plane_7x3
-description: 'A 2x2 piston door one block thick in a 7x3x1 box (volume 21), synthesised by python -m scripts.synth_events solve --box 7x3 --at 3,1 --skeleton --wiring: four sticky pistons side-on (pinned by rule), every other cell free. Opens in 12 gt, closes in 10.'
+description: 'A 2x2 piston door one block thick in a 7x3x1 box (volume 21), synthesised from the doorway alone by python -m scripts.synth_events solve --box 7x3 --at 3,1: every other cell free over 18 kinds, the input cell free. Opens in 10 gt, closes in 8.'
 traits: [piston_based, observer_based, entityless]
 update_pass: strict
 palette:
   .: air
   W: white_concrete
   '>': 'observer[facing=east]'
-  'D': 'iron_trapdoor'
   'E': 'sticky_piston[facing=east]'
   'I': 'observer[facing=south]'
+  'K': 'stone'
   'N': 'note_block[instrument=harp]'
-  'O': 'obsidian'
   'Q': 'smooth_quartz'
   'X': 'sticky_piston[facing=west]'
   '^': 'observer[facing=up]'
+  'x': 'piston[facing=west]'
   r: {name: rep, block: 'repeater[facing=south]', fixture: true}
   s: {block: stone, fixture: true}
   i: {input: door_in}
@@ -35,7 +35,7 @@ layers:
     .......
   3: |
     ..WW...
-    N>>DO>I
+    N>.xK>I
     ..WW..r
     ......i
 door:
@@ -49,28 +49,28 @@ tests:
 - name: toggles
   steps:
   - drive: {door_in: 1}
-  - wait: 22
+  - wait: 20
   - check: if block ~2 ~1 ~1 air
   - check: if block ~3 ~1 ~1 air
   - check: if block ~2 ~2 ~1 air
   - check: if block ~3 ~2 ~1 air
   - drive: {door_in: 0}
-  - wait: 22
+  - wait: 20
   - check: if block ~2 ~1 ~1 smooth_quartz
   - check: if block ~3 ~1 ~1 smooth_quartz
   - check: if block ~2 ~2 ~1 smooth_quartz
   - check: if block ~3 ~2 ~1 smooth_quartz
   - drive: {door_in: 1}
-  - wait: 22
+  - wait: 20
   - check: if block ~2 ~1 ~1 air
   - check: if block ~3 ~1 ~1 air
   - check: if block ~2 ~2 ~1 air
   - check: if block ~3 ~2 ~1 air
   - drive: {door_in: 0}
-  - wait: 22
+  - wait: 20
   - check: if block ~2 ~1 ~1 smooth_quartz
   - check: if block ~3 ~1 ~1 smooth_quartz
   - check: if block ~2 ~2 ~1 smooth_quartz
   - check: if block ~3 ~2 ~1 smooth_quartz
 - name: cycle
-  door_cycle: {cycles: 3, max_open: 20, max_close: 20, max_volume: 21}
+  door_cycle: {cycles: 3, max_open: 18, max_close: 18, max_volume: 21}
