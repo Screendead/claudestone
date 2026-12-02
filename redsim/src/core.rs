@@ -82,6 +82,30 @@ impl Direction {
             East => West,
         }
     }
+    /// getClockWise about the Y axis (horizontal directions only).
+    pub fn clockwise(self) -> Direction {
+        match self {
+            North => East,
+            East => South,
+            South => West,
+            West => North,
+            d => panic!("getClockWise of {d:?}"),
+        }
+    }
+    pub fn counter_clockwise(self) -> Direction {
+        self.clockwise().opposite()
+    }
+    pub const fn is_horizontal(self) -> bool {
+        !matches!(self, Up | Down)
+    }
+    /// The axis: 0 x, 1 y, 2 z.
+    pub const fn axis(self) -> u8 {
+        match self {
+            West | East => 0,
+            Down | Up => 1,
+            North | South => 2,
+        }
+    }
     pub const fn data3d(self) -> u8 {
         self as u8
     }
