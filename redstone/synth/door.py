@@ -1,0 +1,560 @@
+"""Door synthesis on the plane machine: a one-plane piston door as a SAT instance.
+
+Coordinates are a plane case's (ref.py): the box is x in 1..W, y in 1..H, ring cells around it
+stay AIR. A design is {"W", "H", "doorway": (x, y, w, h), "cells": {cell: kind} over the box,
+"ins": {NB cell: "iH"|"iD"|"iB"}}; the one OS cell is among the cells.
+
+Schedule (plane.step indices, state S[t] after step t, S[0] the strict placement):
+    step 1           no input change; S[1] == S[0]
+    step RISE = 2    ext on the OS cell (its fixture repeater turns on)
+    S[A], A = RISE + t_open      every doorway cell AIR, and S[A + 1] == S[A] (a fixed point)
+    step FALL = A + 2            ext again (the repeater turns off)
+    S[C], C = FALL + t_close     == S[0] on every bit but plane.ORIG
+Every forbid literal of every step is false. A state equal to the next with no input change
+is a fixed point of a deterministic step, so it holds until the next edge; S[C] == S[0]
+makes every cycle the same as the first.
+"""
+
+import random
+import time
+
+from . import plane, ref
+from .circuit import Circuit, Not, use
+
+RISE = 2
+INSTRUMENTS = ("iH", "iD", "iB")
+INS_NAME = {"iH": "harp", "iD": "basedrum", "iB": "bass"}
+# Bits read only while the tick that set them is due, and overwritten whenever a new tick is
+# scheduled: not part of the state that decides the next cycle.
+HISTORY = frozenset(getattr(plane, "ORIG", ()))
+ALPHABET = tuple(k for k in plane.DESIGN_KINDS if k not in ("QZ", "OS"))
+
+
+def schedule(t_open, t_close):
+    a = RISE + t_open
+    fall = a + 2
+    return {"rise": RISE, "open": a, "fall": fall, "closed": fall + t_close}
+
+
+def grid(W, H):
+    cells = [(x, y) for x in range(W + 2) for y in range(H + 2)]
+    ring = [p for p in cells if p[0] in (0, W + 1) or p[1] in (0, H + 1)]
+    return cells, ring
+
+
+def doorway_cells(doorway):
+    dx, dy, dw, dh = doorway
+    return [(x, y) for y in range(dy, dy + dh) for x in range(dx, dx + dw)]
+
+
+def faces(doorway):
+    """Plane cells in front of and behind which the wall faces (z-1, z+1) stand."""
+    dx, dy, dw, dh = doorway
+    return ({(x, y) for x in range(dx, dx + dw) for y in (dy - 1, dy + dh)}
+            | {(x, y) for x in (dx - 1, dx + dw) for y in range(dy, dy + dh)})
+
+
+def os_candidates(W, H, doorway):
+    """Where the input observer may stand: its fixture repeater (z+1) and that repeater's
+    support (z+1, y-1) must not take a face cell, and its output (z-1) must not power one."""
+    f, door = faces(doorway), set(doorway_cells(doorway))
+    return [(x, y) for x in range(1, W + 1) for y in range(1, H + 1)
+            if (x, y) not in door and (x, y) not in f and (x, y - 1) not in f]
+
+
+class Encoding:
+    pass
+
+
+def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alphabet=ALPHABET, qz_outside=False):
+    """The door instance as CNF. pins: {box cell: kind} fixed (AIR included); every other box
+    cell outside the doorway is free over `alphabet`. os: the input cell, or None to let the
+    solver choose among os_candidates. ins: {cell: instrument} fixed for pinned note blocks;
+    every other note block's instrument at placement is a design choice."""
+    t0 = time.time()
+    pins = dict(pins or {})
+    ins = dict(ins or {})
+    C = use(Circuit())
+    cells, ring = grid(W, H)
+    door = set(doorway_cells(doorway))
+    sch = schedule(t_open, t_close)
+    e = Encoding()
+    e.W, e.H, e.doorway, e.t_open, e.t_close, e.sched = W, H, doorway, t_open, t_close, sch
+    e.circuit, e.violations, e.kvars, e.ivars = C, [], {}, {}
+
+    def need(lit, why):
+        if lit is False:
+            e.violations.append(why)
+        C.require(lit)
+
+    def need_eq(a, b, why):
+        if a is True or a is False:
+            need(b if a else Not(b), why)
+        elif b is True or b is False:
+            need(a if b else Not(a), why)
+        elif a != b:
+            C.clauses.append((-a, b))
+            C.clauses.append((a, -b))
+
+    def exactly_one(lits):
+        C.clauses.append(tuple(lits))
+        for i in range(len(lits)):
+            for j in range(i + 1, len(lits)):
+                C.clauses.append((-lits[i], -lits[j]))
+
+    if os is not None:
+        pins[os] = "OS"
+    cands = [os] if os is not None else [p for p in os_candidates(W, H, doorway) if p not in pins]
+    e.os_cands = cands
+    design = {}
+    for p in cells:
+        if p in ring:
+            design[p] = {"AIR": True}
+        elif p in door:
+            design[p] = {"QZ": True}
+        elif p in pins:
+            design[p] = {pins[p]: True}
+        else:
+            kinds = list(alphabet) + (["QZ"] if qz_outside else []) + (["OS"] if p in cands else [])
+            vs = {k: C.var() for k in kinds}
+            exactly_one(list(vs.values()))
+            e.kvars[p] = vs
+            design[p] = dict(vs)
+    if os is None:
+        os_lits = [e.kvars[p]["OS"] for p in cands]
+        if not os_lits:
+            need(False, "no cell for the input observer")
+        else:
+            exactly_one(os_lits)
+    S0 = plane.initial(design)
+    for p, c in S0.items():
+        nb = c.get("NB", False)
+        if nb is False:
+            continue
+        if nb is True and p in ins:
+            bits = {k: k == ins[p] for k in INSTRUMENTS}
+        else:
+            vs = {k: C.var() for k in INSTRUMENTS}
+            e.ivars[p] = vs
+            C.clauses.append((-nb,) + tuple(vs.values()) if nb is not True else tuple(vs.values()))
+            for i, a in enumerate(INSTRUMENTS):
+                for b in INSTRUMENTS[i + 1:]:
+                    C.clauses.append((-vs[a], -vs[b]))
+                if nb is not True:
+                    C.clauses.append((nb, -vs[a]))
+            bits = vs
+        c.update(bits)
+    e.n_forbids = 0
+    states = [S0]
+    st = S0
+    ext_on = {p: True for p in cands}
+
+    def eq_states(a, b, why, ignore=()):
+        for p in cells:
+            ca, cb = a.get(p, {}), b.get(p, {})
+            for k in set(ca) | set(cb):
+                if k not in ignore:
+                    need_eq(ca.get(k, False), cb.get(k, False), (why, p, k))
+
+    for t in range(1, sch["closed"] + 1):
+        st, F = plane.step(st, ext_on if t in (sch["rise"], sch["fall"]) else {}, ring)
+        for name, p, lit in F:
+            if lit is not False:
+                e.n_forbids += 1
+            need(Not(lit), ("forbid", name, p, t))
+        states.append(st)
+        if t == 1:
+            eq_states(st, S0, "rest")
+        if t == sch["open"]:
+            for p in door:
+                need(st[p].get("AIR", False), ("open", p))
+        if t == sch["open"] + 1:
+            eq_states(st, states[t - 1], "hold")
+    eq_states(st, S0, "cycle", HISTORY)
+    e.states = states
+    e.clauses = C.clauses
+    e.n_vars = C.n
+    e.build_time = time.time() - t0
+    return e
+
+
+def decode(e, model):
+    true = {v for v in model if v > 0}
+    cells = {}
+    for x in range(1, e.W + 1):
+        for y in range(1, e.H + 1):
+            p = (x, y)
+            vs = e.kvars.get(p)
+            if vs is None:
+                k = [k for k, v in e.states[0][p].items() if v is True and k in plane.KINDS]
+                cells[p] = k[0]
+            else:
+                cells[p] = [k for k, v in vs.items() if v in true][0]
+    ins = {}
+    for p, k in cells.items():
+        if k == "NB":
+            vs = e.ivars.get(p)
+            ins[p] = [k2 for k2, v in vs.items() if v in true][0] if vs else [k2 for k2 in INSTRUMENTS if e.states[0][p].get(k2) is True][0]
+    return {"W": e.W, "H": e.H, "doorway": e.doorway, "cells": cells, "ins": ins,
+            "t_open": e.t_open, "t_close": e.t_close}
+
+
+def block(e, design):
+    """A clause that rules this design out (kinds and instruments of the free cells)."""
+    lits = [-e.kvars[p][design["cells"][p]] for p in e.kvars]
+    lits += [-vs[design["ins"][p]] for p, vs in e.ivars.items() if p in design["ins"]]
+    e.circuit.clauses.append(tuple(lits))
+    return lits
+
+
+def solve_cnf(e, seconds=None, conflicts=None, solver=None, chunk=20000):
+    """("sat", model) | ("unsat", None) | ("budget", None), and stats. pysat's CaDiCaL cannot be
+    interrupted, so a time budget is checked between runs of `chunk` conflicts."""
+    from pysat.solvers import Cadical195
+    if e.violations or any(len(c) == 0 for c in e.clauses):
+        return "unsat", None, {"conflicts": 0, "time": 0.0, "trivial": e.violations[:5]}
+    s = solver or Cadical195(bootstrap_with=e.clauses)
+    c0 = s.accum_stats().get("conflicts", 0)
+    t0 = time.time()
+    while True:
+        used = s.accum_stats().get("conflicts", 0) - c0
+        step = chunk if conflicts is None else min(chunk, conflicts - used)
+        if step <= 0 or (seconds is not None and time.time() - t0 >= seconds):
+            r = None
+            break
+        s.conf_budget(step)
+        r = s.solve_limited()
+        if r is not None:
+            break
+    stats = {"conflicts": s.accum_stats().get("conflicts", 0) - c0, "time": time.time() - t0}
+    if r is None:
+        return "budget", None, stats
+    return ("sat", s.get_model(), stats) if r else ("unsat", None, stats)
+
+
+# ---------------------------------------------------------------- concrete runs
+
+def place(design):
+    """{grid cell: {kind: True, instrument: True}} for plane.initial, instruments overridden."""
+    W, H = design["W"], design["H"]
+    cells, _ = grid(W, H)
+    d = {p: {design["cells"].get(p, "AIR"): True} for p in cells}
+    st = plane.initial(d)
+    for p, i in design["ins"].items():
+        for k in INSTRUMENTS:
+            st[p][k] = k == i
+    return st
+
+
+def os_of(design):
+    return [p for p, k in design["cells"].items() if k == "OS"][0]
+
+
+def edges(design, cycles):
+    """Input switch ticks (before tick s + 1; the fixture changes in tick s + 2) over cycles."""
+    sch = schedule(design["t_open"], design["t_close"])
+    period = sch["closed"]
+    out = []
+    for c in range(cycles):
+        out += [c * period + sch["rise"] - 2, c * period + sch["fall"] - 2]
+    return out, period
+
+
+class Reference(ref.Ref):
+    """ref.Ref with each note block placed with its design instrument."""
+
+    def __init__(self, case, ins):
+        import redsim
+        self.case = case
+        self.sim = redsim.Sim()
+        ox, oy, oz = ref.ORIGIN
+        self.at = lambda p: (ox + p[0], oy + p[1], oz)
+        for p in sorted(case["cells"], key=lambda p: (p[1], p[0])):
+            k = case["cells"][p]
+            if k == "NB":
+                self.sim.setblock(self.at(p), f"note_block[instrument={INS_NAME[ins[p]]}]", True)
+            elif k != "AIR":
+                self.sim.setblock(self.at(p), ref.BLOCK[k], True)
+            if k == "OS":
+                x, y, z = self.at(p)
+                self.sim.setblock((x, y - 1, z + 1), "stone", True)
+                self.sim.setblock((x, y, z + 1), "repeater[facing=south]", True)
+        self.level = {p: False for p in case.get("inputs", {})}
+        self.t = 0
+
+
+def verify(design, cycles=3):
+    """The design on the concrete plane machine and on redsim over `cycles` cycles: every cell of
+    every tick compared, and the doorway open and held from each open tick to the fall, closed
+    and back to the placed frame from each closed tick to the next rise. None, or (what, detail)."""
+    W, H = design["W"], design["H"]
+    door = doorway_cells(design["doorway"])
+    sch = schedule(design["t_open"], design["t_close"])
+    ins_edges, period = edges(design, cycles)
+    ticks = cycles * period + 2
+    osc = os_of(design)
+    case = {"w": W + 2, "h": H + 2, "cells": {p: k for p, k in design["cells"].items() if k != "AIR"},
+            "inputs": {osc: ins_edges}, "ticks": ticks}
+    extt = ref.ext_ticks(case)
+    want_ext = sorted(c * period + t for c in range(cycles) for t in (sch["rise"], sch["fall"]))
+    if sorted(extt) != want_ext:
+        return "ext-ticks", (sorted(extt), want_ext)
+    _, ring = grid(W, H)
+    st = place(design)
+    rs = Reference(case, design["ins"])
+    frames = [rs.frame()]
+    if plane.frame(st) != frames[0]:
+        return "placement", None
+    for t in range(1, ticks + 1):
+        st, F = plane.step(st, {p: True for p in extt.get(t, [])}, ring)
+        raised = [(n, p) for n, p, lit in F if lit is True]
+        if raised:
+            return "plane-forbid", (t, raised)
+        rs.tick()
+        fr, want = plane.frame(st), rs.frame()
+        for p in sorted(want):
+            if fr[p] != want[p]:
+                return "mismatch", (t, p, fr[p], want[p])
+        frames.append(want)
+    f0 = frames[0]
+    for c in range(cycles):
+        b = c * period
+        if any(frames[t] != f0 for t in range(b, b + sch["rise"])):
+            return "redsim-rest", c
+        hold = range(b + sch["open"], b + sch["fall"])
+        if any(frames[t][p] != ("AIR",) for t in hold for p in door):
+            return "redsim-open", c
+        if any(frames[t] != frames[b + sch["open"]] for t in hold):
+            return "redsim-open-moves", c
+        shut = range(b + sch["closed"], min(b + period + sch["rise"], ticks + 1))
+        if any(frames[t] != f0 for t in shut):
+            return "redsim-closed", c
+    return None
+
+
+def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
+    """Solve, verify each model on redsim, block and retry what fails. Returns
+    (status, design, stats) with stats counting rounds and rejections by kind."""
+    from pysat.solvers import Cadical195
+    stats = {"rounds": 0, "rejected": {}, "conflicts": 0, "solve_time": 0.0}
+    if e.violations or any(len(c) == 0 for c in e.clauses):
+        stats["trivial"] = e.violations[:5]
+        return "unsat", None, stats
+    s = Cadical195(bootstrap_with=e.clauses)
+    n0 = len(e.clauses)
+    try:
+        while stats["rounds"] < max_rounds:
+            stats["rounds"] += 1
+            left = None if seconds is None else max(0.01, seconds - stats["solve_time"])
+            status, model, st = solve_cnf(e, left, conflicts, solver=s)
+            stats["conflicts"] += st["conflicts"]
+            stats["solve_time"] += st["time"]
+            if status != "sat":
+                return status, None, stats
+            d = decode(e, model)
+            t0 = time.time()
+            bad = verify(d)
+            stats["verify_time"] = stats.get("verify_time", 0.0) + time.time() - t0
+            if bad is None:
+                return "sat", d, stats
+            stats["rejected"][bad[0]] = stats["rejected"].get(bad[0], 0) + 1
+            log(f"  rejected by {bad[0]}: {bad[1]}")
+            log(picture(d))
+            block(e, d)
+            s.add_clause(e.circuit.clauses[-1])
+            del e.circuit.clauses[n0:]
+        return "budget", None, stats
+    finally:
+        s.delete()
+
+
+# ---------------------------------------------------------------- pictures and specs
+
+GLYPH = {"AIR": ".", "ST": "K", "QZ": "Q", "OB": "O", "TD": "D", "OW": "<", "OE": ">", "OD": "v", "OU": "^", "OS": "I",
+         "PU1": "U", "PD1": "T", "PE1": "E", "PW1": "X", "PU0": "u", "PD0": "t", "PE0": "e", "PW0": "x"}
+NB_GLYPH = {"iH": "N", "iD": "B", "iB": "b"}
+
+
+def glyph(design, p):
+    k = design["cells"].get(p, "AIR")
+    return NB_GLYPH[design["ins"][p]] if k == "NB" else GLYPH[k]
+
+
+def picture(design):
+    return "\n".join("".join(glyph(design, (x, y)) for x in range(1, design["W"] + 1))
+                     for y in range(design["H"], 0, -1))
+
+
+def block_state(design, p):
+    k = design["cells"].get(p, "AIR")
+    if k == "NB":
+        return f"note_block[instrument={INS_NAME[design['ins'][p]]}]"
+    return ref.BLOCK.get(k, "air")
+
+
+def write_spec(design, path, name, description="", slack=8):
+    """A one-plane door spec in tools/plane_door.py's layout: the plane at z=1 between the wall's
+    faces at z=0 and z=2, the fixture repeater and its support behind the input observer, the
+    input block at z=3. Spec (x, y) = plane-case (x - 1, y)."""
+    from pathlib import Path
+    W, H = design["W"], design["H"]
+    dx, dy, dw, dh = design["doorway"]
+    f = faces(design["doorway"])
+    ox, oy = os_of(design)
+    glyphs = {}
+    rows_by_y = {}
+    for y in range(0, H + 1):
+        plane_row, wall, behind, drive = [], [], [], []
+        for x in range(1, W + 1):
+            p = (x, y)
+            if 1 <= y <= H:
+                s = block_state(design, p)
+                g = "." if s == "air" else glyph(design, p)
+                if g != ".":
+                    glyphs[g] = s
+            else:
+                g = "."
+            plane_row.append(g)
+            wall.append("W" if p in f else ".")
+            b = "W" if p in f else "."
+            if p == (ox, oy):
+                b = "r"
+            if p == (ox, oy + 1):
+                b = "s"
+            behind.append(b)
+            drive.append("i" if p == (ox, oy) else ".")
+        rows_by_y[y] = ("".join(wall), "".join(plane_row), "".join(behind), "".join(drive))
+    q = lambda s: f"'{s}'" if not s.isalnum() else s
+    out = [f"name: {name}", f"description: {q(description) if description else 'Synthesised one-plane door.'}",
+           "traits: [piston_based, observer_based, entityless]", "update_pass: strict", "palette:",
+           "  .: air", "  W: white_concrete"]
+    out += [f"  {q(g)}: '{s}'" for g, s in sorted(glyphs.items())]
+    out += ["  r: {name: rep, block: 'repeater[facing=south]', fixture: true}", "  s: {block: stone, fixture: true}",
+            "  i: {input: door_in}", "layers:"]
+    for y in range(0, H + 1):
+        out.append(f"  {y}: |")
+        out += [f"    {r}" for r in rows_by_y[y]]
+    cells = [(x - 1, y) for (x, y) in doorway_cells(design["doorway"])]
+    wait_open, wait_close = design["t_open"] + 2 + slack, design["t_close"] + 2 + slack
+    is_ = lambda block: [f"  - check: if block ~{x} ~{y} ~1 {block}" for x, y in cells]
+    out += ["door:", f"  doorway: {{origin: [{dx - 1}, {dy}, 1], width: {dw}, height: {dh}, facing: north}}", "  depth: 1",
+            "  blocks: closed", "  surface: [white_concrete]", "  input: door_in", "  repeater: rep", "tests:",
+            "- name: toggles", "  steps:"]
+    for _ in range(2):
+        out += ["  - drive: {door_in: 1}", f"  - wait: {wait_open}", *is_("air"),
+                "  - drive: {door_in: 0}", f"  - wait: {wait_close}", *is_("smooth_quartz")]
+    out += ["- name: cycle", f"  door_cycle: {{cycles: 3, max_open: {design['t_open'] + slack}, "
+            f"max_close: {design['t_close'] + slack}, max_volume: {W * H}}}"]
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text("\n".join(out) + "\n")
+
+
+# ---------------------------------------------------------------- experiments
+
+def spec_design(spec):
+    """A one-plane door spec as a design (harp note blocks, as strict placement gives), with
+    the plane case's grid. Raises ValueError where ref.spec_case does."""
+    case, _z, fixture = ref.spec_case(spec)
+    W, H = case["w"] - 2, case["h"] - 2
+    d = spec.door["doorway"]
+    if d["facing"] != "north":
+        raise ValueError("only doors facing north (plane along x)")
+    doorway = (d["origin"][0] + 1, d["origin"][1], d["width"], d["height"])
+    cells = {(x, y): case["cells"].get((x, y), "AIR") for x in range(1, W + 1) for y in range(1, H + 1)}
+    ins = {p: "iH" for p, k in cells.items() if k == "NB"}
+    return {"W": W, "H": H, "doorway": doorway, "cells": cells, "ins": ins, "t_open": None, "t_close": None}
+
+
+def same(a, b, ignore=()):
+    keys = set(a) | set(b)
+    return all(bool(a.get(p, {}).get(k, False)) == bool(b.get(p, {}).get(k, False))
+               for p in keys for k in set(a.get(p, {})) | set(b.get(p, {})) if k not in ignore)
+
+
+def steady(design, limit=400):
+    """One cycle concretely, each edge at the first fixed point: the note block instruments
+    after it, then (t_open, t_close) of a cycle placed with those instruments, on schedule()."""
+    _, ring = grid(design["W"], design["H"])
+    osc = os_of(design)
+
+    def run(d):
+        s0 = place(d)
+        sts = [s0]
+
+        def go(ext):
+            st, F = plane.step(sts[-1], {osc: True} if ext else {}, ring)
+            raised = [(n, p) for n, p, lit in F if lit is True]
+            if raised:
+                raise ValueError(f"the machine refuses the design at tick {len(sts)}: {raised}")
+            sts.append(st)
+
+        def settle():
+            while len(sts) < limit:
+                go(False)
+                if same(sts[-1], sts[-2]):
+                    return len(sts) - 2
+            raise ValueError("no fixed point within the limit")
+
+        go(False)
+        go(True)
+        a = settle()
+        go(True)
+        c = settle()
+        return sts[c], a, c
+
+    st, _, _ = run(design)
+    d2 = dict(design, ins={p: [k for k in INSTRUMENTS if st[p].get(k) is True][0] for p in design["ins"]})
+    st2, a, c = run(d2)
+    if not same(st2, place(d2), HISTORY):
+        raise ValueError("the cycle does not return to its start")
+    return d2, a - RISE, c - (a + 2)
+
+
+def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=print):
+    from redstone import fileformat
+    spec = fileformat.load(spec_path)
+    orig = spec_design(spec)
+    orig, t_open, t_close = steady(orig)
+    t_open += slack
+    t_close += slack
+    door = set(doorway_cells(orig["doorway"]))
+    slots_pool = sorted(p for p, kd in orig["cells"].items() if kd not in ("AIR", "OS") and p not in door)
+    rng = random.Random(seed)
+    slots = sorted(rng.sample(slots_pool, k))
+    pins = {p: kd for p, kd in orig["cells"].items() if p not in slots and p not in door}
+    pin_ins = {p: i for p, i in orig["ins"].items() if p not in slots}
+    e = encode(orig["W"], orig["H"], orig["doorway"], t_open, t_close, os=os_of(orig), pins=pins,
+               ins=pin_ins, alphabet=alphabet)
+    status, d, st = cegis(e, seconds=seconds, log=log)
+    out = {"k": k, "seed": seed, "slots": slots, "pool": len(slots_pool), "t_open": t_open, "t_close": t_close,
+           "vars": e.n_vars, "clauses": len(e.clauses), "build_time": e.build_time, "forbid_lits": e.n_forbids,
+           "status": status, **st}
+    if d:
+        out["design"] = d
+        out["equals_original"] = all(d["cells"][p] == orig["cells"][p] for p in slots)
+        out["refill"] = {p: (orig["cells"][p], d["cells"][p]) for p in slots}
+    return out, orig
+
+
+def minimise(w, h, t_open, t_close, max_area=40, seconds=60, conflicts=None, mirror=False, min_w=None, min_h=None, log=print):
+    """Boxes in increasing area holding a w x h doorway, every doorway position in each.
+    Returns (first verified design or None, [per-instance results])."""
+    boxes = sorted(((W, H) for W in range(min_w or w, max_area + 1) for H in range(min_h or h, max_area + 1)
+                    if W * H <= max_area and W * H > w * h), key=lambda b: (b[0] * b[1], b[1]))
+    results = []
+    for W, H in boxes:
+        for dx in range(1, W - w + 2):
+            if mirror and (dx - 1) > (W - (dx - 1 + w)):
+                continue
+            for dy in range(1, H - h + 2):
+                doorway = (dx, dy, w, h)
+                e = encode(W, H, doorway, t_open, t_close)
+                status, d, st = cegis(e, seconds=seconds, conflicts=conflicts, log=log)
+                r = {"box": (W, H), "doorway": doorway, "status": status, "vars": e.n_vars, "clauses": len(e.clauses),
+                     "build_time": e.build_time, **st}
+                results.append(r)
+                log(f"box {W}x{H} doorway at {dx},{dy}: {status} (build {e.build_time:.1f}s, solve {st['solve_time']:.1f}s, "
+                    f"{st['conflicts']} conflicts, {e.n_vars} vars, {len(e.clauses)} clauses)")
+                if status == "sat":
+                    return d, results
+    return None, results

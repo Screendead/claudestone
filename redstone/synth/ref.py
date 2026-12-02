@@ -17,7 +17,7 @@ from .plane import DN, FACING, OBS, PIST
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "redsim" / "py"))
 
 ORIGIN = (64, 100, 64)
-BLOCK = {"AIR": "air", "ST": "stone", "QZ": "smooth_quartz", "OB": "obsidian", "NB": "note_block", "TD": "iron_trapdoor",
+BLOCK = {"AIR": "air", "ST": "stone", "QZ": "smooth_quartz", "OB": "obsidian", "RB": "redstone_block", "NB": "note_block", "TD": "iron_trapdoor",
          "OS": "observer[facing=south]"}
 BLOCK.update({"O" + d: f"observer[facing={FACING[d]}]" for d in DN})
 BLOCK.update({f"P{d}{s}": f"{'sticky_' if s == '1' else ''}piston[facing={FACING[d]}]" for d in DN for s in "01"})
@@ -44,7 +44,7 @@ def canon(state, data):
         m = canon(moved, None)
         pay = m[0] if m[0] in plane.PAY else "HD" + m[0][2] if m[0][0] == "H" else m[0]
         return ("MV", pay, d, bool(extending), bool(source), progress)
-    return (NAME.get(name, name),)
+    return (NAME.get(name, "ST" if name in STONES else name),)
 
 
 class Ref:
@@ -116,31 +116,41 @@ def run_machine(case, stop_on_forbid=True):
     for t in range(1, case["ticks"] + 1):
         st, F = plane.step(st, {p: True for p in ext.get(t, [])}, ring)
         raised = [(n, p) for n, p, lit in F if lit is True]
-        yield t, plane.frame(st), raised
         if raised and stop_on_forbid:
+            yield t, None, raised
             return
+        yield t, plane.frame(st), raised
 
 
 def compare(case):
-    """("admitted", None) | ("refused", (tick, forbids)) | ("mismatch", (tick, cell, machine, reference))."""
+    """(verdict, detail, cell-ticks that changed): ("admitted", None) | ("refused", (tick, forbids)) |
+    ("mismatch", (tick, cell, machine, reference))."""
     ref = Ref(case)
+    was, changes = None, 0
     for t, fr, raised in run_machine(case):
         ref.tick()
         if raised:
-            return "refused", (t, raised)
+            return "refused", (t, raised), changes
         want = ref.frame()
         for p in sorted(want):
             if fr[p] != want[p]:
-                return "mismatch", (t, p, fr[p], want[p])
-    return "admitted", None
+                return "mismatch", (t, p, fr[p], want[p]), changes
+            changes += was is not None and fr[p] != was[p]
+        was = fr
+    return "admitted", None, changes
 
 
-WEIGHTS = [("AIR", 46), ("ST", 12), ("QZ", 5), ("OB", 2), ("NB", 5), ("TD", 3)] + [(k, 4) for k in OBS] + [(k, 1.5 if k[2] == "0" else 2.5) for k in PIST]
+PROFILES = {
+    "mixed": [("AIR", 46), ("ST", 12), ("QZ", 5), ("OB", 2), ("NB", 5), ("TD", 3)] + [(k, 4) for k in OBS] + [(k, 1.5 if k[2] == "0" else 2.5) for k in PIST],
+    # few blocks a piston cannot move, so runs go on for longer before a refusal
+    "pistons": [("AIR", 50), ("ST", 14), ("QZ", 6), ("OB", 1), ("NB", 1.5), ("TD", 0.5)] + [(k, 1.5) for k in OBS] + [(k, 2 if k[2] == "0" else 3.5) for k in PIST],
+    "observers": [("AIR", 40), ("ST", 8), ("QZ", 2), ("NB", 6), ("TD", 4)] + [(k, 7) for k in OBS] + [(k, 1 if k[2] == "0" else 2) for k in PIST],
+}
 
 
-def random_case(seed, w=8, h=8, ticks=60, margin=3):
-    rng = random.Random(seed)
-    kinds, weights = zip(*WEIGHTS)
+def random_case(seed, w=8, h=8, ticks=60, margin=3, profile="mixed"):
+    rng = random.Random(f"{seed}/{profile}")
+    kinds, weights = zip(*PROFILES[profile])
     W, H = w + 2 * margin, h + 2 * margin
     cells = {}
     for x in range(margin, margin + w):
@@ -149,7 +159,7 @@ def random_case(seed, w=8, h=8, ticks=60, margin=3):
             if k != "AIR":
                 cells[(x, y)] = k
     inputs = {}
-    for _ in range(rng.randint(1, 3)):
+    for _ in range(rng.randint(2, 5)):
         p = (rng.randrange(margin, margin + w), rng.randrange(margin, margin + h))
         if any(q[0] == p[0] and abs(q[1] - p[1]) <= 1 for q in inputs):
             continue  # one fixture's support block would stand in the other's repeater
@@ -163,6 +173,7 @@ def random_case(seed, w=8, h=8, ticks=60, margin=3):
 
 
 INERT = ("white_concrete",)  # the wall's two faces: beside the plane, never powered, never moved
+STONES = ("white_concrete", "stone", "cobblestone", "smooth_stone")
 
 
 def spec_case(spec):
@@ -190,7 +201,7 @@ def spec_case(spec):
             k = "OS" if pr.get("facing", "south") == "south" else "O" + {v: k for k, v in FACING.items()}.get(pr["facing"], "?")
         elif name in ("piston", "sticky_piston"):
             k = f"P{ {v: k for k, v in FACING.items()}.get(pr.get('facing', 'north'), '?')}{int(name == 'sticky_piston')}"
-        elif name in ("white_concrete", "stone", "cobblestone", "smooth_stone"):
+        elif name in STONES:
             k = "ST"
         else:
             k = by_name.get(name, "?")

@@ -1,0 +1,620 @@
+"""The plane machine: the game's tick, restricted to one plane of cells and a small alphabet,
+as a boolean circuit (docs/research/door_synthesis.md).
+
+A tick is resolved in the order the game resolves it: scheduled ticks one at a time in their
+queue order, then block events one at a time in queue order (events queued by an event run
+later in the same tick), then moving blocks landing one at a time in the order they were
+made. Each of those is a slot: one action and the neighbour and shape updates it sends, in
+the game's depth-first order. Everything queued carries a key (phase, slot, place in the
+action's update sequence), and the next action is the pending one with the least key.
+
+`step` maps the state at the end of a tick to the state at the end of the next, plus named
+`forbid` literals: a run with one true is refused, never guessed. With bools for the design
+the step is evaluated; with variables it emits CNF.
+"""
+
+from .circuit import And, Ite, MoreThanOne, Not, Or, Xor, bv, bv_inc, bv_pick, select_min
+
+VEC = ((-1, 0), (1, 0), (0, -1), (0, 1))
+DN = "WEDU"
+FACING = {"W": "west", "E": "east", "D": "down", "U": "up"}
+D_, U_ = 2, 3
+
+SOLIDS = ("ST", "QZ")
+OBS = tuple("O" + d for d in DN)
+PIST = tuple(f"P{d}{s}" for s in "01" for d in DN)
+HEADS = tuple(f"H{d}{s}" for s in "01" for d in DN)
+KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + HEADS + ("MV",)
+DESIGN_KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST
+MOVABLE = SOLIDS + ("RB",) + PIST
+PAY = MOVABLE + ("HD0", "HD1")
+INS = ("iH", "iD", "iB")
+BASEDRUM = SOLIDS + ("OB",) + OBS + ("OS",)
+
+# A key, least significant first: place in the action (c2, direction, distance along a pushed
+# line, stage), slot, phase.
+C2, DIRB, DISTB, STAGEB, SLOTB, PHASEB = 4, 2, 4, 3, 4, 3
+CB = C2 + DIRB + DISTB + STAGEB
+KB = CB + SLOTB + PHASEB
+MKB = DISTB + SLOTB
+TK0 = tuple(f"t0_{i}" for i in range(KB))
+TK = tuple(f"t_{i}" for i in range(KB))
+EK = tuple(f"e_{i}" for i in range(KB))
+MK = tuple(f"mk{i}" for i in range(MKB))
+# Phases of a scheduled tick's key (ticks due together were scheduled two ticks before) and of an event's.
+T_FX, T_S, T_E, T_B = 0, 1, 2, 3
+E_B, E_FX, E_S, E_E = 0, 2, 3, 4
+
+
+def opp(d):
+    return d ^ 1
+
+
+def nb(p, d, n=1):
+    return (p[0] + VEC[d][0] * n, p[1] + VEC[d][1] * n)
+
+
+def code(stage, dirn=0, c2=0, dist=None):
+    return bv(c2, C2) + bv(dirn, DIRB) + (dist or bv(0, DISTB)) + bv(stage, STAGEB)
+
+
+def with_c2(bits, c2):
+    return bv(c2, C2) + bits[C2:]
+
+
+def key(codebits, slot, phase):
+    return codebits + bv(slot, SLOTB) + bv(phase, PHASEB)
+
+
+class Lay:
+    """Derived predicates of one layout."""
+
+    def __init__(self, cells):
+        self.c = cells
+        self.memo = {}
+
+    def b(self, p, name):
+        c = self.c.get(p)
+        if c is None:
+            return name == "AIR"
+        return c.get(name, False)
+
+    def _m(self, k, f):
+        r = self.memo.get(k)
+        if r is None:
+            r = self.memo[k] = f()
+        return r
+
+    def any(self, p, kinds):
+        return Or(*[self.b(p, k) for k in kinds])
+
+    def cond(self, p):
+        return self._m(("c", p), lambda: self.any(p, ("ST", "QZ", "OB", "NB")))
+
+    def pushable(self, p):
+        return self._m(("pu", p), lambda: Or(self.any(p, SOLIDS + ("RB",)), And(Not(self.b(p, "ext")), self.any(p, PIST))))
+
+    def exotic(self, p):
+        return self._m(("ex", p), lambda: self.any(p, ("NB", "TD", "OS") + OBS))
+
+    def emit(self, p, d):
+        """The observer at p puts out power towards p+d."""
+        return And(self.b(p, "O" + DN[opp(d)]), self.b(p, "on"))
+
+    def strong(self, p):
+        def f():
+            c = self.cond(p)
+            if c is False:
+                return False
+            return And(c, Or(*[self.emit(nb(p, d), opp(d)) for d in range(4)]))
+        return self._m(("s", p), f)
+
+    def sig(self, p, d):
+        n = nb(p, d)
+        return self._m(("g", p, d), lambda: Or(self.emit(n, opp(d)), self.strong(n), self.b(n, "RB")))
+
+    def nsig(self, p):
+        return self._m(("n", p), lambda: Or(*[self.sig(p, d) for d in range(4)]))
+
+    def pw(self, p, f):
+        up = nb(p, U_)
+        return self._m(("pw", p, f), lambda: Or(*[self.sig(p, d) for d in range(4) if d != f], *[self.sig(up, d) for d in (0, 1, U_)],
+                                                 And(self.b(up, "OS"), self.b(up, "fx"))))
+
+    def free(self, p, f):
+        """A push entering p in direction f succeeds."""
+        def g():
+            if p not in self.c:
+                return False
+            a = self.b(p, "AIR")
+            if a is True:
+                return True
+            pu = self.pushable(p)
+            if pu is False:
+                return a
+            return Or(a, And(pu, self.free(nb(p, f), f)))
+        return self._m(("f", p, f), g)
+
+    def exo(self, p, f):
+        """A push entering p in direction f meets a block the machine does not move."""
+        def g():
+            if p not in self.c:
+                return False
+            e = self.exotic(p)
+            if e is True:
+                return True
+            pu = self.pushable(p)
+            if pu is False:
+                return e
+            return Or(e, And(pu, self.exo(nb(p, f), f)))
+        return self._m(("x", p, f), g)
+
+    def mvx(self, p, f):
+        """p holds a block still being pushed in direction f."""
+        return And(self.b(p, "MV"), self.b(p, "md" + DN[f]), self.b(p, "mext"))
+
+    def ins(self, p):
+        """The instrument a note block over p reads: (basedrum, bass); else harp."""
+        return self.any(p, BASEDRUM), self.b(p, "NB")
+
+
+def initial(design):
+    """design: {cell: {kind: lit}}. Strict placement: nothing powered, pending or moving, and
+    a note block keeps the harp it is placed with."""
+    out = {}
+    for p, kinds in design.items():
+        c = {k: v for k, v in kinds.items() if v is not False}
+        if kinds.get("NB", False) is not False:
+            c["iH"] = kinds["NB"]
+        out[p] = c
+    return out
+
+
+def step(cells, ext, ring=(), slots=(10, 10, 10)):
+    """One tick. cells: {cell: {bit: lit}}; ext: {OS cell: lit}, that cell's fixture repeater
+    changing in this tick, in the order the repeaters tick. Returns (cells', forbids) with
+    forbids a list of (name, cell, lit)."""
+    F = []
+    P = list(cells)
+
+    def forbid(name, p, lit):
+        if lit is not False:
+            F.append((name, p, lit))
+
+    def bits(c, names):
+        return [c.get(n, False) for n in names]
+
+    def setbits(c, names, lit, new):
+        for n, x in zip(names, new):
+            v = Ite(lit, x, c.get(n, False))
+            if v is False:
+                c.pop(n, None)
+            else:
+                c[n] = v
+
+    def cascade(new, nem, sem, nself, tphase, ephase, slot, in_b=False, first=None):
+        """The updates of one action on the layout it left. nem[c]: [(lit, stage, dist)],
+        c's neighbours get a neighbour update; sem[c]: the same for shape updates (c changed);
+        nself[c]: [(lit, stage, dist, dir)], c itself gets a neighbour update. `first`:
+        "shape" or "neighbour" where all of one kind come before the other in this action."""
+        L = Lay(new)
+        out = dict(new)
+        u1 = {}
+        for p in P:
+            cands = [x for x in nself.get(p, ()) if x[0] is not False]
+            for d in range(4):
+                for (lit, stage, dist) in nem.get(nb(p, opp(d)), ()):
+                    if lit is not False:
+                        cands.append((lit, stage, dist, d))
+            if not cands:
+                continue
+            relevant = L.any(p, PIST + ("NB", "TD"))
+            if relevant is False:
+                continue
+            by = {}
+            for x in cands:
+                by.setdefault(x[1], []).append(x)
+            earlier, pairs = False, []
+            for stage in sorted(by):
+                grp = by[stage]
+                forbid("update-geometry", p, And(relevant, MoreThanOne([x[0] for x in grp])))
+                here = Or(*[x[0] for x in grp])
+                for (lit, _, dist, d) in grp:
+                    pairs.append((And(lit, Not(earlier)), code(stage, d, 0, dist)))
+                earlier = Or(earlier, here)
+            u1[p] = (earlier, bv_pick(pairs, CB))
+        # Note blocks and trapdoors follow their power when updated.
+        tog = {}
+        for p, (anyu, _) in u1.items():
+            nt = L.any(p, ("NB", "TD"))
+            if nt is False:
+                continue
+            want, on = L.nsig(p), new[p].get("on", False)
+            upd = And(nt, anyu)
+            tog[p] = And(upd, Xor(on, want))
+            out[p] = {**out[p], "on": Ite(upd, want, on)}
+        # A note block re-reads its instrument on a shape update from above or below.
+        ich = {}
+        for q in P:
+            isn = L.b(q, "NB")
+            if isn is False:
+                continue
+            src = sorted([(lit, stage, dist, dd) for dd, c in ((U_, nb(q, D_)), (D_, nb(q, U_))) for (lit, stage, dist) in sem.get(c, ()) if lit is not False], key=lambda x: x[1])
+            if not src:
+                continue
+            d, b = L.ins(nb(q, D_))
+            want = {"iH": And(Not(d), Not(b)), "iD": d, "iB": b}
+            stale = And(isn, Or(*[Xor(out[q].get(k, False), want[k]) for k in INS]))
+            earlier, pairs = False, []
+            for (lit, stage, dist, dd) in src:
+                pairs.append((And(lit, Not(earlier)), code(stage, dd, 0, dist)))
+                earlier = Or(earlier, lit)
+            ich[q] = (And(stale, earlier), bv_pick(pairs, CB))
+            out[q] = {**out[q], **{k: Ite(And(isn, earlier), want[k], out[q].get(k, False)) for k in INS}}
+        for q in P:
+            isn = L.b(q, "NB")
+            deep = Or(*[Or(tog.get(c, False), ich.get(c, (False,))[0]) for c in (nb(q, D_), nb(q, U_))])
+            if isn is False or deep is False:
+                continue
+            d, b = L.ins(nb(q, D_))
+            forbid("instrument-deep", q, And(isn, deep, Or(Xor(out[q].get("iD", False), d), Xor(out[q].get("iB", False), b))))
+        # Observers see a change in the cell they face.
+        for y in P:
+            c = out[y]
+            for f in range(4):
+                ky = c.get("O" + DN[f], False)
+                if ky is False:
+                    continue
+                w, dw = nb(y, f), opp(f)
+                shape, earlier = [], False
+                for (lit, stage, dist) in sorted([x for x in sem.get(w, ()) if x[0] is not False], key=lambda x: x[1]):
+                    shape.append((And(lit, Not(earlier)), code(stage, dw, 0, dist)))
+                    earlier = Or(earlier, lit)
+                il, ib = ich.get(w, (False, None))
+                if il is not False:
+                    forbid("watch-order", y, And(ky, il, earlier))
+                    shape.append((il, with_c2(ib, 9 + dw)))
+                    earlier = Or(earlier, il)
+                tl = tog.get(w, False)
+                if tl is not False:
+                    tb = with_c2(u1[w][1], 5 + dw)
+                    if first == "shape":
+                        shape.append((And(tl, Not(earlier)), tb))
+                    elif first == "neighbour":
+                        shape = [(And(l, Not(tl)), b_) for l, b_ in shape] + [(tl, tb)]
+                    else:
+                        forbid("watch-order", y, And(ky, tl, earlier))
+                        shape.append((tl, tb))
+                    earlier = Or(earlier, tl)
+                if earlier is False:
+                    continue
+                s = And(ky, earlier, Not(c.get("on", False)), Not(c.get("d1", False)), Not(c.get("d2", False)))
+                if s is False:
+                    continue
+                c = dict(c)
+                c["d2"] = Or(c.get("d2", False), s)
+                setbits(c, TK, s, key(bv_pick(shape, CB), slot, tphase))
+                out[y] = c
+        # Pistons check their power when updated.
+        for p in P:
+            c = out[p]
+            if all(c.get(k, False) is False for k in PIST):
+                continue
+            a1, b1 = u1.get(p, (False, None))
+            via = []
+            for d in range(4):
+                m = nb(p, opp(d))
+                t = And(tog.get(m, False), L.b(m, "NB"))
+                if t is not False:
+                    via.append((t, with_c2(u1[m][1], 1 + d)))
+            allc = ([(a1, b1)] if a1 is not False else []) + via
+            if not allc:
+                continue
+            anyu = Or(*[x[0] for x in allc])
+            qx, q1, q2 = False, False, False
+            for f in range(4):
+                isp = Or(c.get(f"P{DN[f]}0", False), c.get(f"P{DN[f]}1", False))
+                if isp is False:
+                    continue
+                pw, ext_ = L.pw(p, f), c.get("ext", False)
+                wx = And(isp, anyu, Not(ext_), pw)
+                forbid("exotic", p, And(wx, L.exo(nb(p, f), f)))
+                qx = Or(qx, And(wx, L.free(nb(p, f), f)))
+                r = And(isp, anyu, ext_, Not(pw))
+                t = nb(p, f, 2)
+                two = And(L.mvx(t, f), Not(L.b(t, "mB"))) if in_b else L.mvx(t, f)
+                q1 = Or(q1, And(r, Not(two)))
+                q2 = Or(q2, And(r, two))
+            ex, e1, e2 = c.get("eX", False), c.get("e1", False), c.get("e2", False)
+            nx, n1, n2 = And(qx, Not(ex)), And(q1, Not(e1)), And(q2, Not(e2))
+            newev = Or(nx, n1, n2)
+            if newev is False:
+                continue
+            forbid("two-events", p, And(newev, Or(ex, e1, e2)))
+            # The first of its updates queues the event; codes order as the bits read as a number.
+            least, _, _ = select_min([(i, lit, b_) for i, (lit, b_) in enumerate(allc)])
+            c = dict(c)
+            c["eX"], c["e1"], c["e2"] = Or(ex, nx), Or(e1, n1), Or(e2, n2)
+            setbits(c, EK, newev, key(bv_pick([(least[i], allc[i][1]) for i in least], CB), slot, ephase))
+            out[p] = c
+        return out
+
+    cur = cells
+
+    # ---------------- fixtures, then scheduled ticks ----------------
+    for i, (p, lit) in enumerate(ext.items()):
+        lit = And(lit, cur[p].get("OS", False))
+        if lit is False:
+            continue
+        c = dict(cur[p])
+        c["fx"] = Xor(c.get("fx", False), lit)
+        s = And(lit, Not(c.get("on", False)), Not(c.get("d1", False)), Not(c.get("d2", False)))
+        c["d2"] = Or(c.get("d2", False), s)
+        setbits(c, TK, s, key(code(0), i, T_FX))
+        cur = cascade({**cur, p: c}, {p: [(lit, 0, None)]}, {}, {}, T_FX, E_FX, i)
+
+    for j in range(slots[0] + 1):
+        act, have, tie = select_min([(p, c.get("d0", False), bits(c, TK0)) for p, c in cur.items() if c.get("d0", False) is not False])
+        if j == slots[0]:
+            forbid("S-slots", None, have)
+            break
+        if have is False:
+            break
+        forbid("S-tie", None, tie)
+        new, nself, nem, sem = dict(cur), {}, {}, {}
+        for x, a in act.items():
+            if a is False:
+                continue
+            c = dict(cur[x])
+            c["on"] = Xor(c.get("on", False), a)
+            c["d0"] = And(c["d0"], Not(a))
+            new[x] = c
+            sem[x] = [(a, 0, None)]
+            for f in range(4):
+                k = c.get("O" + DN[f], False)
+                if k is not False:
+                    back = nb(x, opp(f))
+                    nself.setdefault(back, []).append((And(a, k), 2, None, 0))
+                    nem.setdefault(back, []).append((And(a, k), 3, None))
+        cur = cascade(new, nem, sem, nself, T_S, E_S, j, first="shape")
+        for x, a in act.items():
+            c = cur[x]
+            s = And(a, c.get("on", False), Not(c.get("d1", False)), Not(c.get("d2", False)))
+            if s is not False:
+                c = dict(c)
+                c["d2"] = Or(c.get("d2", False), s)
+                setbits(c, TK, s, key(code(1), j, T_S))
+                cur[x] = c
+
+    # ---------------- block events ----------------
+    for j in range(slots[1] + 1):
+        items = [(p, Or(c.get("eX", False), c.get("e1", False), c.get("e2", False)), bits(c, EK)) for p, c in cur.items()]
+        act, have, tie = select_min(items)
+        if j == slots[1]:
+            forbid("E-slots", None, have)
+            break
+        if have is False:
+            break
+        forbid("E-tie", None, tie)
+        L = Lay(cur)
+        xe, xr, pull, fin, hmv, rem = {}, {}, {}, {}, {}, {}
+        for p, a in act.items():
+            if a is False:
+                continue
+            c = cur[p]
+            for f in range(4):
+                k1 = c.get(f"P{DN[f]}1", False)
+                isp = Or(c.get(f"P{DN[f]}0", False), k1)
+                if isp is False:
+                    continue
+                pw, ext_ = L.pw(p, f), c.get("ext", False)
+                ax = And(a, c.get("eX", False), isp, Not(ext_), pw)
+                forbid("exotic", p, And(ax, L.exo(nb(p, f), f)))
+                xe[(p, f)] = And(ax, L.free(nb(p, f), f))
+                r = And(a, Or(c.get("e1", False), c.get("e2", False)), isp, ext_, Not(pw))
+                xr[(p, f)] = r
+                h, two = nb(p, f), nb(p, f, 2)
+                sr, mv2 = And(r, k1), L.mvx(two, f)
+                hm = L.b(h, "MV")
+                forbid("exotic", p, And(sr, c.get("e1", False), L.exotic(two)))
+                forbid("E-head", p, And(sr, mv2, Not(hm)))
+                pull[(p, f)] = And(sr, c.get("e1", False), Not(mv2), L.pushable(two))
+                fin[(p, f)] = And(sr, mv2)
+                hmv[(p, f)] = And(r, hm)
+                rem[(p, f)] = And(r, Not(pull[(p, f)]), Not(fin[(p, f)]), Not(hm))
+        drvm, distm = {}, {}
+
+        def drv(p, f):
+            k = (p, f)
+            if k in drvm:
+                return drvm[k]
+            r = xe.get(k, False)
+            pu = L.pushable(p) if p in cur else False
+            if pu is not False:
+                r = Or(r, And(pu, drv(nb(p, opp(f)), f)))
+            drvm[k] = r
+            return r
+
+        def inc(q, f):
+            return drv(nb(q, opp(f)), f)
+
+        def pushed(p, f):
+            pu = L.pushable(p) if p in cur else False
+            return False if pu is False else And(pu, inc(p, f))
+
+        def dist(q, f):
+            """How many cells of the pushed line lie beyond q."""
+            k = (q, f)
+            if k not in distm:
+                n = nb(q, f)
+                more = inc(n, f) if n in cur else False
+                distm[k] = bv(0, DISTB) if more is False else [And(more, x) for x in bv_inc(dist(n, f))]
+            return distm[k]
+
+        new, nself, nem, sem = {}, {}, {}, {}
+
+        def emit(table, c, entry):
+            if entry[0] is not False:
+                table.setdefault(c, []).append(entry)
+
+        for q in P:
+            c = cur[q]
+            a = act.get(q, False)
+            if a is not False:
+                c = {**c, "eX": And(c.get("eX", False), Not(a)), "e1": And(c.get("e1", False), Not(a)), "e2": And(c.get("e2", False), Not(a))}
+            xe_q = Or(*[xe.get((q, f), False) for f in range(4)])
+            xr_f = [xr.get((q, f), False) for f in range(4)]
+            inc_f = [inc(q, f) for f in range(4)]
+            head = [xr.get((nb(q, opp(f)), f), False) for f in range(4)]
+            two_pull = [pull.get((nb(q, opp(f), 2), f), False) for f in range(4)]
+            two_fin = [fin.get((nb(q, opp(f), 2), f), False) for f in range(4)]
+            head_pull = [pull.get((nb(q, opp(f)), f), False) for f in range(4)]
+            over = Or(*xr_f, *inc_f, *head, *two_pull, *two_fin)
+            if over is False and xe_q is False:
+                new[q] = c
+                continue
+            keep = Not(over)
+            n = {}
+
+            def put(k, lit):
+                if lit is not False:
+                    n[k] = Or(n.get(k, False), lit)
+
+            for k, v in c.items():
+                put(k, And(keep, v))
+            put("ext", xe_q)
+            emit(nem, q, (xe_q, 3, None))
+            emit(sem, q, (xe_q, 4, None))
+            for f in range(4):
+                r = nb(q, opp(f))
+                x = xr_f[f]
+                if x is not False:
+                    put("MV", x); put("md" + DN[f], x); put("msrc", x); put("mN", x)
+                    for s in "01":
+                        put(f"mP{DN[f]}{s}", And(x, c.get(f"P{DN[f]}{s}", False)))
+                    emit(nem, q, (x, 2, None))
+                    emit(sem, q, (x, 3, None))
+                x = inc_f[f]
+                if x is not False:
+                    put("MV", x); put("md" + DN[f], x); put("mext", x); put("mN", x)
+                    isarm = xe.get((r, f), False)
+                    put("msrc", isarm)
+                    for s in "01":
+                        put("mHD" + s, And(isarm, L.b(r, f"P{DN[f]}{s}")))
+                    body = And(x, Not(isarm))
+                    for k in MOVABLE:
+                        put("m" + k, And(body, L.b(r, k)))
+                    dq = dist(q, f)
+                    for i in range(DISTB):
+                        put(MK[i], And(x, dq[i]))
+                    for i, bit in enumerate(bv(j, SLOTB)):
+                        put(MK[DISTB + i], And(x, bit))
+                    emit(sem, q, (x, 0, dq))
+                    emit(nem, q, (isarm, 2, None))
+                    emit(nem, q, (pushed(q, f), 1, dq))
+                elif pushed(q, f) is not False:
+                    emit(nem, q, (pushed(q, f), 1, dist(q, f)))
+                hp = head_pull[f]
+                if hp is not False:
+                    put("MV", hp); put("md" + DN[f], hp); put("mN", hp)
+                    for k in MOVABLE:
+                        put("m" + k, And(hp, L.b(nb(q, f), k)))
+                    put(MK[0], hp)
+                    for i, bit in enumerate(bv(j, SLOTB)):
+                        put(MK[DISTB + i], And(hp, bit))
+                    emit(sem, q, (hp, 4, None))
+                if head[f] is not False:
+                    put("AIR", And(head[f], Not(head_pull[f])))
+                    emit(nem, q, (hmv.get((r, f), False), 0, None))
+                    emit(sem, q, (hmv.get((r, f), False), 1, None))
+                    emit(nem, q, (rem.get((r, f), False), 4, None))
+                    emit(sem, q, (rem.get((r, f), False), 5, None))
+                put("AIR", two_pull[f])
+                emit(sem, q, (two_pull[f], 5, None))
+                emit(nem, q, (two_pull[f], 6, None))
+                tf = two_fin[f]
+                if tf is not False:
+                    for k in MOVABLE:
+                        put(k, And(tf, c.get("m" + k, False)))
+                    emit(nself, q, (And(tf, Or(*[c.get("m" + k, False) for k in PIST])), 4, None, 0))
+                    emit(nem, q, (tf, 5, None))
+                    emit(sem, q, (tf, 6, None))
+                if xr_f[f] is not False:
+                    for i, bit in enumerate(bv(j, SLOTB)):
+                        put(MK[DISTB + i], And(xr_f[f], bit))
+            new[q] = {k: v for k, v in n.items() if v is not False}
+        cur = cascade(new, nem, sem, nself, T_E, E_E, j)
+
+    # ---------------- moving blocks land ----------------
+    for j in range(slots[2] + 1):
+        act, have, tie = select_min([(p, And(c.get("MV", False), c.get("mB", False)), bits(c, MK)) for p, c in cur.items() if c.get("mB", False) is not False])
+        if j == slots[2]:
+            forbid("B-slots", None, have)
+            break
+        if have is False:
+            break
+        forbid("B-tie", None, tie)
+        L = Lay(cur)
+        new, nself, nem, sem = dict(cur), {}, {}, {}
+        for p, a in act.items():
+            if a is False:
+                continue
+            c = cur[p]
+            n = {}
+            for k, v in c.items():
+                n[k] = And(Not(a), v) if (k == "MV" or k.startswith("m")) else v
+            for k in MOVABLE:
+                n[k] = Or(n.get(k, False), And(a, c.get("m" + k, False)))
+            for d in range(4):
+                for s in "01":
+                    hd = And(a, c.get("mHD" + s, False), c.get("md" + DN[d], False))
+                    n[f"H{DN[d]}{s}"] = hd
+                    base = nb(p, opp(d))
+                    forbid("B-head", p, And(hd, Not(And(L.b(base, f"P{DN[d]}{s}"), L.b(base, "ext")))))
+            new[p] = {k: v for k, v in n.items() if v is not False}
+            nself[p] = [(And(a, Or(*[c.get("m" + k, False) for k in PIST])), 0, None, 0)]
+            nem[p] = [(a, 1, None)]
+            sem[p] = [(a, 2, None)]
+        cur = cascade(new, nem, sem, nself, T_B, E_B, j, in_b=True, first="neighbour")
+
+    # ---------------- end of tick ----------------
+    out = {}
+    for p, c in cur.items():
+        if c.get("d0", False) is not False or c.get("d1", False) is not False or c.get("d2", False) is not False:
+            c = dict(c)
+            d1 = c.get("d1", False)
+            for a, b in zip(TK0, TK):
+                c[a] = c.get(b, False)
+            c["d0"], c["d1"], c["d2"] = d1, c.get("d2", False), False
+        if c.get("MV", False) is not False:
+            c = dict(c)
+            c["mB"] = And(c["MV"], c.get("mA", False))
+            c["mA"] = And(c["MV"], c.get("mN", False))
+            c["mN"] = False
+        out[p] = {k: v for k, v in c.items() if v is not False}
+    for p in ring:
+        forbid("escape", p, Not(out[p].get("AIR", False)))
+    return out, F
+
+
+def frame(cells):
+    """A concrete state as {cell: canonical tuple}, comparable with ref.Ref.frame."""
+    out = {}
+    for p, c in cells.items():
+        kind = [k for k in KINDS if c.get(k) is True]
+        assert len(kind) == 1, (p, c)
+        k = kind[0]
+        if k == "NB":
+            out[p] = (k, bool(c.get("on")), [i for i in INS if c.get(i)][0])
+        elif k == "TD" or k in OBS or k == "OS":
+            out[p] = (k, bool(c.get("on")))
+        elif k in PIST:
+            out[p] = (k, bool(c.get("ext")))
+        elif k == "MV":
+            pay = [x for x in PAY if c.get("m" + x)]
+            d = [x for x in DN if c.get("md" + x)]
+            assert len(pay) == 1 and len(d) == 1, (p, c)
+            out[p] = (k, pay[0], d[0], bool(c.get("mext")), bool(c.get("msrc")), 0.5 if c.get("mB") else 0.0)
+        else:
+            out[p] = (k,)
+    return out
