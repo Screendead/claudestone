@@ -48,8 +48,10 @@ Not encoded yet (the game decides these deterministically; each is a gap in the 
 
 - `exotic`: a piston would move a note block, a trapdoor, a repeater, a comparator or the input reader.
 - `instrument-deep`: a note block placed with the wrong instrument is corrected by another note block's change.
-- `watch-order`, `update-geometry`: two updates reach one cell in the same stage of one action from two cells of a
-  pushed line, so their order is the order along the line.
+- `watch-order`, `update-geometry`, `check-order`: two updates reach one cell in the same stage of one action from
+  two cells of a pushed line, so their order is the order along the line.
+- `E-head`, `B-head`: a piston head whose extended base is not behind it (when it lands, or when a sticky piston
+  retracts with a block still moving ahead of a head already landed). Not seen in any run; kept as checks.
 - `two-events`: a second, different event queued on a piston that still has one.
 - `locked`: a repeater powered from the side (flat layers only; in a wall its sides are outside the plane).
 - `support`: a repeater or comparator whose block below is gone.
@@ -91,8 +93,8 @@ cell to every pending action, so one free cell soon makes the whole grid symboli
 `rounds.py` is the first form of the encoding, kept for wide searches: scheduled ticks run together, block events
 run in rounds (an event queued by a round runs in the next), and a forbid literal is raised wherever the order
 inside a phase or round could matter and is not one of three known cases. It has no repeaters, comparators,
-redstone blocks or moved observers. What it accepts is a run of the game (600 random walls against redsim: 424
-admitted, 176 refused, 0 mismatches; `door_3x3_plane` admitted); it refuses designs `machine.py` admits (the routed
+redstone blocks or moved observers. What it accepts is a run of the game (300 random walls against redsim: 208
+admitted, 92 refused, 0 mismatches; `door_3x3_plane` admitted); it refuses designs `machine.py` admits (the routed
 2x2 among them), so its UNSAT is for a smaller class. About a fifth of the size per tick.
 
 Both are checked with variables as well as with bools (`python -m scripts.synth symbolic`): cells are freed, the
@@ -132,15 +134,16 @@ With variables against bools (`python -m scripts.synth symbolic`): 300 cases, 0 
 
 ## Solving: what is measured so far
 
-Refill (`python -m scripts.synth_solve refill`): `door_3x3_plane` with k of its 48 mechanism cells emptied, each
-free over 30 choices (28 blocks, three instruments for a note block), every other cell pinned, same door constraints,
-each model checked on redsim over three cycles.
+Refill (`python -m scripts.synth_solve refill`): `door_3x3_plane` with k of its 48 mechanism cells emptied, every
+other cell pinned, same door constraints, each model checked on redsim over three cycles. A free cell has 30
+choices on the exact machine (28 blocks, three instruments for a note block) and 19 on the rounds machine, so the
+rows below are not one experiment: the k=4 rate is measured, and no random rate was measured for k=8.
 
 | k | Encoding | Instance | Result |
 |---|---|---|---|
 | 4, three draws | exact, all 810,000 refills enumerated bit-parallel | 67 k to 482 k variables, 23 to 148 s to build | 1, 2 and 1 refills pass: about one random draw in 600,000 |
-| 8, one draw (30^8 = 6.6e11 refills) | rounds, plain CNF | 13.6 M variables, 46 M clauses, 40 s to build | found in 67,087 conflicts, 196 s; the original refill |
-| 16, one draw | rounds, plain CNF | 15.5 M variables, 53 M clauses, 58 s to build | not found in 240,306 conflicts, 600 s |
+| 8, one draw (19^8 = 1.7e10 refills) | rounds, plain CNF | 13.6 M variables, 46 M clauses, 40 s to build | found in 67,087 conflicts, 196 s; the original refill |
+| 16, one draw (19^16 = 2.9e20 refills) | rounds, plain CNF | 15.5 M variables, 53 M clauses, 58 s to build | not found in 240,306 conflicts, 600 s |
 
 The refill instances are nearly as large as a free box: a free cell may be a piston, and what it might push makes
 the cells along its row and column symbolic within a few ticks. Peak memory was 17 to 19 GB.
@@ -156,7 +159,8 @@ within 12 and closing within 12, the input cell free:
 | 8x4 | 3.5 M variables, 12.4 M clauses | not solved: only run under a 5 GB memory cap, where the solver managed about 8 conflicts a second |
 
 These UNSATs are for the rounds machine's class, those tick budgets and an input cell that does not stand at a
-face cell or over one; they are not bounds for the game. The routed 2x2 (8x4, volume 32) passes the door
+face cell or over one; they are not bounds for the game, and nothing checks them independently (they rest on the
+driver's table of which state bits count in "equals the placed state"). The routed 2x2 (8x4, volume 32) passes the door
 constraints on the exact machine when fully pinned; the rounds machine refuses it, so no door is known inside the
 class these searches cover. No 2x2 has been synthesised yet.
 
