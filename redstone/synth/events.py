@@ -12,7 +12,7 @@ numbers are machine.py's; what is not encoded is infeasible (a refusal), never g
 """
 
 from .circuit import And, Circuit, Not, Or, Xor, use
-from .machine import DN, U_, nb, opp
+from .machine import D_, DN, U_, nb, opp
 
 SOL = ("ST", "QZ", "RB")
 PK = tuple(f"P{d}{s}" for s in "01" for d in DN)
@@ -782,6 +782,18 @@ class Model:
                     self.lin([same, self.le(u, v)], [(1, ru["stamp"]), (-1, rv["stamp"])], None, -1, "queue-order")
                     self.lin([same, self.le(v, u)], [(1, rv["stamp"]), (-1, ru["stamp"])], None, -1, "queue-order")
 
+    def instruments(self):
+        """A note block is placed with the instrument of the block under it, and that block never
+        changes kind enough to change it (a change would show to an observer): refused, not encoded."""
+        def drum(s):
+            return Or(s["ST"], s["QZ"], s["OB"], s["OS"], *[s[x] for x in OBSK])
+        for q in self.box:
+            nbk, b = self.kind[q].get("NB", False), nb(q, D_)
+            if nbk is False or b not in self.dyn:
+                continue
+            for j in range(1, self.K[b] + 1):
+                self.imp(nbk, Not(Xor(drum(self.st[b][j]), drum(self.st[b][0]))), "instrument")
+
     # ------------------------------------------------------------ the door
     def door(self, doorway):
         """Opens: every doorway cell is air when the input falls, and nothing is pending then.
@@ -803,17 +815,12 @@ class Model:
             self.req(self.P(("FALL", 1), d, "AIR", False), "opens")
 
     def build(self, doorway=None):
-        self.make_cells()
-        self.frame()
-        self.execs()
-        self.observers()
-        self.input()
-        self.emissions()
-        self.cascades()
-        self.passive()
-        self.orders()
-        if doorway:
-            self.door(doorway)
+        self.sizes = {}
+        for step in (self.make_cells, self.frame, self.execs, self.observers, self.input, self.emissions, self.cascades,
+                     self.passive, self.orders, self.instruments) + ((lambda: self.door(doorway),) if doorway else ()):
+            n, c, li = self.c.n, len(self.c.clauses), len(self.lins)
+            step()
+            self.sizes[getattr(step, "__name__", "door")] = (self.c.n - n, len(self.c.clauses) - c, len(self.lins) - li)
         return self
 
     # ------------------------------------------------------------ witness, solving, decoding
@@ -877,7 +884,7 @@ class Model:
             m.AddAssumptions([self._lit(g) for g in self.groups.values()])
         return m
 
-    def solve(self, seconds=60, workers=1, log=False, hint=None):
+    def solve(self, seconds=60, workers=1, log=False, presolve=True):
         from ortools.sat.python import cp_model
         m = self.cp()
         s = cp_model.CpSolver()
@@ -885,6 +892,7 @@ class Model:
         s.parameters.num_workers = workers
         s.parameters.log_search_progress = log
         s.parameters.linearization_level = 0
+        s.parameters.cp_model_presolve = presolve
         st = s.Solve(m)
         self.solver = s
         name = s.StatusName(st)
@@ -928,6 +936,19 @@ class Model:
                 out.append((self.ival(r["tick"]), self.ival(r["off"]), ty, self.view(p, i)))
             lines[p] = out
         return design, lines
+
+    def design(self, doorway):
+        """The solution as door.py's design: kinds, settled instruments, open and close times."""
+        kinds, lines = self.decode()
+        ins = {}
+        for p, k in kinds.items():
+            if k == "NB":
+                below = kinds.get(nb(p, D_), "AIR")
+                ins[p] = "iB" if below == "NB" else "iD" if below in ("ST", "QZ", "OB", "OS") + OBSK else "iH"
+        ticks = [t for v in lines.values() for t, _, _, _ in v]
+        t_open = max([t for t in ticks if t < self.fall], default=self.rise) - self.rise
+        t_close = max(ticks) - self.fall
+        return {"W": self.W, "H": self.H, "doorway": doorway, "cells": kinds, "ins": ins, "t_open": t_open, "t_close": t_close}
 
     def stats(self):
         return {"bools": self.c.n - 1, "clauses": len(self.c.clauses), "ints": len(self.ints), "linear": len(self.lins),

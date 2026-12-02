@@ -7,8 +7,11 @@
 """
 
 import argparse
+import os
+import subprocess
 import sys
 import time
+from pathlib import Path
 
 from redstone import fileformat
 from redstone.synth import door, events, trace
@@ -57,7 +60,8 @@ def cmd_admit(a):
         if a.other:
             m.differs(recs, actions)
         built = time.time() - t0
-        status = m.solve(seconds=a.seconds, workers=1)
+        print(f"built in {built:.1f}s: {m.stats()}\n  per step (bools, clauses, linear): {m.sizes}", flush=True)
+        status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log, presolve=not a.no_presolve)
         line = f"{path.split('/')[-1]}: {status} (build {built:.1f}s, solve {time.time() - t0 - built:.1f}s, {m.stats()})"
         if status in ("OPTIMAL", "FEASIBLE"):
             diff = compare(m, d, sch, actions, ends)
@@ -68,9 +72,60 @@ def cmd_admit(a):
         else:
             ok = False
             if a.pin:
-                line += f" refused by: {m.core}"
+                line += f" refused by: {getattr(m, "core", None)}"
         print(line)
     return 0 if ok else 1
+
+
+SPECS = Path.home() / "development" / "redstone-ai-tools" / "synth-events" / "specs"
+
+
+def on_game(design, name, log=print):
+    """Writes the design as a spec outside the repo and runs its tests (toggles, door_cycle) on the
+    in-memory game. True when every test passes."""
+    path = SPECS / "door" / f"{name}.redstone.yaml"
+    door.write_spec(design, path, name)
+    env = dict(os.environ, REDSTONE_SPEC_PATH=str(SPECS), REDSTONE_WATCH="0")
+    out = subprocess.run([sys.executable, "-m", "scripts.try", name, "--game"], env=env, capture_output=True, text=True)
+    lines = [ln for ln in out.stdout.splitlines() if ln.startswith(("PASS", "FAIL", "ERROR"))]
+    for ln in lines or out.stdout.splitlines()[-5:] + out.stderr.splitlines()[-5:]:
+        log("  game: " + ln)
+    return bool(lines) and all(ln.startswith("PASS") for ln in lines)
+
+
+ALPHABET = ("AIR", "ST", "OB", "RB", "NB", "TD") + events.OBSK + events.PK
+
+
+def cmd_refill(a):
+    """A known door with k of its mechanism cells emptied (every non-air cell but the doorway's
+    and the input), the same door constraints and the original's open and close times plus slack."""
+    import random
+    d, sch, actions, ends = witness(a.spec)
+    recs = trace.records(actions)
+    doorway = set(door.doorway_cells(d["doorway"]))
+    pool = sorted(p for p, k in d["cells"].items() if k not in ("AIR", "OS") and p not in doorway)
+    slots = sorted(random.Random(a.seed).sample(pool, a.k))
+    allowed = {p: (ALPHABET if p in slots else (k,)) for p, k in d["cells"].items()}
+    K = {p: max(len(recs.get(p, [])) + a.slack, a.free if p in slots else 0) for p in allowed}
+    rise = sch["rise"]
+    fall = sch["fall"] + a.time_slack
+    end = fall + (sch["closed"] - sch["fall"]) + a.time_slack
+    t0 = time.time()
+    m = events.Model(d["W"], d["H"], allowed, K, rise, fall, end, lmax=a.lmax)
+    m.build(sorted(doorway))
+    built = time.time() - t0
+    print(f"slots {slots}; built in {built:.1f}s: {m.stats()}", flush=True)
+    status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log)
+    print(f"{status} in {time.time() - t0 - built:.1f}s")
+    if status in ("OPTIMAL", "FEASIBLE"):
+        got = m.design(d["doorway"])
+        print("refill:", {p: (d["cells"][p], got["cells"][p]) for p in slots})
+        print(door.picture(got))
+        bad = door.verify(got)
+        print("machine and redsim, three cycles:", "pass" if bad is None else bad)
+        if a.game:
+            print("game:", "pass" if on_game(got, f"refill_{Path(a.spec).name.split('.')[0]}_k{a.k}_s{a.seed}") else "FAIL")
+    return 0
 
 
 def main():
@@ -84,8 +139,23 @@ def main():
     c.add_argument("--other", action="store_true", help="require a run other than the machine's: must be infeasible")
     c.add_argument("--lmax", type=int, default=1)
     c.add_argument("--seconds", type=float, default=120)
+    c.add_argument("--workers", type=int, default=1)
+    c.add_argument("--log", action="store_true")
+    c.add_argument("--no-presolve", action="store_true")
+    r = sub.add_parser("refill")
+    r.add_argument("spec")
+    r.add_argument("--k", type=int, default=4)
+    r.add_argument("--seed", type=int, default=1)
+    r.add_argument("--slack", type=int, default=0, help="spare records in every cell that has any")
+    r.add_argument("--free", type=int, default=6, help="least records in an emptied cell")
+    r.add_argument("--time-slack", type=int, default=0)
+    r.add_argument("--lmax", type=int, default=1)
+    r.add_argument("--seconds", type=float, default=120)
+    r.add_argument("--workers", type=int, default=1)
+    r.add_argument("--log", action="store_true")
+    r.add_argument("--game", action="store_true", help="run the answer on the in-memory game")
     a = ap.parse_args()
-    return {"admit": cmd_admit}[a.cmd](a)
+    return {"admit": cmd_admit, "refill": cmd_refill}[a.cmd](a)
 
 
 if __name__ == "__main__":
