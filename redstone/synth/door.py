@@ -196,6 +196,10 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
     sig = os is not None and n <= exhaustive
     C = use(SigCircuit(n) if sig else Circuit())
     e = Encoding()
+    e.solver = None
+    if STREAM and not sig:
+        e.solver = cadical([])
+        C.clauses = Sink(e.solver)
     e.W, e.H, e.doorway, e.t_open, e.t_close, e.sched = W, H, doorway, t_open, t_close, sch
     e.circuit, e.violations, e.kvars, e.ivars, e.space, e.exhaustive = C, [], {}, {}, n, sig
     e.ok = C.mask if sig else None
@@ -399,6 +403,36 @@ def diverge(e, design):
 
 # False where redsim is not at hand (a solve on the desktop): the model is returned unverified.
 VERIFY = True
+# True: clauses go to the solver as they are made and are not kept (a third of the memory).
+STREAM = False
+
+
+class Sink(list):
+    """A clause list that hands each clause to a solver and keeps only the count and the last."""
+
+    def __init__(self, solver):
+        super().__init__()
+        self.solver, self.count, self.empty, self.last = solver, 0, False, None
+
+    def append(self, c):
+        self.count += 1
+        self.last = c
+        if len(c) == 0:
+            self.empty = True
+        else:
+            self.solver.add_clause(c)
+
+    def __len__(self):
+        return self.count
+
+    def __iter__(self):
+        return iter([()] if self.empty else [])
+
+    def __getitem__(self, i):
+        return self.last
+
+    def __delitem__(self, i):
+        pass
 
 
 def cadical(clauses):
@@ -411,7 +445,7 @@ def solve_cnf(e, seconds=None, conflicts=None, solver=None, chunk=20000):
     interrupted, so a time budget is checked between runs of `chunk` conflicts."""
     if e.violations or any(len(c) == 0 for c in e.clauses):
         return "unsat", None, {"conflicts": 0, "time": 0.0, "trivial": e.violations[:5]}
-    s = solver or cadical(e.clauses)
+    s = solver or e.solver or cadical(e.clauses)
     c0 = s.accum_stats().get("conflicts", 0)
     t0 = time.time()
     while True:
@@ -554,7 +588,7 @@ def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
     if e.violations or any(len(c) == 0 for c in e.clauses):
         stats["trivial"] = e.violations[:5]
         return "unsat", None, stats
-    s = cadical(e.clauses)
+    s = e.solver or cadical(e.clauses)
     n0 = len(e.clauses)
     try:
         while stats["rounds"] < max_rounds:
@@ -575,8 +609,9 @@ def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
             log(f"  rejected by {bad[0]}: {bad[1]}")
             log(picture(d))
             block(e, d)
-            s.add_clause(e.circuit.clauses[-1])
-            del e.circuit.clauses[n0:]
+            if not isinstance(e.circuit.clauses, Sink):
+                s.add_clause(e.circuit.clauses[-1])
+                del e.circuit.clauses[n0:]
         return "budget", None, stats
     finally:
         s.delete()

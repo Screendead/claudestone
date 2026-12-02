@@ -61,7 +61,8 @@ def cmd_solve(a):
     W, H = pair(a.box)
     dw, dh = pair(a.door)
     x, y = pair(a.at)
-    e = door.encode(W, H, (x, y, dw, dh), a.open, a.close, os=pair(a.os) if a.os else None, build_seconds=a.build_seconds)
+    pins = {pair(w.split("=")[0]): w.split("=")[1] for w in (a.pins or "").split(";") if w}
+    e = door.encode(W, H, (x, y, dw, dh), a.open, a.close, os=pair(a.os) if a.os else None, pins=pins, build_seconds=a.build_seconds)
     print(f"build {e.build_time:.2f}s ({e.status}): {e.n_vars} vars, {len(e.clauses)} clauses")
     status, d, st = door.cegis(e, seconds=a.seconds, conflicts=a.conflicts)
     report(status, d, st, a.write)
@@ -103,14 +104,17 @@ def main():
             s.add_argument("--box", required=True)
             s.add_argument("--at", required=True)
             s.add_argument("--os")
+            s.add_argument("--pins", help='cells fixed in advance: "x,y=KIND;x,y=KIND"')
         else:
             s.add_argument("--max-area", type=int, default=12)
             s.add_argument("--mirror", action="store_true")
+    ap.add_argument("--stream", action="store_true", help="hand clauses to the solver as they are made instead of keeping them")
     ap.add_argument("--no-verify", action="store_true", help="return the solver's model without the redsim check (where redsim is not at hand)")
     ap.add_argument("--machine", default="exact", choices=("exact", "rounds"),
                     help="what the instance is unrolled with: the exact machine, or the conservative rounds machine (smaller, local)")
     a = ap.parse_args()
     door.VERIFY = not a.no_verify
+    door.STREAM = a.stream
     if a.machine == "rounds":
         from redstone.synth import rounds
         door.ENCODER = rounds

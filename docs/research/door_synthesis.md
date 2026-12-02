@@ -67,19 +67,37 @@ stay as checks.
 
 ## The door instance
 
-Unknown: one of the alphabet's blocks per cell of a W x H box; the doorway is a rectangle of door blocks inside it,
-the wall's two faces stand outside the plane, the input reader is one cell.
+Unknown: one of the alphabet's blocks per cell of a W x H box (and the instrument of each note block); the doorway
+is a rectangle of door blocks inside it, the wall's two faces stand outside the plane, the input reader is one cell.
 
-Constraints: the placed design is at rest; after the input rises the doorway is all air by `T_open` and nothing is
-pending, moving or lit; after it falls the state equals the placed state bit for bit by `T_close`, so every later
-cycle repeats the first; no forbid literal is true in any tick.
+Constraints (`door.encode`): the placed design is at rest (one step changes nothing); the input rises, and by
+`T_open` every doorway cell is air and the state is a fixed point; the input falls, and by `T_close` the state
+equals the placed state on every bit that means something, so every later cycle repeats the first; no forbid literal
+is true in any tick.
 
 Objective: the box's area (volume, at one block thick), least first; a box with no design inside the tick budget is
-an UNSAT bound for this alphabet and these budgets, not for the game. Then seamless tier and speed.
+an UNSAT bound for the encoding's alphabet, forbid rules and budgets, not for the game. Then seamless tier and speed.
 
-The loop: solve, run the design on redsim for three cycles, and block any design redsim rejects (that would be an
-encoding fault: the count is reported). A fully free box is large: at three slots a phase a 2x2-sized box costs about
-0.7 M variables a tick once every cell is active, so wide searches free a window of cells of a working door instead.
+The loop (`door.cegis`): solve with CaDiCaL, run the model on redsim for three cycles, block any design redsim
+rejects (an encoding fault: the count is reported).
+
+## Two encodings of the same tick
+
+`machine.py` is the definition and the judge. As a CNF it is large and not local: the least-key choice ties every
+cell to every pending action, so one free cell soon makes the whole grid symbolic. A free 8x4 box costs about
+0.7 M variables and 2.6 M clauses a tick at three slots a phase.
+
+`rounds.py` is the first form of the encoding, kept for wide searches: scheduled ticks run together, block events
+run in rounds (an event queued by a round runs in the next), and a forbid literal is raised wherever the order
+inside a phase or round could matter and is not one of three known cases. It has no repeaters, comparators,
+redstone blocks or moved observers. What it accepts is a run of the game (600 random walls against redsim: 424
+admitted, 176 refused, 0 mismatches; `door_3x3_plane` admitted); it refuses designs `machine.py` admits (the routed
+2x2 among them), so its UNSAT is for a smaller class. About a fifth of the size per tick.
+
+Both are checked with variables as well as with bools (`python -m scripts.synth symbolic`): cells are freed, the
+circuit is evaluated at the true design and every state bit of every tick is compared with the run on bools. This
+found a fault the admission test cannot see (a block of code skipped when its guard is the constant False
+overwrote a head's kind and a pending tick when the guard was a variable), which made refills falsely UNSAT.
 
 ## Admission test
 
