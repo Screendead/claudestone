@@ -486,6 +486,22 @@ fn pose_ordinal(p: &str) -> i32 {
     ["standing", "sitting", "running", "star"].iter().position(|&x| x == p).expect("copper golem pose") as i32
 }
 
+/// CakeBlock and CandleCakeBlock.updateShape: no solid block below, no cake. isSolid is decided
+/// here where it can be from the tables: air is not solid, a full collision cube is (none of the
+/// blocks with forceSolidOff in Blocks.java is one); any other block below is refused.
+pub fn cake_update_shape(state: BlockState, d: Direction, neighbor: BlockState) -> BlockState {
+    if d != Direction::Down {
+        return state;
+    }
+    if neighbor.is_air() {
+        return BlockState::AIR;
+    }
+    if !neighbor.is_collision_shape_full_block() {
+        unimplemented!("a cake on {} (isSolid is not in the state tables)", neighbor.block().name());
+    }
+    state
+}
+
 // ---- chests ----------------------------------------------------------------------------------
 
 fn clockwise(d: Direction) -> Direction {

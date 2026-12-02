@@ -127,6 +127,8 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::Plain;
             } else if name.ends_with("copper_bulb") {
                 kind[x] = Kind::CopperBulb; // supported() refuses the randomly ticking ones
+            } else if name == "cake" || name.ends_with("candle_cake") {
+                kind[x] = Kind::Inventory; // supported() refuses the randomly ticking ones
             } else if name.ends_with("copper_golem_statue") {
                 kind[x] = Kind::Inventory; // supported() refuses the randomly ticking ones
             }
@@ -247,6 +249,7 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::NoteBlock => leaves::note_update_shape(level, state, pos, d),
         Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
         Kind::Inventory if state.has("type") && state.block().name().ends_with("chest") => inventory::chest_update_shape(state, d, neighbor_state),
+        Kind::Inventory if state.block().name().ends_with("cake") => inventory::cake_update_shape(state, d, neighbor_state),
         _ => state,
     }
 }
