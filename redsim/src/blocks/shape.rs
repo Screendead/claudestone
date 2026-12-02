@@ -54,6 +54,12 @@ fn collision_boxes(state: BlockState) -> Vec<Aabb> {
         let arm = if state.get_bool("short") { 16.0 } else { 20.0 };
         return vec![faced(f, 0.0, 4.0, 0.0, 16.0), faced(f, 4.0, arm, 6.0, 10.0)];
     }
+    if state.is(k.honey_block) {
+        return vec![[1.0 / 16.0, 0.0, 1.0 / 16.0, 15.0 / 16.0, 15.0 / 16.0, 15.0 / 16.0]]; // Block.column(14, 0, 15)
+    }
+    if super::rail::is_rail_block(state.block()) {
+        return vec![]; // noCollision
+    }
     if state.is_collision_shape_full_block() {
         return vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
     }

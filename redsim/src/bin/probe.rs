@@ -12,9 +12,9 @@
 //! candidate the simulator refuses (it panics on behaviour not ported) is counted as refused,
 //! never as a miss. One JSON line per draw.
 
-use redsim::commands::{setblock, setblock_with, BlockInput};
+use redsim::commands::{setblock, BlockInput};
 use redsim::core::BlockPos;
-use redsim::level::{Level, ITEM_BUCKET, ITEM_WATER_BUCKET};
+use redsim::level::Level;
 use redsim::state::Block;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -26,8 +26,8 @@ use std::time::Instant;
 #[derive(Clone)]
 struct Placed {
     input: BlockInput,
-    output: Option<i32>,
-    item: Option<u8>,
+    /// Block-entity NBT, loaded as BlockInput.place loads it.
+    nbt: Option<redsim::nbt::Value>,
 }
 
 fn parse_placed(s: &str) -> Placed {
@@ -36,34 +36,18 @@ fn parse_placed(s: &str) -> Placed {
         None => (s, None),
     };
     let input = BlockInput::parse(block.trim_start_matches("minecraft:")).unwrap_or_else(|| panic!("unknown block state {block}"));
-    let (mut output, mut item) = (None, None);
-    if let Some(n) = nbt {
-        if let Some(v) = n.strip_prefix("{OutputSignal:").and_then(|r| r.strip_suffix('}')) {
-            output = Some(v.parse().expect("OutputSignal"));
-        } else if n == "{Items:[{Slot:0b,id:\"minecraft:water_bucket\",count:1}]}" {
-            item = Some(ITEM_WATER_BUCKET);
-        } else if n == "{Items:[{Slot:0b,id:\"minecraft:bucket\",count:1}]}" {
-            item = Some(ITEM_BUCKET);
-        } else {
-            panic!("NBT not modelled: {n}");
-        }
-    }
-    Placed { input, output, item }
+    let nbt = nbt.map(|n| redsim::nbt::parse(n).unwrap_or_else(|e| panic!("NBT not modelled: {n}: {e}")));
+    Placed { input, nbt }
 }
 
 fn place(level: &mut Level, p: BlockPos, b: &Placed, strict: bool) {
-    if b.output.is_none() && b.item.is_none() {
-        setblock(level, p, &b.input, strict);
-    } else {
-        let (o, it) = (b.output, b.item);
-        setblock_with(level, p, &b.input, strict, |l, be| {
-            if let Some(o) = o {
-                l.be_arena[be].output = o;
-            }
-            if let Some(i) = it {
-                l.be_arena[be].item = i;
-            }
-        });
+    match &b.nbt {
+        None => {
+            setblock(level, p, &b.input, strict);
+        }
+        Some(v) => {
+            redsim::commands::setblock_nbt(level, p, &b.input, strict, v).unwrap_or_else(|e| panic!("NBT not modelled: {e}"));
+        }
     }
 }
 

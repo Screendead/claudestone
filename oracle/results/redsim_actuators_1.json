@@ -1,0 +1,18 @@
+{
+ "buckets": {},
+ "cells": 144000,
+ "count": 1000,
+ "frames": 61000,
+ "mismatched": 0,
+ "profile": "actuators",
+ "refusals": {
+  "escaped at tick 23: escaped at tick 23": 1
+ },
+ "refused": 1,
+ "same": 999,
+ "sats": [
+  "dsat5"
+ ],
+ "seed": 1,
+ "server_s": 60.0
+}

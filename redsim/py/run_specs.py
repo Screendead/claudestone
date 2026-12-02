@@ -3,7 +3,8 @@ result (traces/<spec>/<test>.json in the repo, or the dirs in $REDSIM_SERVER_TRA
 
     python py/run_specs.py <spec>... | --all-supported
 
-Traces go to target/sim-traces, never the repo's traces/."""
+$REDSIM_PLOT builds every spec in that plot instead of its folder's (or main), as REDSTONE_PLOT
+does on the server. Traces go to target/sim-traces, never the repo's traces/."""
 import collections
 import json
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 from simrig import SimRig, Unsupported
 
 from redstone import fileformat, library, spec as spec_module  # noqa: E402
-from redstone.plots import MAIN, plot_for  # noqa: E402
+from redstone.plots import MAIN, PLOTS, plot_for  # noqa: E402
 from redstone.harness import BUTTON_TICKS  # noqa: E402,F401
 
 import os
@@ -87,12 +88,20 @@ def main(names):
     for name in names:
         path = library.path_of(name)
         s = fileformat.load(path)
-        plot = plot_for(path) or MAIN  # as the harness builds it: the folder's plot, else main
         for t in s.tests:
-            rig = SimRig(plot.origin, plot.size, plot.name)
             real_trace, real_time = server_trace(name, t["name"])
+            # Where the server ran it, if its trace says; else as the harness builds it:
+            # $REDSTONE_PLOT, else the folder's plot, else main.
+            plot = PLOTS[os.environ["REDSTONE_PLOT"]] if "REDSTONE_PLOT" in os.environ else plot_for(path) or MAIN
+            if real_trace and real_trace.get("plot") in PLOTS:
+                plot = PLOTS[real_trace["plot"]]
+            if os.environ.get("REDSIM_PLOT"):
+                plot = PLOTS[os.environ["REDSIM_PLOT"]]
+            rig = SimRig(plot.origin, plot.size, plot.name)
             dense = bool(real_trace) and not real_trace.get("sparse")
             try:
+                if "door_cycle" in t:
+                    raise Unsupported("door cycles (data-pack probes) are not modelled")
                 spec_module.run(rig, s, t, trace=dense)
                 sim, why = True, ""
             except (Unsupported, NotImplementedError) as e:
@@ -112,8 +121,11 @@ def main(names):
                 sim, why = False, f"error {type(e).__name__}: {e}"[:160]
             real = None if real_trace is None else not real_trace.get("failures")
             frames = ""
-            if real_trace is not None:
-                sim_trace = json.loads((spec_module.TRACE_DIR / name / f"{t['name']}.json").read_text())
+            sim_path = spec_module.TRACE_DIR / name / f"{t['name']}.json"
+            if real_trace is not None and not sim_path.exists():
+                frames = "no simulator trace"
+            elif real_trace is not None:
+                sim_trace = json.loads(sim_path.read_text())
                 if real_time < spec_time(path):
                     tally["stale"] += 1
                     frames = "frames: server trace older than the spec"
