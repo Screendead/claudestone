@@ -1,0 +1,17 @@
+name: door_3x3_v2_cross_test
+description: wip, the crossing under the single fetcher on its own
+doorway: 2,2,3,3
+input: 5,0
+waits: 80,80
+max_open: 60
+max_close: 60
+max_volume: 64
+
+...T....
+...T....
+..W..X..
+E.QQQ.X.
+E.QQQ.X.
+E.QQQ.X.
+v.W.W...
+>P>U>I..

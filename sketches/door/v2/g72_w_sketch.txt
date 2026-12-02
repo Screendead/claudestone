@@ -1,0 +1,19 @@
+name: door_3x3_v2_g72_w_sketch
+description: wip, g72 with the floor line's observer replaced by wall; holes around it
+doorway: 2,4,3,3
+input: 1,0
+waits: 80,80
+max_open: 60
+max_close: 60
+max_volume: 72
+holes: ?=air,@observer,note_block,stone,iron_trapdoor
+
+>H>T>>>v
+^.W.W..v
+E.QQQ.XN
+E.QQQ.Xv
+E.QQQ.XN
+vE..W??v
+vvKU???v
+v<vU>>Dv
+>I<<<<N<

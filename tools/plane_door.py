@@ -13,6 +13,9 @@ GLYPHS = {
     "I": "observer[facing=south]",
     "U": "sticky_piston[facing=up]", "T": "sticky_piston[facing=down]", "E": "sticky_piston[facing=east]",
     "X": "sticky_piston[facing=west]",
+    "P": "piston[facing=up]", "H": "piston[facing=down]",
+    "1": "repeater[facing=east,delay=1]", "2": "repeater[facing=east,delay=2]", "3": "repeater[facing=east,delay=3]", "4": "repeater[facing=east,delay=4]",
+    "5": "repeater[facing=west,delay=1]", "6": "repeater[facing=west,delay=2]", "7": "repeater[facing=west,delay=3]", "8": "repeater[facing=west,delay=4]",
 }
 
 
@@ -29,7 +32,7 @@ def main(path):
     used = sorted({g for r in rows for g in r} - {".", "W"} - set(holes))  # W: surface material standing in the plane
     out = [f"name: {meta['name']}", f"description: {meta['description']}", *([f"traits: [{meta['traits']}]"] if "traits" in meta else []), "update_pass: strict", "palette:",
            "  .: air", "  W: white_concrete"]
-    out += [f"  {g!r}: {GLYPHS[g]!r}" if g in "^<>" or "[" in GLYPHS[g] else f"  {g}: {GLYPHS[g]}" for g in used]
+    out += [f"  {g!r}: {GLYPHS[g]!r}" if g in "^<>12345678" or "[" in GLYPHS[g] else f"  {g}: {GLYPHS[g]}" for g in used]
     out += [f"  {g!r}: {{hole: h{k}}}" for k, g in enumerate(holes)]
     out += ["  r: {name: rep, block: 'repeater[facing=south]', fixture: true}", "  s: {block: stone, fixture: true}",
             "  i: {input: door_in}", "layers:"]
