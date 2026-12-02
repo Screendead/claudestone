@@ -277,7 +277,8 @@ public class GameBench extends MinecraftServer {
     static void bench(GameBench s, Case c, int warm, int runs, String resetMode, boolean all, String outPath) throws IOException {
         int[] b = c.clear;
         long f0 = System.nanoTime();
-        s.forceload(b[0] - 16, b[2] - 16, b[3] + 16, b[5] + 16);
+        int m = Integer.getInteger("gb.margin", 16);  // blocks of forceloaded ground around the case
+        s.forceload(b[0] - m, b[2] - m, b[3] + m, b[5] + m);
         System.err.printf(Locale.ROOT, "FORCELOAD ms=%.0f%n", (System.nanoTime() - f0) / 1e6);
         int[][] first = null;
         var threadBean = ManagementFactory.getThreadMXBean();
@@ -285,6 +286,7 @@ public class GameBench extends MinecraftServer {
         long[] times = new long[2];
         long resetNs = 0, wall0 = 0, cpu0 = 0, proc0 = 0;
         int mismatches = 0;
+        Map<Long, Long> before = new HashMap<>();
         for (int i = 0; i < warm + runs; i++) {
             if (i == warm) {
                 times[0] = times[1] = 0;
@@ -292,6 +294,7 @@ public class GameBench extends MinecraftServer {
                 wall0 = System.nanoTime();
                 cpu0 = threadBean.getCurrentThreadCpuTime();
                 proc0 = os.getProcessCpuTime();
+                for (long id : threadBean.getAllThreadIds()) before.put(id, threadBean.getThreadCpuTime(id));
             }
             resetNs += s.reset(c, resetMode);
             int[][] f = s.run(c, times, all);
@@ -308,6 +311,19 @@ public class GameBench extends MinecraftServer {
             c.cells(), c.ticks, runs, resetMode, all, wall / 1e6 / runs, resetNs / 1e6 / runs, times[0] / 1e6 / runs,
             times[1] / 1e6 / runs, times[1] / 1e3 / runs / c.ticks, cpu / 1e6 / runs, proc / 1e6 / runs,
             (rt.totalMemory() - rt.freeMemory()) >> 20, mismatches);
+        // Where the process's CPU went in the timed runs: the busiest Java threads (GC and JIT are not Java threads).
+        List<long[]> busy = new ArrayList<>();
+        Map<Long, String> names = new HashMap<>();
+        for (var info : threadBean.getThreadInfo(threadBean.getAllThreadIds())) {
+            if (info == null) continue;
+            names.put(info.getThreadId(), info.getThreadName());
+            busy.add(new long[]{info.getThreadId(), threadBean.getThreadCpuTime(info.getThreadId()) - before.getOrDefault(info.getThreadId(), 0L)});
+        }
+        busy.sort((x, y) -> Long.compare(y[1], x[1]));
+        StringBuilder top = new StringBuilder("THREADS");
+        for (int i = 0; i < Math.min(8, busy.size()); i++)
+            top.append(String.format(Locale.ROOT, " %s=%.0fms", names.get(busy.get(i)[0]).replace(' ', '_'), busy.get(i)[1] / 1e6));
+        System.out.println(top);
         if (outPath != null) {
             try (PrintWriter w = new PrintWriter(new BufferedWriter(new FileWriter(outPath)))) {
                 for (int[] f : first) {
@@ -330,13 +346,40 @@ public class GameBench extends MinecraftServer {
             err.flush();
             Runtime.getRuntime().halt(1);
         }
+        if (Boolean.getBoolean("gb.exit")) System.exit(0);  // runs shutdown hooks (a JFR recording's dump)
         Runtime.getRuntime().halt(0);  // no save, no shutdown hooks
     }
 
     static void main2(String[] a, PrintStream out, long t0) throws Exception {
-        GameBench s = boot(Path.of(a[1]), Path.of(a[2]));
+        int servers = Integer.getInteger("gb.servers", 1);  // independent servers in this JVM, one thread each
+        if (servers == 1) {
+            one(a, out, t0, Path.of(a[1]));
+            return;
+        }
+        System.setOut(out);
+        List<Thread> threads = new ArrayList<>();
+        List<Throwable> failed = Collections.synchronizedList(new ArrayList<>());
+        long w0 = System.nanoTime();
+        for (int k = 0; k < servers; k++) {
+            Path universe = Path.of(a[1], "s" + k);
+            Thread t = new Thread(() -> {
+                try { one(a, out, t0, universe); } catch (Throwable e) { failed.add(e); }
+            }, "bench-" + k);
+            threads.add(t);
+            t.start();
+        }
+        for (Thread t : threads) t.join();
+        System.out.printf(Locale.ROOT, "ALL servers=%d wall_s=%.2f%n", servers, (System.nanoTime() - w0) / 1e9);
+        if (!failed.isEmpty()) throw new RuntimeException(failed.get(0));
+    }
+
+    static void one(String[] a, PrintStream out, long t0, Path universe) throws Exception {
+        GameBench s;
+        synchronized (GameBench.class) {  // the game's static set-up is not safe to run twice at once
+            s = boot(universe, Path.of(a[2]));
+        }
         System.err.printf(Locale.ROOT, "BOOT ms=%.0f%n", (System.nanoTime() - t0) / 1e6);
-        s.command("gamerule random_tick_speed 3");
+        s.command("gamerule random_tick_speed " + Integer.getInteger("gb.rts", 3));
         s.command("gamerule tnt_explodes true");
         switch (a[0]) {
             case "serve" -> { out.println("ready"); out.flush(); s.serve(new BufferedReader(new InputStreamReader(System.in)), out); }
