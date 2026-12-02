@@ -1,6 +1,6 @@
 #!/bin/sh
 # In the satellite image (game/bench.sh): N game processes, then N redsim processes, on the same draws.
-k=$1; draws=$2; budget=$3; n=$4
+k=$1; draws=$2; budget=$3; n=$4; export XMX=${5:-640m}
 mkdir -p out
 now() { python3 -c 'import time; print(time.time())'; }
 start=$(now)

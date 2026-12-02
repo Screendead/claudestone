@@ -1,7 +1,7 @@
 #!/bin/sh
 # Candidates per second of the game's probe (Probe.java) and redsim's (redsim/src/bin/probe.rs)
 # on the same draws of a scripts.probe case, N processes of each at once on the desktop:
-#   game/bench.sh CASE K DRAWS BUDGET N...
+#   [XMX=640m MEMORY=<container memory>] game/bench.sh CASE K DRAWS BUDGET N...
 # Each N runs both engines with --shard i/N; results (one JSON line per draw and shard, with the
 # game's per-candidate trace hashes) come back to game/target/remote/out/.
 set -e
@@ -16,5 +16,5 @@ cp "$case" "$stage/door.case"
 cp "$here/bench_inner.sh" "$stage/inner.sh"
 cp "$here/probe.sh" "$stage/probe.sh"
 for n in "$@"; do
-  python -m scripts.remote_run "$stage" --jobs "$n" -- sh inner.sh "$k" "$draws" "$budget" "$n"
+  python -m scripts.remote_run "$stage" --jobs "$n" ${MEMORY:+--memory "$MEMORY"} -- sh inner.sh "$k" "$draws" "$budget" "$n" "${XMX:-640m}"
 done
