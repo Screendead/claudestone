@@ -13,7 +13,10 @@ out=${GAME_CLASSES:-$here/target}
 mkdir -p "$out"
 stamp="$out/Game.class"
 if [ ! -f "$stamp" ] || [ -n "$(find "$here" -maxdepth 1 -name '*.java' -newer "$stamp")" ]; then
-  "$java_home/bin/javac" -nowarn -d "$out" -cp "$cp" "$here"/*.java 2>&1 | grep -v '^Picked up' >&2 || true
+  # Java 25 bytecode: the satellite image's JRE runs the same classes.
+  "$java_home/bin/javac" --release 25 -nowarn -d "$out" -cp "$cp" "$here"/*.java 2>&1 | grep -v '^Picked up' >&2 || true
+  printf 'Premain-Class: Seeds\n' > "$out/seeds.mf"
+  (cd "$out" && "$java_home/bin/jar" cfm seeds.jar seeds.mf Seeds.class)
 fi
 level=$(cat "$HOME/Library/Application Support/ClaudeThrottle/level" 2>/dev/null || echo full)
 case $level in
@@ -24,4 +27,4 @@ case $level in
 esac
 command -v taskpolicy >/dev/null || prefix=""
 # Serial GC and one background worker: idle workers otherwise spin for twice the main thread's CPU.
-exec $prefix "$java_home/bin/java" -Xmx${XMX:-1g} -XX:+UseSerialGC -Dmax.bg.threads=1 $JAVA_OPTS -cp "$out:$cp" GameMain "$@"
+exec $prefix "$java_home/bin/java" -Xmx${XMX:-1g} -XX:+UseSerialGC -Dmax.bg.threads=1 -javaagent:"$out/seeds.jar" $JAVA_OPTS -cp "$out:$cp" GameMain "$@"

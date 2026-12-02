@@ -95,6 +95,8 @@ public class Game extends MinecraftServer {
         Bootstrap.bootStrap();
         Properties raw = new Properties();
         try (Reader r = Files.newBufferedReader(propertiesFile)) { raw.load(r); }
+        // A fixed world seed: loot tables draw from random sequences seeded by it.
+        if (raw.getProperty("level-seed", "").isBlank()) raw.setProperty("level-seed", "0");
         DedicatedServerProperties props = new DedicatedServerProperties(raw);
         Files.createDirectories(universe);
         LevelStorageSource.LevelStorageAccess access = LevelStorageSource.createDefault(universe).createAccess("world");
@@ -193,7 +195,8 @@ public class Game extends MinecraftServer {
      *  players killed, every pending block and fluid tick and block event dropped, game time moved
      *  forward to the next multiple of PHASE at least 100 ticks on (torch burnout forgets toggles
      *  older than 60 ticks, and daylight and other modulo checks see the same phase every time),
-     *  and the level's random reseeded. The world runs unfrozen afterwards. */
+     *  and the level's random, its random-tick position generator and the loot random sequences reseeded, new entities' own seeds
+     *  and ids restarted. The world runs unfrozen afterwards. */
     void reset(int[] area) {
         ServerLevel l = overworld();
         for (int x = area[0]; x <= area[3]; x += 32)
@@ -214,6 +217,44 @@ public class Game extends MinecraftServer {
         long next = ((t + 100) / PHASE + 1) * PHASE;
         getWorldData().overworldData().setGameTime(next - 1);  // the next tick's tickTime makes it `next`
         l.getRandom().setSeed(RANDOM_SEED);
+        getRandomSequences().clear();
+        Seeds.reset(RANDOM_SEED);  // each new entity's own random (the agent in Seeds.java)
+        // Entity ids: items move on (tickCount + id) % 4, mobs on similar phases.
+        ((java.util.concurrent.atomic.AtomicInteger) getStatic(ServerLevel.class, "ENTITY_COUNTER")).set(1_000_000);  // loot draws (leaf drops, ...) start again from the world seed
+        setField(net.minecraft.world.level.Level.class, l, "randValue", (int) RANDOM_SEED);  // random-tick positions
+    }
+
+    static String rngState(ServerLevel l) {
+        try {
+            Object r = l.getRandom();
+            Field f = r.getClass().getDeclaredField("seed");
+            f.setAccessible(true);
+            Field v = net.minecraft.world.level.Level.class.getDeclaredField("randValue");
+            v.setAccessible(true);
+            return r.getClass().getSimpleName() + ":" + f.get(r) + ":" + v.get(l);
+        } catch (ReflectiveOperationException e) {
+            return e.toString();
+        }
+    }
+
+    static Object getStatic(Class<?> owner, String name) {
+        try {
+            Field f = owner.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static void setField(Class<?> owner, Object target, String name, Object value) {
+        try {
+            Field f = owner.getDeclaredField(name);
+            f.setAccessible(true);
+            f.set(target, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -297,6 +338,8 @@ public class Game extends MinecraftServer {
         if (c.has("be")) for (JsonElement e : c.getAsJsonArray("be")) be.add(e.getAsString());
         JsonObject inputs = c.has("inputs") ? c.getAsJsonObject("inputs") : new JsonObject();
         boolean wantEntities = c.has("entities") && c.get("entities").getAsBoolean();
+        boolean debugRng = c.has("debug_rng") && c.get("debug_rng").getAsBoolean();
+        JsonArray rngs = new JsonArray();
         int ticks = c.get("ticks").getAsInt();
         Map<String, Integer> palette = new LinkedHashMap<>();
         int n = (box[3] - box[0] + 1) * (box[4] - box[1] + 1) * (box[5] - box[2] + 1);
@@ -330,6 +373,7 @@ public class Game extends MinecraftServer {
                     lastEnts = es;
                 }
             }
+            if (debugRng) rngs.add(rngState(l));
             if (k == ticks) break;
             JsonArray due = inputs.getAsJsonArray(String.valueOf(k));
             if (due != null) for (JsonElement e : due) if (!command(e.getAsString())) failed.add(k + ": " + e.getAsString());
@@ -340,6 +384,7 @@ public class Game extends MinecraftServer {
         out.add("first", GSON.toJsonTree(first));
         out.add("changes", changes);
         if (wantEntities) out.add("entities", ents);
+        if (debugRng) out.add("rng", rngs);
         out.add("failed", GSON.toJsonTree(failed));
         out.addProperty("game_time", l.getGameTime());
         return out;
