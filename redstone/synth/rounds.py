@@ -492,7 +492,7 @@ def step(cells, ext, ring=()):
                 continue
             want = L2.nsig(q)
             tog[q] = And(nt, Xor(new[q].get("on", False), want))
-            new[q] = {**new[q], "on": And(nt, want)}
+            new[q] = {**new[q], "on": Ite(nt, want, new[q].get("on", False))}
         new, ich = fix_ins(new, L2, {q: Or(touched[q], tog[q]) for q in P})
         tog = {q: Or(tog[q], ich[q]) for q in P}
         L2 = Lay(new)
@@ -559,7 +559,7 @@ def step(cells, ext, ring=()):
             n[k] = Or(n.get(k, False), And(la, c.get("m" + k, False)))
         for d in range(4):
             for s in "01":
-                n[f"H{DN[d]}{s}"] = And(la, c.get("mHD" + s, False), c.get("md" + DN[d], False))
+                n[f"H{DN[d]}{s}"] = Or(n.get(f"H{DN[d]}{s}", False), And(la, c.get("mHD" + s, False), c.get("md" + DN[d], False)))
         post[p] = {k: v for k, v in n.items() if v is not False}
     LB1 = Lay(post)
     togB = {}
@@ -570,7 +570,7 @@ def step(cells, ext, ring=()):
             continue
         want = LB1.nsig(q)
         togB[q] = And(nt, Xor(post[q].get("on", False), want))
-        post[q] = {**post[q], "on": And(nt, want)}
+        post[q] = {**post[q], "on": Ite(nt, want, post[q].get("on", False))}
     post, ich = fix_ins(post, LB1, {q: Or(lander[q], togB[q]) for q in P})
     togB = {q: Or(togB[q], ich[q]) for q in P}
     LB1 = Lay(post)

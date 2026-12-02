@@ -408,7 +408,7 @@ def compare_test(spec, test, margin=2):
     return v[0], v[1], state["ticks"]
 
 
-LIVE = (("t_", ("d1",)), ("dc", ("d1",)), ("t0_", ("d0",)), ("e_", ("eX", "e1", "e2")), ("mk", ("MV",)), ("i", ("NB",)))
+LIVE = (("t_", ("d1",)), ("dc", ("d1",)), ("t0_", ("d0",)), ("e_", ("eX", "e1", "e2")), ("mk", ("MV",)), ("i", ("NB",)), ("g", ("d0", "d1")))
 
 
 def meaningful(cell, bit):
@@ -432,7 +432,7 @@ def symbolic_check(case, free, alternatives, slots=(6, 6, 6), machine=plane):
     def run(design):
         st, out = machine.initial(design), []
         for t in range(1, case["ticks"] + 1):
-            st, F = machine.step(st, {p: True for p in ext.get(t, [])}, ring, slots=slots)
+            st, F = machine.step(st, {p: True for p in ext.get(t, [])}, ring, **({"slots": slots} if machine is plane else {}))
             out.append((st, F))
         return out
 

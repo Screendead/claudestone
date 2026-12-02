@@ -100,7 +100,13 @@ def main():
         else:
             s.add_argument("--max-area", type=int, default=12)
             s.add_argument("--mirror", action="store_true")
+    ap.add_argument("--machine", default="exact", choices=("exact", "rounds"),
+                    help="what the instance is unrolled with: the exact machine, or the conservative rounds machine (smaller, local)")
     a = ap.parse_args()
+    if a.machine == "rounds":
+        from redstone.synth import rounds
+        door.ENCODER = rounds
+        door.ALPHABET = tuple(k for k in rounds.DESIGN_KINDS if k not in ("QZ", "OS"))
     {"refill": cmd_refill, "solve": cmd_solve, "minimise": cmd_minimise}[a.cmd](a)
 
 

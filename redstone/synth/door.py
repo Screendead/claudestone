@@ -140,12 +140,18 @@ def radix_sig(n, stride, radix, j):
 # Each bit and what makes it mean something (a kind of the cell, or a pending flag); where
 # none holds the machine may leave stale values in it that nothing reads again.
 _OBSX = plane.OBS + ("OS",)
-_PENDING_T = ("d0", "d1", "d2")
+_PENDING_T = ("d0", "d1")
 _PENDING_E = ("eX", "e1", "e2")
-REL = {"on": _OBSX + ("NB", "TD"), "d0": _OBSX, "d1": _OBSX, "d2": _OBSX, "fx": ("OS",),
+REL = {"on": _OBSX + ("NB", "TD") + plane.DIODES, "d0": _OBSX + plane.DIODES, "d1": _OBSX + plane.DIODES, "fx": ("OS",),
        "iH": ("NB",), "iD": ("NB",), "iB": ("NB",), "ext": plane.PIST, "eX": plane.PIST, "e1": plane.PIST, "e2": plane.PIST}
 REL.update({k: _PENDING_T for k in getattr(plane, "TK", ()) + getattr(plane, "TK0", ())})
 REL.update({k: _PENDING_E for k in getattr(plane, "EK", ())})
+REL.update({k: ("d1",) for k in plane.DC})
+REL.update({k: _PENDING_T for k in ("gX", "gS", "gW", "gA", "gE", "gB")})  # the rounds machine's tick origins
+
+# The machine the solver's instance is unrolled with: plane (exact, every action in order) or
+# rounds (conservative and local: a pinned cell far from a free one stays a constant).
+ENCODER = plane
 
 
 def relevant(k):
@@ -254,7 +260,7 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
             need(False, "no cell for the input observer")
         else:
             exactly_one(os_lits)
-    S0 = plane.initial(design)
+    S0 = ENCODER.initial(design)
     for p, c in S0.items():
         nb = c.get("NB", False)
         if nb is False:
@@ -288,7 +294,7 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
         if build_seconds is not None and time.time() - t0 > build_seconds:
             e.status = "budget"
             break
-        st, F = plane.step(st, ext_on if t in (sch["rise"], sch["fall"]) else {}, ring)
+        st, F = ENCODER.step(st, ext_on if t in (sch["rise"], sch["fall"]) else {}, ring)
         for name, p, lit in F:
             if lit is not False:
                 e.n_forbids += 1
