@@ -6,6 +6,8 @@
       the cut free; door blocks, doorway, input and fixtures stay; the alphabet adds the spec's own states
   python -m scripts.compose box W H --door x,y,w,h --reader x,y OUT [--open N --close N --half N]
       an empty W x H plane with the doorway's blocks and the input observer placed, every other cell a slot
+  python -m scripts.compose apply SPEC "x,y,z=STATE;..." NAME [--cut C] > NAME.redstone.yaml
+      a spec's answer (its `eval` field) written into the spec itself, less the face a --cut case removed
   python -m scripts.compose spec CASE "x,y,z=STATE;..." NAME > NAME.redstone.yaml
       the box case with an answer filled in, as a door spec (tools.plane_door's picture underneath)
   python -m scripts.compose sweep DIR --areas LO HI [--door WxH] [--nodes N] [--seconds S]
@@ -31,6 +33,34 @@ from tools import plane_door
 PLANE = [s for g, s in plane_door.GLYPHS.items() if g not in "QI"]
 
 
+def cut_face(spec, cut):
+    """The design's occupied cells, and the axis, coordinate and cells of its outermost layer on side `cut`."""
+    (inp,) = spec.inputs.values()
+    occupied = [p for p, s in spec.build.blocks.items()
+                if p != inp and p not in spec.fixtures and block_id(s) != "minecraft:air"]
+    axis = "xyz".index(cut[0])
+    face = (min if cut[1] == "-" else max)(p[axis] for p in occupied)
+    return occupied, axis, face, {p for p in occupied if p[axis] == face}
+
+
+def cmd_apply(a):
+    spec = case_mod.load_spec(a.spec)
+    blocks = dict(spec.build.blocks)
+    for p in cut_face(spec, a.cut)[3] if a.cut else ():
+        del blocks[p]
+    for item in filter(None, a.answer.split(";")):
+        pos, state = item.split("=", 1)
+        p = tuple(map(int, pos.split(",")))
+        if state.removeprefix("minecraft:") == "air":
+            blocks.pop(p, None)
+        else:
+            blocks[p] = state if ":" in state.split("[")[0] else f"minecraft:{state}"
+    spec.build.blocks.clear()
+    spec.build.blocks.update(blocks)
+    spec.name = a.name
+    sys.stdout.write(fileformat.dump(spec))
+
+
 def cmd_case(a):
     spec = case_mod.load_spec(a.spec)
     (inp,) = spec.inputs.values()
@@ -49,12 +79,8 @@ def cmd_case(a):
     if a.cut:
         # The design's box one cell smaller on one side: what stood in the removed face is gone (air
         # there for good), and every cell within `near` layers of the cut is free, air cells included.
-        axis, side = "xyz".index(a.cut[0]), a.cut[1]
-        occupied = [p for p, s in spec.build.blocks.items()
-                    if p != inp and p not in spec.fixtures and block_id(s) != "minecraft:air"]
-        face = (min if side == "-" else max)(p[axis] for p in occupied)
-        inward = 1 if side == "-" else -1
-        drop = {p for p in occupied if p[axis] == face}
+        occupied, axis, face, drop = cut_face(spec, a.cut)
+        inward = 1 if a.cut[1] == "-" else -1
         if drop & {p for p, s in spec.build.blocks.items() if block_id(s) in door - {"minecraft:air"}} or drop & doorway:
             raise SystemExit(f"the {a.cut} face holds door blocks or doorway cells")
         lo = [min(p[i] for p in occupied) for i in range(3)]
@@ -188,6 +214,11 @@ def main():
     b.add_argument("--open", type=int, default=20)
     b.add_argument("--close", type=int, default=20)
     b.add_argument("--half", type=int, default=30)
+    ap_ = sub.add_parser("apply")
+    ap_.add_argument("spec")
+    ap_.add_argument("answer")
+    ap_.add_argument("name")
+    ap_.add_argument("--cut", choices=[f"{x}{s}" for x in "xyz" for s in "-+"])
     s = sub.add_parser("spec")
     s.add_argument("case")
     s.add_argument("answer")
@@ -202,7 +233,7 @@ def main():
     w.add_argument("--nodes", type=int, default=25)
     w.add_argument("--seconds", type=int, default=300)
     a = ap.parse_args()
-    {"case": cmd_case, "box": cmd_box, "spec": cmd_spec, "sweep": cmd_sweep}[a.cmd](a)
+    {"case": cmd_case, "apply": cmd_apply, "box": cmd_box, "spec": cmd_spec, "sweep": cmd_sweep}[a.cmd](a)
 
 
 if __name__ == "__main__":

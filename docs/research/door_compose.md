@@ -133,6 +133,37 @@ and they were chosen after a hand design in that same box (`I<N<<<<K` over `..E.
 passing on the game), which the search did not reproduce. No other box, doorway place or input place has a
 result yet (`python -m scripts.compose sweep` stages them all for the desktop).
 
+## Whole doors and cut doors (`--3d`, `--cut`, `--guide`)
+
+**3D.** `scripts.compose case SPEC OUT --3d` frees every mechanism cell of the spec, not only the doorway's
+plane, and adds the spec's own states to the alphabet (the alphabet is a 128-bit set now, so up to 128 states).
+`door_3x3_plane --3d` has 73 free cells (the 49 of the plane and 24 hallway walls on either side of it) and is
+admitted by `--replay`: 50 nodes, 39,977 runs, 105 s on the laptop at utility priority; the 24 walls never act.
+Nothing in the searcher was planar: cells, reach and watched cells were already three-dimensional.
+
+**Cut.** `--cut x-` (or `x+`, `y-`, `y+`, `z-`, `z+`) removes the design's outermost layer on that side for
+good and frees every cell, air included, in the `--near N` layers next to it; door blocks, doorway, input and
+fixtures stay. The question it asks: does a door one layer smaller exist that differs from this one only near the
+cut? The case carries the whole door as `refcmd` lines, so the reference goal still compares the doorway with
+the uncut door's on every tick (without them it compared with the cut door, and a search "found" a door that
+matched a broken one). It also carries `forbid` cells, the removed face and the shell one cell round the door's
+box less the input and fixtures: a run that puts anything there on any tick is rejected, since `door_volume`
+counts piston lines and heads as well as blocks at rest. A face that holds door blocks or doorway cells is refused.
+`scripts.compose apply SPEC ANSWER NAME --cut C` writes an answer (the `eval` field) into the spec.
+
+**Mechanism progress (`--guide`).** The plan search keeps a move only if the doorway's first wrong tick comes
+later; a piston that needs two pulses shows nothing in the doorway after the first, so no single move helps and the
+search stops at the root. With `--guide` a run is also scored, after the doorway, by how long the rest of the
+door (every cell that is neither free nor placed differently from the reference, the doorway excluded) follows
+the reference state for state: the first tick any of it differs, then how many cells differ then. The goal is
+unchanged; only the order of moves and which moves count as progress change. Measured on one cut case of a
+one-thick 3x3 (bottom layer cut, the two layers above it free, 15 cells): without `--guide` no move at the root
+(264,222 runs); with it the search reached the second tick of the close with 7 blocks and 2 pokes owed in
+200 s. On the same door with one layer free (9 cells) both end with no move left at the same node.
+
+Starting the plan from the door's own blocks instead of air (tried once on that 15-cell case) left no move at the
+root, so cut cases start from air like a refill.
+
 ## What does not work yet
 
 - **k=16 and k=32, and two of five draws at k=8.** The move set is the limit, not the search size: a node with
