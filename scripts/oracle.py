@@ -4,6 +4,8 @@
     python -m scripts.oracle seeded [--sats a,b]      # the seeded-fault test: exit 0 only if every directed
                                                       # case is reported, bucketed, shrunk and confirmed
     python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N] [--sats a,b]
+    python -m scripts.oracle fuzz --seed N --count N --here MODULE [--profile P] [--sats a,b]   # the server's traces,
+                                                      # judged here (a subject that runs only on this machine)
     python -m scripts.oracle calibrate [C1 ...] [--sats a,b]   # the calibration runs; results in oracle/results/
     python -m scripts.oracle microscope --sats a,b [--count N]  # the agent's gate: a runs with it, b without
 """
@@ -197,6 +199,44 @@ def packed(cases: list[dict], sats: list[str], subject: str | None = None, per: 
                 out[i] = {"trace": result.get("traces", {}).get(str(n)), "verdict": result.get("verdicts", {}).get(str(n)),
                           "timing": result["timing"]}
     return out
+
+
+def fuzz_here(sats: list[str], seed: int, count: int, here: str, profile: str) -> int:
+    """Fuzz with the satellites only taking traces; `here` judges every case on this machine.
+    The traces are kept in server/oracle/, so a changed subject is judged again on the same
+    traces without the satellites."""
+    cases = generate.batch(seed, count, profile)
+    kept = ROOT / "server" / "oracle" / f"fuzz_{seed}_{profile}_{count}.json"
+    began = time.time()
+    digests = [diff.digest(c) for c in cases]
+    if kept.exists() and load(kept).get("digests") == digests:
+        traces = load(kept)["traces"]
+    else:
+        traces = [r["trace"] for r in packed(cases, sats, None, traces=True)]
+        save(kept, {"digests": digests, "traces": traces})
+    took = time.time() - began
+    subject = importlib.import_module(here)
+    verdicts = {}
+    for i, (case, trace) in enumerate(zip(cases, traces)):
+        try:
+            verdicts[i] = diff.judge(case, trace, subject)
+        except Exception as e:  # the subject crashed on a case it takes: a difference of its own
+            verdicts[i] = {"tick": 0, "cell": [0, 0, 0], "server": "", "subject": f"{type(e).__name__}: {e}"[:200],
+                           "signature": f"crash: {type(e).__name__}"}
+    found = diff.buckets(verdicts)
+    skips: dict[str, int] = {}
+    for v in verdicts.values():
+        if "skip" in v:
+            why = v["skip"].split(":")[0] if v["skip"].startswith("escaped") else v["skip"][:60]
+            skips[why] = skips.get(why, 0) + 1
+    summary = {"seed": seed, "count": count, "profile": profile, "subject": here, "seconds": round(took, 1),
+               "same": sum(1 for v in verdicts.values() if v.get("same")),
+               "skipped": sum(1 for v in verdicts.values() if "skip" in v), "skips": skips,
+               "buckets": {signature: len(members) for signature, members in found.items()},
+               "first": {signature: {"case": members[0], **verdicts[members[0]]} for signature, members in found.items()}}
+    print(json.dumps(summary, indent=1))
+    save(DATA / "results" / f"fuzz_{seed}_{profile}_here.json", summary)
+    return 1 if found else 0
 
 
 def fuzz(sats: list[str], seed: int, count: int, subject: str | None, profile: str, shrinks: int, budget: float) -> int:
@@ -494,7 +534,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--count", type=int, default=250)
     parser.add_argument("--subject", default=None, help="a subject module, e.g. scripts.door2.subject")
-    parser.add_argument("--profile", default="full", choices=("full", "basic"))
+    parser.add_argument("--profile", default="full", choices=generate.PROFILES)
+    parser.add_argument("--here", default=None, help="a subject module judged on this machine")
     parser.add_argument("--shrink", type=int, default=0, help="shrink one case from each of this many buckets")
     args = parser.parse_args(argv)
     sats = args.sats.split(",")
@@ -504,6 +545,8 @@ def main(argv: list[str]) -> int:
         return seeded(sats, args.budget, args.names)
     if args.action == "microscope":
         return microscope_gate(sats, args.count)
+    if args.action == "fuzz" and args.here:
+        return fuzz_here(sats, args.seed, args.count, args.here, args.profile)
     if args.action == "fuzz":
         return fuzz(sats, args.seed, args.count, args.subject, args.profile, args.shrink, args.budget)
     return calibrate(sats, args.names)
