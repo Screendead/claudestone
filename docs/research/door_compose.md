@@ -6,9 +6,10 @@ a set of blocks, the simulator (`redsim`, exact by test against the server) runs
 round two facts the run itself gives. Code: `redsim/src/bin/compose.rs` (the searcher), a touch log in
 `redsim/src/level.rs`, `python -m scripts.compose` (cases, boxes, specs from answers).
 
-Status in one line: the search admits the three known doors and refills 8 emptied cells of `door_3x3_plane` in
-seconds on four of five draws, each answer checked on the in-memory game; it does not yet refill 16 or 32, and
-it has not synthesised a 2x2 from scratch. Numbers and what blocks each are below.
+Status in one line: the search admits the three known doors; it placed a working 2x2 in an empty 8x3 box
+(volume 24, the routed door has 32; passes on the in-memory game and on a Docker satellite); it refills 8
+emptied cells of `door_3x3_plane` in about a second on three of five draws and does not refill 16 or 32. There
+is no bound. Numbers and what blocks each are below.
 
 ## What is solved on
 
@@ -84,39 +85,63 @@ placement satisfies two needs (one conductor firing a piston directly and the on
 quasi-connectivity; one observer line feeding both sides).
 
 **Refill (gate 2).** `door_3x3_plane`, k of its 49 mechanism cells emptied by the probe's own draw (seed 1),
-alphabet 58, 6 threads on the laptop, 120 nodes at most. Every answer was run on the in-memory game with the
-probe's own test (`game/run.sh probe ... --eval`): all four work.
+alphabet 58, 6 threads on the laptop, stopped at 420 s. Every answer was run on the in-memory game with the
+probe's own test (`game/run.sh probe ... --eval`, the doorway equal to the door's on every tick of two cycles):
+all three work.
 
 | k | Draw | Result | Nodes | Runs | Seconds |
 |---|---|---|---|---|---|
-| 8 | 0 | no moves left | 15 | 530,510 | 86 |
-| 8 | 1 | found | 8 | 6,195 | 1.1 |
-| 8 | 2 | found (stone where the door has a note block) | 8 | 10,009 | 1.2 |
-| 8 | 3 | found | 7 | 13,821 | 2.4 |
-| 8 | 4 | found | 21 | 92,900 | 17.7 |
+| 8 | 0 | no move left | 3 | 77,649 | 8.7 |
+| 8 | 1 | found | 8 | 6,203 | 0.8 |
+| 8 | 2 | found (stone where the door has a note block) | 8 | 10,017 | 0.8 |
+| 8 | 3 | found | 7 | 13,829 | 1.7 |
+| 8 | 4 | no move left (an earlier build, which let a sideways swap add a block, found it in 21 nodes, 17.7 s) | 5 | 89,723 | 12.0 |
+| 16 | 0, 1, 2 | no move left | 17, 17, 23 | 0.46 M to 0.97 M | 59 to 116 |
+| 32 | 0 | stopped at 420 s | | | |
+| 32 | 1 | no move left | 5 | 816,542 | 73 |
 
-For comparison, `door_synthesis.md` refilled one k=8 draw in 196 s on a 13.6 M variable instance at 17 to 19 GB;
-these runs hold a few megabytes. k=16 and k=32: see the next section.
+A wider fan (40 children a node instead of 6) changes none of the failures. For comparison,
+`door_synthesis.md` refilled one k=8 draw in 196 s on a 13.6 M variable instance at 17 to 19 GB and failed at
+16; these runs hold a few megabytes.
+
+**A 2x2 from an empty box (gate 3, in part).** `python -m scripts.compose box 8 3 --door 4,0,2,2 --reader 0,2`
+places the four door blocks, the hallway's walls and the input observer in an otherwise empty 8x3 plane (19 free
+cells, alphabet 18: air, stone, obsidian, note block, iron trapdoor, redstone block, observers, pistons and
+sticky pistons in the four in-plane directions; open and closed within 20 gt). `compose --free --plan` returned
+a door in 8 nodes and 157,340 runs (62 s on 6 threads; 24 s after ticks that write no block stopped being
+hashed), then dropped one block the finished door did not need:
+
+    I...v<<K
+    ^<E.QQ.X
+    ..E.QQ.X
+
+`sketches/door/door_2x2_plane_composed.redstone.yaml`: 10 blocks, mechanism box 8x3x1 = 24. `toggles` and
+`door_cycle` (3 cycles) pass on the in-memory game (`scripts.try --game`) and on a Docker satellite (dsat2):
+open 18, close 14. The left pistons are fired by one observer, the lower through quasi-connectivity. The right
+pistons are fired from an observer that watches the left door block leave its cell, so the door block carries
+the signal across the doorway and no wire crosses the left half of the top row. `scripts.duty`: 15 blocks, 25
+jobs; the door block at 4,2 is moved and triggers an observer; the stone conducts to one piston and feeds the
+other by quasi-connectivity; two observers each observe and power two pistons.
+
+What "from an empty box" does not cover: the box size, the doorway's place and the input's place were given,
+and they were chosen after a hand design in that same box (`I<N<<<<K` over `..E.QQ.X` twice, also 24, also
+passing on the game), which the search did not reproduce. A sweep of every box, doorway place and input place
+of areas 21 and 22 and of every 8x3 placement (354 cases, one single-threaded search each, 400 s at most) runs
+on the desktop as job `synth_compose_sweep2`; its log is the record of which placements give a door.
 
 ## What does not work yet
 
-- **k=16 and k=32.** An earlier build ended with no moves left on all ten draws tried (5 to 34 nodes, 5 to 160 s).
-  The current build was not run to the end at k=16: one draw was stopped after six minutes. The move set is the
-  limit, not the search size: a node with no move is a need that no single move meets. Two were seen. The
-  two-piston stack under the 3x3's centre column needs two pulses on one piston before anything shows in the
-  doorway, and a poke is one pulse. And a fallback move at k=16 runs every pair of states in every pair of nearby
-  cells (57 x 57 a pair), 20 s or more a node.
-- **A 2x2 from scratch (gate 3).** Not synthesised. In a 7x3 box the search opens and closes two of the four
-  cells on pokes and then has no move: it had put an observer where the second piston of the stack has to stand.
-  Whether an 8x3 run with the swap moves finds a door is not known at the time of writing.
-- A hand design made while testing the pipeline, not a search result: `I<N<<<<K` over `..E.QQ.X` twice
-  (8x3, volume 24, one note block and one stone each firing two stacked pistons, the lower by
-  quasi-connectivity) passes `toggles` and `door_cycle` on the in-memory game: open 16, close 14. It shows
-  that a door under the routed 32 exists in the box the search was given.
+- **k=16 and k=32.** The move set is the limit, not the search size: a node with no move is a need that no
+  single move meets, and the runs end after 3 to 23 nodes. One such need is known: the two-piston stack under
+  the 3x3's centre column takes two pulses on one piston before anything shows in the doorway, and a poke is
+  one pulse. The others were not diagnosed.
 - **No bound.** Search 2 is not complete (moves are bounded in reach and in how many blocks they place at once),
   so running out of moves says nothing about the game. Search 1 is complete for designs that can be built one
   acting block at a time, short of two blocks that only act together and are not a conductor and its feed; no
-  box was exhausted with it.
+  box was exhausted with it, and it does not run the door goal as scored now.
+- **The 3x3 (gate 4)** was not attempted.
+- The runs above were on the laptop at utility priority, not on the desktop, because one search parallelises
+  by threads and the desktop's musl build serialises them; the sweep runs there as one process a case.
 
 ## Running it
 

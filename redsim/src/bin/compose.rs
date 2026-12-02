@@ -462,6 +462,7 @@ impl Problem {
         let half = self.case.half;
         let mut ends: [Option<u64>; 2] = [None, None];
         let mut held = vec![true; self.watch_abs.len()];
+        let mut writes = level.writes;
         let mut t = 0u32;
         'run: for _ in 0..self.case.cycles {
             for (phase, drive) in [&on, &off].into_iter().enumerate() {
@@ -481,8 +482,18 @@ impl Problem {
                         }
                     }
                     level.tick();
+                    // A tick that wrote no block leaves every hash and check as it was.
+                    let still = level.writes == writes && t > 0;
+                    writes = level.writes;
                     let mut h = 0;
-                    if base {
+                    if still {
+                        h = *r.th.last().unwrap();
+                        if base {
+                            for f in 0..nf {
+                                r.states.push(last[self.free_region[f]]);
+                            }
+                        }
+                    } else if base {
                         for (i, p) in self.region.iter().enumerate() {
                             let s = level.peek(*p).0;
                             h ^= mix(i, s);
@@ -532,7 +543,7 @@ impl Problem {
                         // cell open from `open` to the end of each on-half and back from `close` to
                         // the end of each off-half, each half ending at rest, each cycle as the first.
                         Goal::Door { open, close } => {
-                            if self.fixed.iter().any(|&i| level.peek(self.region[i]).0 != placed[i]) {
+                            if !still && self.fixed.iter().any(|&i| level.peek(self.region[i]).0 != placed[i]) {
                                 r.reject = 3;
                                 r.fail = 0;
                                 return r;

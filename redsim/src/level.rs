@@ -141,6 +141,8 @@ pub struct Level {
     pub listeners: HashMap<(i32, i32, i32), Vec<usize>>,
     /// Which cells of a box the run has read or written, and when (bin/compose); None unless asked for.
     pub touch: Option<Box<TouchLog>>,
+    /// Block states written so far: unchanged over a tick, no block changed in it.
+    pub writes: u64,
 }
 
 /// Every read and write of a block state inside a box, as the simulator makes them: a cell the
@@ -252,6 +254,7 @@ impl Level {
             block_drops: true,
             listeners: HashMap::new(),
             touch: None,
+            writes: 0,
         }
     }
 
@@ -289,6 +292,7 @@ impl Level {
         if let Some(t) = &self.touch {
             t.touch(pos, self.game_time);
         }
+        self.writes += 1;
         let key = section_key(pos);
         let was_empty = self.sections.get(&key).map_or(true, |s| s.non_air == 0);
         if was_empty && state.is_air() {
