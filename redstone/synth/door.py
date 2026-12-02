@@ -168,7 +168,7 @@ def gated(c, k):
     return v if rel is None else And(Or(*[c.get(r, False) for r in rel]), v)
 
 
-def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alphabet=ALPHABET, qz_outside=False,
+def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alphabet=None, qz_outside=False,
            exhaustive=1 << 20, build_seconds=None):
     """The door instance as CNF. pins: {box cell: kind} fixed (AIR included); every other box
     cell outside the doorway is free over `alphabet`. os: the input cell, or None to let the
@@ -177,6 +177,7 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
     choices multiply to at most `exhaustive` designs (and os is given), gates are merged by
     their value on every design (SigCircuit)."""
     t0 = time.time()
+    alphabet = ALPHABET if alphabet is None else alphabet
     pins = dict(pins or {})
     ins = dict(ins or {})
     cells, ring = grid(W, H)
@@ -385,13 +386,21 @@ def diverge(e, design):
     return None
 
 
+# False where redsim is not at hand (a solve on the desktop): the model is returned unverified.
+VERIFY = True
+
+
+def cadical(clauses):
+    import pysat.solvers
+    return getattr(pysat.solvers, "Cadical195", None)(bootstrap_with=clauses) if hasattr(pysat.solvers, "Cadical195") else pysat.solvers.Cadical153(bootstrap_with=clauses)
+
+
 def solve_cnf(e, seconds=None, conflicts=None, solver=None, chunk=20000):
     """("sat", model) | ("unsat", None) | ("budget", None), and stats. pysat's CaDiCaL cannot be
     interrupted, so a time budget is checked between runs of `chunk` conflicts."""
-    from pysat.solvers import Cadical195
     if e.violations or any(len(c) == 0 for c in e.clauses):
         return "unsat", None, {"conflicts": 0, "time": 0.0, "trivial": e.violations[:5]}
-    s = solver or Cadical195(bootstrap_with=e.clauses)
+    s = solver or cadical(e.clauses)
     c0 = s.accum_stats().get("conflicts", 0)
     t0 = time.time()
     while True:
@@ -513,14 +522,13 @@ def verify(design, cycles=3):
 def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
     """Solve, verify each model on redsim, block and retry what fails. Returns
     (status, design, stats) with stats counting rounds and rejections by kind."""
-    from pysat.solvers import Cadical195
     stats = {"rounds": 0, "rejected": {}, "conflicts": 0, "solve_time": 0.0}
     if e.status != "built":
         return "build-budget", None, stats
     if e.violations or any(len(c) == 0 for c in e.clauses):
         stats["trivial"] = e.violations[:5]
         return "unsat", None, stats
-    s = Cadical195(bootstrap_with=e.clauses)
+    s = cadical(e.clauses)
     n0 = len(e.clauses)
     try:
         while stats["rounds"] < max_rounds:
@@ -533,7 +541,7 @@ def cegis(e, seconds=None, conflicts=None, max_rounds=50, log=print):
                 return status, None, stats
             d = decode(e, model)
             t0 = time.time()
-            bad = verify(d)
+            bad = verify(d) if VERIFY else None
             stats["verify_time"] = stats.get("verify_time", 0.0) + time.time() - t0
             if bad is None:
                 return "sat", d, stats
@@ -696,7 +704,7 @@ def steady(design, limit=400):
     return d2, a - RISE, c - (a + 2)
 
 
-def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=print, exhaustive=1 << 20, build_seconds=100):
+def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=None, log=print, exhaustive=1 << 20, build_seconds=100):
     from redstone import fileformat
     spec = fileformat.load(spec_path)
     orig = spec_design(spec)

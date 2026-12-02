@@ -8,6 +8,7 @@ Coordinates are the plane case's: the box is x 1..W, y 1..H. Solved specs go to 
 """
 
 import argparse
+import json
 import time
 from pathlib import Path
 
@@ -26,6 +27,8 @@ def report(status, d, stats, name=None, args=None):
           f"verify {stats.get('verify_time', 0):.2f}s, rejected {stats.get('rejected')}")
     if d:
         print(door.picture(d))
+        print("DESIGN", json.dumps({"W": d["W"], "H": d["H"], "doorway": d["doorway"], "t_open": d["t_open"], "t_close": d["t_close"],
+                                    "cells": {f"{x},{y}": k for (x, y), k in d["cells"].items()}, "ins": {f"{x},{y}": k for (x, y), k in d.get("ins", {}).items()}}))
         if name:
             path = OUT / f"{name}.redstone.yaml"
             door.write_spec(d, path, name, f"Synthesised by scripts.synth_solve: box {d['W']}x{d['H']}, opens within {d['t_open']} gt, closes within {d['t_close']} gt.")
@@ -47,6 +50,8 @@ def cmd_refill(a):
     if out["divergence"]:
         print(f"  the machine with variables differs from it with bools on the original design: tick, cell, symbolic, concrete = {out['divergence']}")
     if d:
+        print("DESIGN", json.dumps({"W": d["W"], "H": d["H"], "doorway": d["doorway"], "t_open": d["t_open"], "t_close": d["t_close"],
+                                    "cells": {f"{x},{y}": k for (x, y), k in d["cells"].items()}, "ins": {f"{x},{y}": k for (x, y), k in d.get("ins", {}).items()}}))
         print(f"  refill {out['refill']}; equals the original: {out['equals_original']}")
         print(door.picture(d))
     print(f"  wall {time.time() - t0:.1f}s")
@@ -100,9 +105,11 @@ def main():
         else:
             s.add_argument("--max-area", type=int, default=12)
             s.add_argument("--mirror", action="store_true")
+    ap.add_argument("--no-verify", action="store_true", help="return the solver's model without the redsim check (where redsim is not at hand)")
     ap.add_argument("--machine", default="exact", choices=("exact", "rounds"),
                     help="what the instance is unrolled with: the exact machine, or the conservative rounds machine (smaller, local)")
     a = ap.parse_args()
+    door.VERIFY = not a.no_verify
     if a.machine == "rounds":
         from redstone.synth import rounds
         door.ENCODER = rounds
