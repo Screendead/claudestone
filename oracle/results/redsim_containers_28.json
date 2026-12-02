@@ -1,14 +1,20 @@
 {
- "seed": 28,
+ "buckets": {},
+ "cells": 36000,
  "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
  "profile": "containers",
- "server_seconds": 21.0,
- "same": 247,
- "skipped": 3,
- "skips": {
-  "unsupported: not implemented: a dispenser or dropper with more than one filled slot (the s": 1,
-  "unsupported: not implemented: dispensing 1 shears into hopper": 1,
-  "unsupported: not implemented: dispensing 2 ender_pearl into hopper": 1
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a dispenser or dropper with more t": 1,
+  "unsupported: simulator refused: not implemented: dispensing 1 shears into hopper": 1,
+  "unsupported: simulator refused: not implemented: dispensing 2 ender_pearl into hopp": 1
  },
- "buckets": {}
+ "refused": 3,
+ "same": 247,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 28,
+ "server_s": 42.7
 }

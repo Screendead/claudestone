@@ -1,12 +1,18 @@
 {
- "seed": 23,
+ "buckets": {},
+ "cells": 36000,
  "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
  "profile": "containers",
- "server_seconds": 33.0,
- "same": 249,
- "skipped": 1,
- "skips": {
-  "unsupported: not implemented: a furnace given something it cooks (cooking times are not po": 1
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a furnace given something it cooks": 1
  },
- "buckets": {}
+ "refused": 1,
+ "same": 249,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 23,
+ "server_s": 21.3
 }

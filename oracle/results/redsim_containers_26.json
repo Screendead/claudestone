@@ -1,12 +1,18 @@
 {
- "seed": 26,
+ "buckets": {},
+ "cells": 36000,
  "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
  "profile": "containers",
- "server_seconds": 29.5,
- "same": 249,
- "skipped": 1,
- "skips": {
-  "unsupported: not implemented: a dispenser or dropper with more than one filled slot (the s": 1
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a dispenser or dropper with more t": 1
  },
- "buckets": {}
+ "refused": 1,
+ "same": 249,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 26,
+ "server_s": 50.5
 }

@@ -351,6 +351,14 @@ class SimRig:
             raise Unsupported(str(e)) from None
         return True, modified
 
+    def _data_matches(self, pos, nbt: str) -> bool:
+        """`if data block <pos> <nbt>`: the block-entity NBT redsim models, a sculk sensor's frequency."""
+        frequency = self.sim.sculk_frequency(pos)
+        want = _snbt(nbt)
+        if frequency is None or set(want) != {"last_vibration_frequency"}:
+            raise Unsupported(f"block entity data not modelled: {nbt}")
+        return _nbt_subset(want, {"last_vibration_frequency": ("i", frequency)})
+
     def _matches(self, pos, predicate: str) -> bool:
         """A block predicate, with an NBT part read from a moving piston's block entity."""
         if "{" not in predicate:

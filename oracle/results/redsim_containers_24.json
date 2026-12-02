@@ -1,13 +1,19 @@
 {
- "seed": 24,
+ "buckets": {},
+ "cells": 36000,
  "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
  "profile": "containers",
- "server_seconds": 28.6,
- "same": 248,
- "skipped": 2,
- "skips": {
-  "unsupported: not implemented: a furnace given something it cooks (cooking times are not po": 1,
-  "unsupported: not implemented: a hopper that may pick up a dropped item": 1
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a furnace given something it cooks": 1,
+  "unsupported: simulator refused: not implemented: a hopper that may pick up a droppe": 1
  },
- "buckets": {}
+ "refused": 2,
+ "same": 248,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 24,
+ "server_s": 37.4
 }

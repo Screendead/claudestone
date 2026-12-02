@@ -180,8 +180,11 @@ run against the real classes).
   chests, the constant blocks, hopper and composter, droppers, dispensed shulker boxes and
   glowstone, pistons against containers) pass on dsat1 and match every frame of their dense
   traces. The family's earlier mechanics specs that run here match every frame too.
-- Differential harness, profile `containers` (`py/oracle_fuzz.py`, seeds 21-28): 2,000 cases on
-  dsat1, 1,986 the same in every cell and block entity on every tick, 14 refused (random
-  dispenser slots, items a furnace cooks, items a hopper could pick up, items dispensed as
-  entities), none differing.
-- Whole library with containers: WHOLE_LIBRARY_LINE
+- Differential harness, profile `containers` (`py/oracle_fuzz.py --profile containers`, seeds
+  21-28): 2,000 cases on dsat1, 1,986 the same in every cell and container block entity on every
+  tick (122,000 frames), 14 refused (a dispenser or dropper with two filled slots 7, items a
+  furnace cooks 3, items a hopper could pick up 2, items dispensed as entities 2), none differing.
+- Whole library with containers (after the merge with rails, inputs, actuators and sculk): 2031
+  tests agree, none disagree, none differ in frames; 791 match every frame, 1240 compare their
+  verdict only. The containers fuzz above was rerun on the merged build: 2,000 cases, 1,986 the
+  same, 14 refused, none differing.

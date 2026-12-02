@@ -1,13 +1,19 @@
 {
- "seed": 22,
+ "buckets": {},
+ "cells": 36000,
  "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
  "profile": "containers",
- "server_seconds": 20.8,
- "same": 248,
- "skipped": 2,
- "skips": {
-  "unsupported: not implemented: a furnace given something it cooks (cooking times are not po": 1,
-  "unsupported: not implemented: a dispenser or dropper with more than one filled slot (the s": 1
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a dispenser or dropper with more t": 1,
+  "unsupported: simulator refused: not implemented: a furnace given something it cooks": 1
  },
- "buckets": {}
+ "refused": 2,
+ "same": 248,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 22,
+ "server_s": 29.1
 }

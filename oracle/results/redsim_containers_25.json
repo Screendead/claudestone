@@ -1,13 +1,19 @@
 {
- "seed": 25,
+ "buckets": {},
+ "cells": 36000,
  "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
  "profile": "containers",
- "server_seconds": 20.7,
- "same": 247,
- "skipped": 3,
- "skips": {
-  "unsupported: not implemented: a dispenser or dropper with more than one filled slot (the s": 2,
-  "unsupported: not implemented: a hopper that may pick up a dropped item": 1
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a dispenser or dropper with more t": 2,
+  "unsupported: simulator refused: not implemented: a hopper that may pick up a droppe": 1
  },
- "buckets": {}
+ "refused": 3,
+ "same": 247,
+ "sats": [
+  "dsat1"
+ ],
+ "seed": 25,
+ "server_s": 45.7
 }
