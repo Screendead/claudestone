@@ -1,0 +1,19 @@
+{
+ "buckets": {},
+ "cells": 36000,
+ "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
+ "profile": "plain",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a wall under moving_piston, whose ": 2,
+  "unsupported: simulator refused: not implemented: a wall under scaffolding, whose co": 1
+ },
+ "refused": 3,
+ "same": 247,
+ "sats": [
+  "dsat4"
+ ],
+ "seed": 110,
+ "server_s": 0.0
+}
