@@ -68,6 +68,11 @@ python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java 
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
 python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--grow-all] [--write [PATH]]   # fill a sketch's holes (grow: N adds up to N cells in a region): every fill against its tests (redsim), best first, else the nearest misses with a score; docs/AUTHORING.md
 python -m scripts.fill <spec> --score     # share of the screen's checks a concrete spec holds (partial credit to anneal on)
+python -m scripts.synth admit {--random N [--profile P] | --spec PATH... | --mechanics NAME...}   # the plane machine against redsim, every cell pinned: admitted, refused (by rule) or mismatch
+python -m scripts.synth symbolic --random N   # the machine with variables against itself with bools (run after any change to it)
+python -m scripts.synth size W H TICKS [--slots 3,3,3]   # variables and clauses per tick of a free W x H box
+python -m scripts.synth_solve [--machine exact|rounds] [--no-verify] {refill SPEC --k K [--plain] | solve --door 2,2 --box W,H --at X,Y --open T --close T | minimise --door 2,2 --open T --close T}   # a door as a SAT instance; models are checked on redsim
+python -m scripts.synth_events {admit SPEC... [--other|--pin] | refill SPEC --k K [--doorway-trace] | solve --box WxH --at X,Y [--skeleton --wiring] | check DESIGN} [--game]   # the event encoding (CP-SAT, pip install ortools): a pinned door against the machine, refills, a door from the doorway alone; --game runs the answer on the in-memory game
 python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
@@ -405,6 +410,18 @@ trace → `package` data pack.
   SimRig, after the Rust screen (`redsim/src/bin/fill.rs`, the probe's machinery on the tests'
   fixed schedules) for large spaces, and ranks the passing ones by cost. Sketches live in
   `sketches/`, laid out like `library/`.
+- `redstone/synth/`: a one-plane door as one constraint problem (`docs/research/door_synthesis.md`). `circuit.py` is a
+  boolean kernel that folds constants, so one function is both evaluated (bools) and emitted as CNF (variables).
+  `machine.py` is the exact tick on a plane of cells: one action per slot in the game's order (scheduled ticks by key,
+  block events in queue order, landings), each with its updates in depth-first order, and `forbid` literals for what it
+  does not encode. `rounds.py` is a cheaper conservative encoding of the same tick (phases at once, more forbids).
+  `ref.py` runs a case, a door spec or a mechanics test on redsim beside the machine and compares every cell of every
+  tick; `door.py` states the door (rest, open by T, back to the placed state by T, no forbid), solves with CaDiCaL and
+  checks each model on redsim. A change to either machine needs `scripts.synth admit` and `scripts.synth symbolic`.
+  `events.py` is a third encoding, per-cell timelines of change entries ordered by one integer each (CP-SAT, not in
+  the venv by default); `trace.py` turns a design's run on the machine into the actions and entries it is checked
+  against. A change to `events.py` needs `scripts.synth_events admit` on the routed 2x2 with `--slack 2 --all-slack`,
+  with and without `--other` (`tests/test_synth_events.py`).
 - `scripts/probe/`: the search-size probe. A case is a door spec with some cells marked as
   slots; the Rust searcher (`redsim/src/bin/probe.rs`) empties k random slots per draw and runs
   every assignment from the alphabet (or a budget of them) in a random order, building as SimRig
