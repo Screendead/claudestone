@@ -2,6 +2,7 @@
 //! report); within a block the properties are sorted by name and the last varies fastest.
 
 mod generated;
+pub mod tags;
 
 pub use generated::{BLOCK_COUNT, STATE_COUNT};
 use generated::{BLOCKS, FLAGS, HARDNESS, INSTRUMENT, INSTRUMENTS, PROPERTIES, PUSH, STURDY, STURDY_CENTER, STURDY_RIGID};

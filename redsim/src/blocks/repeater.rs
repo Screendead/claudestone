@@ -102,13 +102,13 @@ fn input_signal(level: &Level, pos: BlockPos, state: BlockState) -> i32 {
     let target = pos.relative(d);
     let ts = level.get_block_state(target);
     if ts.has_analog_output_signal() {
-        return super::container::analog_output(level, ts, target, d.opposite());
+        return super::analog_output(level, ts, target, d.opposite());
     } else if result < 15 && super::is_redstone_conductor(level, ts, target) {
         // Item frames are entities, which are refused at load.
         let behind_pos = target.relative(d);
         let behind = level.get_block_state(behind_pos);
         if behind.has_analog_output_signal() {
-            return super::container::analog_output(level, behind, behind_pos, d.opposite());
+            return super::analog_output(level, behind, behind_pos, d.opposite());
         }
     }
     result
