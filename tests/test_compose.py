@@ -1,5 +1,6 @@
 """scripts.compose cases: planar by default, whole (3D) with --3d, and cut one layer smaller with --cut."""
 import argparse
+import itertools
 
 import pytest
 
@@ -50,7 +51,11 @@ def test_cut_removes_one_face_and_forbids_it(tmp_path, cut):
     inward = 1 if cut[1] == "-" else -1
     assert drop and not drop & c["cmds"]
     assert drop <= c["refcmds"]
-    assert drop <= c["forbid"]
+    lo = [min(p[i] for p in occupied) for i in range(3)]
+    hi = [max(p[i] for p in occupied) for i in range(3)]
+    layer = {p for p in itertools.product(*(range(lo[i], hi[i] + 1) for i in range(3))) if p[axis] == face}
+    (inp,) = spec.inputs.values()
+    assert drop <= layer and layer - set(spec.fixtures) - {inp} <= c["forbid"]
     assert {p[axis] for p in c["slots"]} == {face + inward, face + 2 * inward}
     # Nothing the cut door places stands where it may never stand.
     placed = {p for p, s in spec.build.blocks.items() if block_id(s) != "minecraft:air"} - drop

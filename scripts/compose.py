@@ -92,7 +92,8 @@ def cmd_case(a):
         # Nothing may stand in the removed face or outside the door's box on any tick.
         shell = {(x, y, z) for x in range(lo[0] - 1, hi[0] + 2) for y in range(lo[1] - 1, hi[1] + 2)
                  for z in range(lo[2] - 1, hi[2] + 2)} - set(box)
-        forbid = sorted(drop | (shell - set(spec.fixtures) - {inp} - set(occupied)))
+        face_layer = {p for p in box if p[axis] == face}
+        forbid = sorted((face_layer | shell) - set(spec.fixtures) - {inp} - (set(occupied) - drop))
     else:
         slots = sorted(mech)
         forbid = []
