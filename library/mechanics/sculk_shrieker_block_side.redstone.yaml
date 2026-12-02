@@ -1,0 +1,36 @@
+name: sculk_shrieker_block_side
+description: With no player about, a sculk shrieker does nothing a block can see. Dust beside it stays at 0, set shrieking by command it stays shrieking, and a piston cannot push it, so a sensor nearby hears nothing.
+traits: [compact, entityless]
+palette:
+  .: air
+  '=': smooth_stone
+  K: {name: shrieker, block: sculk_shrieker}
+  a: {name: dust, block: redstone_wire}
+  X: {name: sensor, block: sculk_sensor}
+  P: {name: piston, block: 'piston[facing=east]'}
+  p: {input: push}
+layers:
+  0: |
+    ========
+    ========
+    ========
+  1: |
+    ........
+    aK.XpPK.
+    ........
+tests:
+- name: a shrieker set shrieking stays so and powers nothing
+  settle: 40
+  steps:
+  - run: setblock ~1 ~1 ~1 sculk_shrieker[shrieking=true]
+  - wait: 100
+  - check: if block ~1 ~1 ~1 sculk_shrieker[shrieking=true]
+  - level: {dust: 0}
+- name: a piston cannot push a shrieker, so a sensor nearby hears nothing
+  settle: 40
+  steps:
+  - drive: {push: 1}
+  - wait: 3
+  - expect: {piston: 0}
+  - check: if block ~6 ~1 ~1 sculk_shrieker
+  - check: if block ~3 ~1 ~1 sculk_sensor[sculk_sensor_phase=inactive]

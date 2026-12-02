@@ -90,9 +90,9 @@ def main(names):
         s = fileformat.load(path)
         for t in s.tests:
             real_trace, real_time = server_trace(name, t["name"])
-            # Where the server ran it, if its trace says; else as the harness builds it unset:
-            # the folder's plot, else main.
-            plot = plot_for(path) or MAIN
+            # Where the server ran it, if its trace says; else as the harness builds it:
+            # $REDSTONE_PLOT, else the folder's plot, else main.
+            plot = PLOTS[os.environ["REDSTONE_PLOT"]] if "REDSTONE_PLOT" in os.environ else plot_for(path) or MAIN
             if real_trace and real_trace.get("plot") in PLOTS:
                 plot = PLOTS[real_trace["plot"]]
             if os.environ.get("REDSIM_PLOT"):
@@ -100,6 +100,8 @@ def main(names):
             rig = SimRig(plot.origin, plot.size, plot.name)
             dense = bool(real_trace) and not real_trace.get("sparse")
             try:
+                if "door_cycle" in t:
+                    raise Unsupported("door cycles (data-pack probes) are not modelled")
                 spec_module.run(rig, s, t, trace=dense)
                 sim, why = True, ""
             except (Unsupported, NotImplementedError) as e:
@@ -119,8 +121,11 @@ def main(names):
                 sim, why = False, f"error {type(e).__name__}: {e}"[:160]
             real = None if real_trace is None else not real_trace.get("failures")
             frames = ""
-            if real_trace is not None:
-                sim_trace = json.loads((spec_module.TRACE_DIR / name / f"{t['name']}.json").read_text())
+            sim_path = spec_module.TRACE_DIR / name / f"{t['name']}.json"
+            if real_trace is not None and not sim_path.exists():
+                frames = "no simulator trace"
+            elif real_trace is not None:
+                sim_trace = json.loads(sim_path.read_text())
                 if real_time < spec_time(path):
                     tally["stale"] += 1
                     frames = "frames: server trace older than the spec"

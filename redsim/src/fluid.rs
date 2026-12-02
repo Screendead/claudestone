@@ -555,7 +555,11 @@ fn spread_to(level: &mut Level, f: Family, pos: BlockPos, state: BlockState, d: 
     if is_container(state) {
         crate::blocks::liquid::place_liquid(level, pos, state, target);
     } else {
-        // beforeDestroyingBlock: water drops the block's items, lava fizzes; neither touches blocks.
+        // beforeDestroyingBlock: water drops the block's items (entities, which a hopper could
+        // take: Level::items_dropped), lava fizzes.
+        if f == Family::Water && !state.is_air() && !is_liquid(state) {
+            level.items_dropped |= level.block_drops;
+        }
         level.set_block_and_update(pos, target.create_legacy_block());
     }
 }

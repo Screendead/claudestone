@@ -216,39 +216,41 @@ pub fn is_cauldron(state: BlockState) -> bool {
     cauldron_analog_output(state).is_some()
 }
 
-/// DispenseItemBehavior's bucket behaviours for a dispenser's one bucket (crate::level's
-/// ITEM_* codes): what the slot holds afterwards. Any outcome that would spit the bucket out
-/// as an item panics.
-pub fn dispense_bucket(level: &mut Level, target: BlockPos, item: u8) -> u8 {
-    use crate::level::{ITEM_BUCKET, ITEM_LAVA_BUCKET, ITEM_POWDER_SNOW_BUCKET, ITEM_WATER_BUCKET};
+/// DispenseItemBehavior's bucket behaviours for a dispenser's one bucket: the item its slot holds
+/// afterwards. Any outcome that would spit the bucket out as an item panics.
+pub fn dispense_bucket(level: &mut Level, target: BlockPos, item: &str) -> &'static str {
+    use crate::vibration::{game_event, Ev};
     let ts = level.get_block_state(target);
     let placed = match item {
-        ITEM_WATER_BUCKET => empty_contents(level, target, ts, Family::Water),
-        ITEM_LAVA_BUCKET => empty_contents(level, target, ts, Family::Lava),
-        ITEM_POWDER_SNOW_BUCKET => {
+        "water_bucket" => empty_contents(level, target, ts, Family::Water),
+        "lava_bucket" => empty_contents(level, target, ts, Family::Lava),
+        "powder_snow_bucket" => {
             // SolidBucketItem.emptyContents: into air only.
-            if level.is_in_valid_bounds(target) && ts.is_air() {
+            let ok = level.is_in_valid_bounds(target) && ts.is_air();
+            if ok {
                 level.set_block_and_update(target, Block::by_name("powder_snow").unwrap().default_state());
-                true
-            } else {
-                false
+                game_event(level, Ev::FluidPlace, target, None);
             }
+            ok
         }
-        ITEM_BUCKET => {
+        "bucket" => {
             let picked = if crate::fluid::is_bucket_pickup(ts) { pickup_block(level, target, ts) } else { None };
+            let Some(picked) = picked else {
+                unimplemented!("an empty bucket dispensed as an item (facing {})", ts.block().name());
+            };
+            game_event(level, Ev::FluidPickup, target, None);
             return match picked {
-                Some(Picked::Water) => ITEM_WATER_BUCKET,
-                Some(Picked::Lava) => ITEM_LAVA_BUCKET,
-                Some(Picked::PowderSnow) => ITEM_POWDER_SNOW_BUCKET,
-                None => unimplemented!("an empty bucket dispensed as an item (facing {})", ts.block().name()),
+                Picked::Water => "water_bucket",
+                Picked::Lava => "lava_bucket",
+                Picked::PowderSnow => "powder_snow_bucket",
             };
         }
-        _ => unimplemented!("dispensing item {item}"),
+        _ => unimplemented!("dispensing {item}"),
     };
     if !placed {
         unimplemented!("a full bucket dispensed as an item (facing {})", ts.block().name());
     }
-    ITEM_BUCKET
+    "bucket"
 }
 
 /// BucketItem.emptyContents with no user and no hit result, in the overworld.
@@ -261,12 +263,17 @@ fn empty_contents(level: &mut Level, pos: BlockPos, state: BlockState, f: Family
     }
     if container && f == Family::Water {
         place_liquid(level, pos, state, FluidState::source(f, false));
+        crate::vibration::game_event(level, crate::vibration::Ev::FluidPlace, pos, None); // playEmptySound
         return true;
     }
     if may_replace && !crate::fluid::is_liquid(state) {
         level.destroy_block(pos, true, crate::level::flags::UPDATE_LIMIT);
     }
-    level.set_block_flags(pos, FluidState::source(f, false).create_legacy_block(), 11) || FluidState::of(state).is_source()
+    if !level.set_block_flags(pos, FluidState::source(f, false).create_legacy_block(), 11) && !FluidState::of(state).is_source() {
+        return false;
+    }
+    crate::vibration::game_event(level, crate::vibration::Ev::FluidPlace, pos, None);
+    true
 }
 
 fn bubble_column() -> Block {
@@ -381,51 +388,4 @@ fn absorb_one(level: &mut Level, p: BlockPos) -> bool {
         unimplemented!("a sponge taking {}", state.block().name()); // kelp and seagrass are not ported
     }
     false
-}
-
-/// FallingBlock.isFree.
-fn is_free(state: BlockState) -> bool {
-    let n = state.block().name();
-    state.is_air() || n == "fire" || n == "soul_fire" || crate::fluid::is_liquid(state) || crate::fluid::can_be_replaced(state)
-}
-
-/// ConcretePowderBlock.touchesLiquid, with its quirk: the test position moves only after a check.
-fn touches_liquid(level: &Level, pos: BlockPos) -> bool {
-    let mut test = pos;
-    for d in Direction::VALUES {
-        let here = level.get_block_state(test);
-        if d != Direction::Down || FluidState::of(here).is_water() {
-            test = pos.relative(d);
-            let s = level.get_block_state(test);
-            if FluidState::of(s).is_water() && !s.is_face_sturdy(d.opposite()) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn concrete_of(powder: BlockState) -> BlockState {
-    Block::by_name(powder.block().name().strip_suffix("_powder").unwrap()).unwrap().default_state()
-}
-
-/// FallingBlock.onPlace.
-pub fn powder_on_place(level: &mut Level, state: BlockState, pos: BlockPos) {
-    level.schedule_tick(pos, state.block(), 2, TickPriority::Normal);
-}
-
-/// ConcretePowderBlock.updateShape over FallingBlock's.
-pub fn powder_update_shape(level: &mut Level, state: BlockState, pos: BlockPos) -> BlockState {
-    if touches_liquid(level, pos) {
-        return concrete_of(state);
-    }
-    level.schedule_tick(pos, state.block(), 2, TickPriority::Normal);
-    state
-}
-
-/// FallingBlock.tick: a falling block is an entity, not ported.
-pub fn powder_tick(level: &mut Level, _state: BlockState, pos: BlockPos) {
-    if is_free(level.get_block_state(pos.below())) && pos.y >= crate::level::MIN_Y {
-        unimplemented!("a falling block at {pos:?}");
-    }
 }

@@ -15,7 +15,7 @@ fn moving(level: &mut Level, pos: BlockPos, moved: &str, direction: Direction, e
     let state = st("moving_piston[facing=down]");
     level.set_block_flags(pos, state, 2 | 16 | 512);
     let piston = PistonData { moved_state: st(moved), direction, extending, source, progress, progress_o: progress, last_ticked: 0 };
-    level.add_block_entity(BlockEntity { pos, state, removed: false, piston: Some(piston), output: 0, item: 0, command: None });
+    level.add_block_entity(BlockEntity { piston: Some(piston), ..BlockEntity::new(pos, state) });
     state
 }
 

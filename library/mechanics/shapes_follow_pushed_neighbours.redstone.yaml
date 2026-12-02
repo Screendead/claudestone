@@ -1,0 +1,131 @@
+name: shapes_follow_pushed_neighbours
+description: 'Stairs, fences, panes, iron bars, walls, mushroom blocks and podzol change shape when a piston brings a neighbour, and an observer watching them fires: stairs turn a corner beside other stairs; fences join sturdy faces and fences of their own kind (wooden with wooden, not nether brick), never pumpkins; panes and bars join sturdy faces, bars, panes and walls; walls go tall under a block; mushroom blocks hide the face they share; podzol turns snowy under snow. Pulled back, each returns and fires again.'
+traits: [observer_based, piston_based]
+palette:
+  .: air
+  '=': smooth_stone
+  '#': stone
+  a: {input: a}
+  P: sticky_piston[facing=east]
+  O: observer[facing=west]
+  S: stone_stairs[facing=north]
+  s: stone_stairs[facing=east]
+  F: oak_fence
+  G: glass_pane
+  I: iron_bars
+  W: cobblestone_wall
+  M: red_mushroom_block
+  N: nether_brick_fence
+  K: pumpkin
+  R: spruce_fence
+  Z: snow_block
+  D: podzol
+  '0': {name: stairs, block: redstone_wire}
+  '1': {name: fence, block: redstone_wire}
+  '2': {name: pane, block: redstone_wire}
+  '3': {name: bars, block: redstone_wire}
+  '4': {name: wall, block: redstone_wire}
+  '5': {name: tallwall, block: redstone_wire}
+  '6': {name: mushroom, block: redstone_wire}
+  '7': {name: netherfence, block: redstone_wire}
+  '8': {name: wallbars, block: redstone_wire}
+  '9': {name: panewall, block: redstone_wire}
+  x: {name: pumpkin, block: redstone_wire}
+  y: {name: sprucefence, block: redstone_wire}
+  z: {name: podzol, block: redstone_wire}
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+  1: |
+    aPs...
+    ...SO0
+    aP#...
+    ...FO1
+    aP#...
+    ...GO2
+    aP#...
+    ...IO3
+    aP#...
+    ...WO4
+    aP#...
+    ...WO5
+    aPM...
+    ...MO6
+    aPN...
+    ...FO7
+    aPI...
+    ...WO8
+    aPW...
+    ...GO9
+    aPK...
+    ...FOx
+    aPR...
+    ...FOy
+    ...DOz
+  2: |
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ...#..
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    ......
+    aPZ...
+tests:
+- name: pushed in and pulled back
+  steps:
+  - check: if block ~3 ~1 ~1 stone_stairs[shape=straight] if block ~3 ~1 ~3 oak_fence[north=false] if block ~3 ~1 ~9 cobblestone_wall[north=none] if block ~3 ~1 ~24 podzol[snowy=false]
+  - drive: {a: 1}
+  - wait: 4
+  - check: if block ~3 ~1 ~1 stone_stairs[shape=outer_right]
+  - check: if block ~3 ~1 ~3 oak_fence[north=true] if block ~3 ~1 ~5 glass_pane[north=true] if block ~3 ~1 ~7 iron_bars[north=true]
+  - check: if block ~3 ~1 ~9 cobblestone_wall[north=low] if block ~3 ~1 ~11 cobblestone_wall[north=tall]
+  - check: if block ~3 ~1 ~13 red_mushroom_block[north=false] if block ~3 ~1 ~12 red_mushroom_block[south=false]
+  - check: if block ~3 ~1 ~15 oak_fence[north=false] if block ~3 ~1 ~17 cobblestone_wall[north=low] if block ~3 ~1 ~19 glass_pane[north=true]
+  - check: if block ~3 ~1 ~21 oak_fence[north=false] if block ~3 ~1 ~23 oak_fence[north=true]
+  - check: if block ~3 ~1 ~24 podzol[snowy=true]
+  - drive: {a: 0}
+  - wait: 6
+  - check: if block ~3 ~1 ~1 stone_stairs[shape=straight] if block ~3 ~1 ~3 oak_fence[north=false] if block ~3 ~1 ~9 cobblestone_wall[north=none] if block ~3 ~1 ~11 cobblestone_wall[north=none]
+  - check: if block ~3 ~1 ~13 red_mushroom_block[north=false] if block ~3 ~1 ~24 podzol[snowy=false]

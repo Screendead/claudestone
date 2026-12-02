@@ -1,0 +1,19 @@
+{
+ "buckets": {},
+ "cells": 36000,
+ "count": 250,
+ "frames": 15250,
+ "mismatched": 0,
+ "profile": "plain",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a wall under moving_piston, whose ": 3,
+  "unsupported: simulator refused: not implemented: gravel falls: falling block entiti": 1
+ },
+ "refused": 4,
+ "same": 246,
+ "sats": [
+  "dsat4"
+ ],
+ "seed": 111,
+ "server_s": 0.0
+}
