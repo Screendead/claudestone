@@ -729,6 +729,26 @@ Control: the same stone one cell past the head leaves the piston extended.
 
 ## 14. Rails and minecarts
 
+### rail_shape_by_neighbours
+**Verdict:** confirmed
+**Behaviour:** A rail set alone stays north_south. A second rail beside it turns both east_west; a third south of the second bends the second to south_west, and a fourth east of the corner rail leaves the corner as it is. A rail at y1 beside a stone with a rail on it at y2 becomes ascending_east, and a rail set on the far side of that stone at y1 becomes ascending_west. A plain rail placed last at a T junction (rails north, south, east) bends south_east unpowered and north_east when a redstone block stands beside it. A redstone block placed beside the T junction turns it from south_east to north_east at once; removing the block leaves it north_east (the update names air, not a signal source), and so does a redstone block placed diagonally (it updates the neighbours, which have one rail each). The default update pass bends a laid-out L of three default rails (east_west, south_west, north_south). Removing the stone under a rail pops it in the same tick; the rail it joined keeps its shape.
+**Use:** Rail shapes are set by placement and by signal-source updates only, so a T junction is a one-bit memory that a pulse from any signal source sets to north_east and nothing but a re-placement clears. Plan builds with explicit shapes and `update_pass: strict`, or expect the update pass to re-bend them.
+
+### powered_rail_slopes_and_steps
+**Verdict:** confirmed
+**Behaviour:** Ten powered rails up a slope (three flat, one ascending_east, six flat one block higher) light the first nine from a redstone block beside the first, none on the tenth; the same down a slope from the top end. A powered rail turned north_south at the end of an east_west line stays unpowered. Between flat rails one block apart in height (strict placed, no slope) power climbs and does not fall: driven at the low end, the low rails light and the upper ones stay off until something updates them (a block placed on top), then they light and stay lit after the source goes; driven at the high end, the low rails never light. A powered rail lighting starts a quasi-powered sticky piston (redstone block above its head cell) beside the block under the rail within 3 gt; a glass block in the rail's place, driven the same way, leaves it retracted.
+**Use:** Powered rails are an update emitter: any change of powered updates the rail's own neighbours and those of the block under it (and above it on a slope), which fires quasi-powered pistons and observers there. Power flows up a one-block step but not down, a one-way rail line.
+
+### detector_rail_without_cart
+**Verdict:** confirmed
+**Behaviour:** With no minecart: `setblock detector_rail[powered=true]` leaves powered=false at once and it stays off for 30 gt. Set with `strict` it is still powered 44 gt later: dust beside it reads 15, dust beside the stone under it reads 15 (hard power down), a repeater reading it turns on, a comparator reading it stays off (it reads the rail's contents, 0). Powered rails beside it light when something updates them. Cloning the rail onto itself places it again: it switches off in that command, the dust goes to 0, the powered rails it joins go out and the repeater is off 4 gt later.
+**Use:** A strict-placed powered detector rail is a 15 source that a comparator reads as 0, and that any re-placement (clone, a piston move) switches off for good; a comparator beside one never sees its power.
+
+### rails_moved_by_pistons
+**Verdict:** confirmed
+**Behaviour:** A sticky piston pushes a north_south rail east beside another rail: when it lands both are east_west; pulled back it keeps east_west and its old cell is air. A powered rail beside a redstone block, pushed one cell away, lands unpowered; pulled back beside the block it lands powered. A sticky piston facing up lifts a stone with a rail on it, both landing one higher; pulling the stone back down leaves the rail without a floor and it pops. A piston pushing the stone from under a rail sideways pops the rail. A detector rail set powered (strict) and pushed lands powered=false.
+**Use:** Pistons move rails like plain blocks, and every landing is a fresh placement: shape, power and the detector's state are worked out again where the rail lands. Moving a rail's floor away pops it.
+
 ### powered_rail_chain_limit_isolation
 **Verdict:** confirmed
 **Behaviour:** 11 `powered_rail[shape=east_west]` on stone, a redstone block west of rail 0. Rails 0-8 read powered=true in the same tick the source is placed (no wait, zero delay); rails 9 and 10 stay false. A parallel powered-rail row directly south stays all false. A dust beside rail 1 reads 0 and a lamp beside rail 2 stays unlit: powered rails give nothing to dust or blocks. Turning rail 3 into an activator rail leaves it powered=false though the powered rail beside it is powered, and rails 4-10 stay unpowered: the two types do not pass power to each other. An observer facing rail 5 gives a 2 gt pulse starting 2 gt after the source is placed. Removing the source turns every rail off at once. The clone pass kept explicit rail shapes. Slopes not tested.

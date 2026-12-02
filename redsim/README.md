@@ -72,5 +72,13 @@ run against the real classes).
   one check for a dropped item entity). The nine resolver checks pass as cargo tests.
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
+- Rails (2026-12-02, dsat3, traces with every signal cell on every tick): the four new
+  mechanics specs (`rail_shape_by_neighbours`, `powered_rail_slopes_and_steps`,
+  `detector_rail_without_cart`, `rails_moved_by_pistons`, run in mechanics_3) and the seven
+  library specs with rails and no entities: 41 tests agree and match every frame. Oracle
+  fuzz, profile rails, seeds 1-3, 2,500 cases (2,495 with a rail): every cell of every tick the
+  same as the server in all 2,500, none refused; a rail changed after frame 0 in 1,060 of
+  them (rails popped in 569, powered rails switched in 473 and activator rails in 228, moved by
+  pistons in 177). Moving honey's collision shape was added for rails that stand on it.
 - Whole library (`--all-supported`): 979 tests agree, none disagree; 614 of them match every
   frame and 365 have a server trace older than their spec, so only their verdict is compared.

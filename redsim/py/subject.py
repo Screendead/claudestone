@@ -74,6 +74,15 @@ def _command(sim, origin, command: str) -> None:
 
 
 def run(case: dict) -> list[dict]:
+    try:
+        return _run(case)
+    except BaseException as e:  # pyo3's PanicException: the simulator refused a path it does not port
+        if "not implemented" in str(e):
+            raise Unsupported(str(e)) from None
+        raise
+
+
+def _run(case: dict) -> list[dict]:
     blocks = [b[3] for b in case["blocks"]] + [e[4] for e in case["inputs"]]
     bad = sorted({states.split(b)[0] for b in blocks if not redsim.Sim.supported(b)})
     if bad:
