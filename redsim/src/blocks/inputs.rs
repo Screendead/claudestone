@@ -56,13 +56,6 @@ pub fn attached_affect_neighbors_after_removal(level: &mut Level, state: BlockSt
     }
 }
 
-/// ButtonBlock's ticksToStayPressed (Blocks: stone and polished blackstone 20, wood 30).
-pub fn button_ticks(block: Block) -> i32 {
-    match block.name() {
-        "stone_button" | "polished_blackstone_button" => 20,
-        _ => 30,
-    }
-}
 
 /// ButtonBlock.tick: checkPressed, with no arrow in the button.
 pub fn button_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
