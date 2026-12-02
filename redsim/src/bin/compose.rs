@@ -978,8 +978,11 @@ impl<'a> Planner<'a> {
                 }
             }
             let runs = self.runs(&swaps);
+            let blocks = node.assign.iter().filter(|a| **a != p.air).count();
             for (c, r) in swaps.into_iter().zip(runs) {
-                if r.reject == 0 && (r.fail, r.partial) >= now {
+                // Sideways only if it adds no block.
+                let sideways = (r.fail, r.partial) == now && c.0.iter().filter(|a| **a != p.air).count() <= blocks;
+                if r.reject == 0 && ((r.fail, r.partial) > now || sideways) {
                     let s = self.slack(base, *c.1.last().unwrap());
                     out.push((self.child(node, c), r, s));
                 }
@@ -1142,6 +1145,17 @@ fn plan_search(p: &Problem, args: &[String]) {
             continue;
         }
         if base.fail == NONE && node.magic.is_empty() {
+            // Blocks the finished door does not need go again.
+            let mut node = node;
+            for f in 0..nf {
+                let was = std::mem::replace(&mut node.assign[f], p.air);
+                if was != p.air {
+                    let r = pl.value(&node.assign, &[]);
+                    if r.reject != 0 || r.fail != NONE {
+                        node.assign[f] = was;
+                    }
+                }
+            }
             sol = Some(node);
             break;
         }
@@ -1163,7 +1177,9 @@ fn plan_search(p: &Problem, args: &[String]) {
             }
             c.serial = serial;
             serial += 1;
-            c.key = (c.blocks, r.fail, r.partial, -(c.magic.len() as i64) * 1000 - rank as i64);
+            // Furthest first; then fewest and earliest pokes owed; then fewest blocks.
+            let owed: u32 = c.magic.iter().map(|m| 1000 + m.j as u32).sum();
+            c.key = (r.fail, r.partial, NONE - owed, -(c.blocks as i64) * 1000 - rank as i64);
             heap.push(c);
             kept += 1;
         }
