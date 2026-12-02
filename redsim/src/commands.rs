@@ -55,18 +55,34 @@ impl BlockInput {
 
 /// `setblock <pos> <block> [replace|strict]`: false where the command fails.
 pub fn setblock(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bool) -> bool {
-    setblock_with(level, pos, block, strict, |_, _| {})
+    setblock_inner(level, pos, block, strict, None::<fn(&mut Level, usize)>)
 }
 
-/// `setblock` with block-entity NBT: BlockInput.place loads it into the new block entity
-/// right after setBlock, before the command's neighbour updates.
+/// `setblock` with block-entity NBT: BlockInput.place loads it into the new block entity right
+/// after setBlock and, if that changed the entity, calls setChanged (comparators reading it
+/// hear of it); both before the command's neighbour updates.
 pub fn setblock_with(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bool, load: impl FnOnce(&mut Level, usize)) -> bool {
+    setblock_inner(level, pos, block, strict, Some(load))
+}
+
+fn setblock_inner(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bool, load: Option<impl FnOnce(&mut Level, usize)>) -> bool {
     let old = level.get_block_state(pos);
-    if !block.place(level, pos, 2 | if strict { 816 } else { 256 }) {
-        return false;
+    let mut affected = block.place(level, pos, 2 | if strict { 816 } else { 256 });
+    if let Some(load) = load {
+        if let Some(be) = level.get_block_entity(pos) {
+            let before = (level.be_arena[be].output, level.be_arena[be].item);
+            load(level, be);
+            if (level.be_arena[be].output, level.be_arena[be].item) != before {
+                affected = true;
+                let st = level.be_arena[be].state;
+                if !st.is_air() {
+                    level.update_neighbour_for_output_signal(pos, st.block());
+                }
+            }
+        }
     }
-    if let Some(be) = level.get_block_entity(pos) {
-        load(level, be);
+    if !affected {
+        return false;
     }
     if !strict {
         level.update_neighbours_on_block_set(pos, old);

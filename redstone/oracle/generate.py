@@ -25,7 +25,7 @@ SOLIDS = {"full": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian", 
           "basic": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian"],
           "fluids": ["stone", "cobblestone", "smooth_stone", "glass", "redstone_lamp", "slime_block", "honey_block",
                      "stone_slab[type=bottom]", "stone_slab[type=top]", "oak_leaves[persistent=true]", "soul_sand",
-                     "magma_block", "white_concrete_powder", "waxed_copper_grate[waterlogged=true]"]}
+                     "magma_block", "waxed_copper_grate[waterlogged=true]"]}
 PAYLOADS = {"full": ["stone", "slime_block", "honey_block", "redstone_block", "observer", "glass", "target", "note_block",
                      "obsidian", "redstone_lamp", "oak_leaves[persistent=true]"],
             "basic": ["stone", "cobblestone", "redstone_block", "glass", "obsidian"],
