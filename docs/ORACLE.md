@@ -8,6 +8,7 @@ server is the only judge. It runs on Docker satellites only.
 python -m scripts.oracle calibrate [C1 ...] [--sats dsat1,dsat2]   # the nine calibration runs, into oracle/results/calibration.json
 python -m scripts.oracle seeded [--sats ...] [--budget S]           # the seeded-fault test, into oracle/results/seeded.json
 python -m scripts.oracle fuzz --seed N --count N [--profile full|basic] [--subject MODULE] [--shrink N]
+python -m scripts.oracle fuzz --seed N --count N [--profile P] --here MODULE   # traces from the satellites, judged here
 python -m scripts.oracle directed                                   # rewrite oracle/directed/ and oracle/controls/
 python -m redstone.oracle.microscope build | start dsatN            # the microscope: its jar, a satellite that loads it
 python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]  # its gate, into oracle/results/microscope.json
@@ -57,6 +58,14 @@ A candidate has to stand. A cut that takes the floor from under a dust or a repe
 as it is placed, and a subject with no support rule then differs in frame 0 over blocks the case was never
 about. A verdict lists such blocks under `fell`; the shrinker judges the candidate again without them and
 keeps only a candidate of which nothing fell (`shrink.standing`).
+
+`redstone/oracle/redsim_local.py` is redsim, through its Python module, as a subject judged on the laptop
+(`fuzz --here`): the satellites only take the traces, which are kept in `server/oracle/` with the cases'
+digests, so a changed simulator is judged again on the same traces. The `plain` profile adds plain solids,
+shapes that follow their neighbours (stairs, fences, panes, bars, walls, mushroom blocks, podzol), blocks
+that break when pushed or when their support goes, gravity blocks on top of solids, scaffolding, paths and
+heads, and lays an obsidian floor under each case: a falling block is an entity no shell sees, and without
+the floor one fell into the cases below and showed as a difference there.
 
 `scripts/door2/subject.py` is the old Python simulator as a subject. The seeded-fault test feeds it two
 controls it gets right and three cases it is known to get wrong, and passes only if every one of the three is

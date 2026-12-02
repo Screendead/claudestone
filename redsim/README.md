@@ -22,7 +22,14 @@ run against the real classes).
   decompile and listed there as doing nothing here (waterlog-only shape updates, drops of
   blocks nothing can break, block entities with no server ticker or an inert one), so every
   wool, terracotta, ore, plank, brick, glass, slab, pillar and the like is plain, and a new
-  override in a later version leaves its block unported. Ported: redstone wire (legacy evaluator, shapes),
+  override in a later version leaves its block unported. Blocks of the classes `plain.rs` lists
+  follow a rule there: stairs, fences, panes and bars, walls (tall and low from the block
+  above's collision shape; refused under a block with a dynamic shape), snowy dirt and
+  mushroom blocks update their shapes; carpets, torches, wall torches, lanterns, ladders,
+  flowers, signs and banners break when their support goes; sand, gravel, concrete powder,
+  anvils and the dragon egg schedule their tick and stay where supported (a fall, which
+  makes an entity, is refused); scaffolding counts its distance and breaks at 7 (a fall is
+  refused); a dirt path under a solid block turns to dirt; heads take power. Ported: redstone wire (legacy evaluator, shapes),
   redstone block, slime and honey; pistons whole (checkIfExtend, the extend,
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
   resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
@@ -61,6 +68,16 @@ run against the real classes).
     (cd py && ../../.venv/bin/python m0_locational.py)
 
 ## Status (2026-12-01)
+- Plain blocks, shapes and support (2026-12-02): eight mechanics specs
+  (`plain_blocks_move_with_pistons`, `piston_push_reactions_by_block`,
+  `blocks_break_when_support_goes`, `shapes_follow_pushed_neighbours`,
+  `scaffolding_distance_collapse`, `dirt_path_under_solid_turns_dirt`, `heads_take_power`,
+  `dust_steps_over_leaves_and_observers`) pass on dsat6 with dense traces; the simulator
+  matches every frame of the 46 tests it takes, and refuses the 11 that need containers or
+  the end portal frame. Differential harness, `fuzz --profile plain --here
+  redstone.oracle.redsim_local` (seeds 110-118, 2,250 random planar cases on an obsidian
+  floor, judged here): 2,214 same in every cell of every frame, 36 refused (falls, walls
+  under a moving block, moving blocks whose shape is not modelled), none differ.
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
 - M0 locational gate: Python model and the Rust port (through setblock, the clone pass and the
   drive) both predict all 15 observed outcomes at three origins: main (sat3, 2026-11-21, from
