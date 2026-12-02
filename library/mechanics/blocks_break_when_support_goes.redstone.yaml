@@ -1,6 +1,6 @@
 name: blocks_break_when_support_goes
 description: 'Carpets, torches, wall torches, lanterns (standing and hanging), ladders, flowers, signs and banners (standing and on a wall) break in the tick their support is removed, through the shape update from the support''s cell; a wall-mounted one ignores a block taken from any other side. A carpet stays on a piston head (and on the moving block before it) and falls when the head retracts; a torch breaks as soon as its block starts to move.'
-traits: [flat]
+traits: []
 palette:
   .: air
   '=': smooth_stone
