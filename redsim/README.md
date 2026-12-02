@@ -206,4 +206,7 @@ run against the real classes).
   21-28): 2,000 cases on dsat1, 1,986 the same in every cell and container block entity on every
   tick (122,000 frames), 14 refused (a dispenser or dropper with two filled slots 7, items a
   furnace cooks 3, items a hopper could pick up 2, items dispensed as entities 2), none differing.
-- Whole library with containers: WHOLE_LIBRARY_LINE
+- Whole library with containers (merged with plain shapes, inputs, actuators, sculk and rails):
+  2205 tests agree, none disagree, none differ in frames; 847 match every frame, 1358 compare
+  their verdict only. The containers fuzz above was rerun on this build: the same 1,986, 14
+  refused, none differing.
