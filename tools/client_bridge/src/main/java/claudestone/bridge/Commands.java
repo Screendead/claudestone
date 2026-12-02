@@ -75,6 +75,10 @@ final class Commands {
 				return key(req);
 			case "type":
 				return type(str(req, "text"));
+			case "button":
+				return onClient(() -> button(str(req, "label")));
+			case "click":
+				return onClient(() -> click(num(req, "x"), num(req, "y"), req.has("button") ? req.get("button").getAsInt() : 0));
 			case "option":
 				return onClient(() -> option(str(req, "name"), req.get("value")));
 			case "hud":
@@ -85,9 +89,13 @@ final class Commands {
 				return onClient(() -> connect(req.has("address") ? str(req, "address") : "localhost"));
 			case "disconnect":
 				return onClient(() -> {
+					if (REPLAY_MOD) Replay.noRenameDialog();
 					Minecraft.getInstance().disconnectWithSavingScreen();
 					return ok();
 				});
+			case "quit":
+				Minecraft.getInstance().execute(() -> Minecraft.getInstance().stop());
+				return ok();
 			case "command":
 				return onClient(() -> command(str(req, "command")));
 			case "pose":
@@ -116,6 +124,8 @@ final class Commands {
 			o.addProperty("fps", mc.getFps());
 			o.addProperty("hud_hidden", mc.gui.hud.isHidden());
 			o.addProperty("window", mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight());
+			o.addProperty("gui", mc.getWindow().getGuiScaledWidth() + "x" + mc.getWindow().getGuiScaledHeight());
+			if (mc.gui.screen() != null) o.addProperty("screen_size", mc.gui.screen().width + "x" + mc.gui.screen().height);
 			var cam = mc.getCameraEntity();
 			if (cam != null) {
 				o.addProperty("x", cam.getX());
@@ -156,14 +166,22 @@ final class Commands {
 	/** A name like "f1", "escape" or "key.keyboard.f1" (26.3 keys are SDL scancodes). */
 	static InputConstants.Key resolveKey(String name) {
 		String n = name.startsWith("key.") ? name : "key.keyboard." + name.toLowerCase();
-		InputConstants.Key k = InputConstants.getKey(n);
+		InputConstants.Key k;
+		try {
+			k = InputConstants.getKey(n);
+		} catch (RuntimeException e) {
+			throw new IllegalArgumentException("unknown key " + name + " (names as in options.txt, e.g. f1, enter, escape, tab, a)");
+		}
 		if (k == null || k == InputConstants.UNKNOWN) throw new IllegalArgumentException("unknown key " + name);
 		return k;
 	}
 
 	static void sendKey(InputConstants.Key k, int action) {
 		Minecraft mc = Minecraft.getInstance();
-		mc.keyboardHandler.keyPress(mc.getWindow().handle(), action, new KeyEvent(k.getValue(), 0, 0));
+		int sc = k.getValue();
+		// Screens read the SDL keycode (shortcutKey), key mappings the scancode.
+		int keycode = org.lwjgl.sdl.SDLKeyboard.SDL_GetKeyFromScancode(sc, (short) 0, true);
+		mc.keyboardHandler.keyPress(mc.getWindow().handle(), action, new KeyEvent(sc, keycode, 0));
 	}
 
 	/** action: press (down and up), down, up, or hold for ms. */
@@ -200,6 +218,58 @@ final class Commands {
 		}
 		JsonObject o = ok();
 		o.addProperty("key", k.getName());
+		return o;
+	}
+
+	/** Presses the open screen's widget whose label starts with the given text (case ignored). */
+	static JsonObject button(String label) {
+		var screen = Minecraft.getInstance().gui.screen();
+		if (screen == null) return error("no screen open");
+		java.util.List<String> seen = new java.util.ArrayList<>();
+		var w = findWidget(screen.children(), label.toLowerCase(), seen);
+		if (w == null) {
+			JsonObject e = error("no widget labelled '" + label + "'");
+			e.addProperty("widgets", String.join(" | ", seen));
+			return e;
+		}
+		var ev = new net.minecraft.client.input.MouseButtonEvent(w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0,
+				new net.minecraft.client.input.MouseButtonInfo(0, 0));
+		w.onClick(ev, false);
+		JsonObject o = ok();
+		o.addProperty("pressed", w.getMessage().getString());
+		return o;
+	}
+
+	static net.minecraft.client.gui.components.AbstractWidget findWidget(
+			java.util.List<? extends net.minecraft.client.gui.components.events.GuiEventListener> children, String label, java.util.List<String> seen) {
+		for (var c : children) {
+			if (c instanceof net.minecraft.client.gui.components.AbstractWidget w) {
+				String m = w.getMessage().getString();
+				seen.add(m);
+				if (w.isActive() && m.toLowerCase().startsWith(label)) return w;
+			}
+			if (c instanceof net.minecraft.client.gui.components.events.ContainerEventHandler ch) {
+				var r = findWidget(ch.children(), label, seen);
+				if (r != null) return r;
+			}
+		}
+		return null;
+	}
+
+	/** A real mouse click through the input handler, at GUI-scaled coordinates (status gives the
+	 * GUI size; a screenshot scaled to it shows where). Reaches Replay Mod's own GUI layers too. */
+	static JsonObject click(double gx, double gy, int button) {
+		Minecraft mc = Minecraft.getInstance();
+		var w = mc.getWindow();
+		double x = gx * w.getScreenWidth() / w.getGuiScaledWidth();
+		double y = gy * w.getScreenHeight() / w.getGuiScaledHeight();
+		var info = new net.minecraft.client.input.MouseButtonInfo(button, 0);
+		mc.mouseHandler.onMove(w.handle(), x, y, 0, 0);
+		mc.mouseHandler.onButton(w.handle(), info, InputConstants.PRESS);
+		mc.mouseHandler.onButton(w.handle(), info, InputConstants.RELEASE);
+		JsonObject o = ok();
+		o.addProperty("x", mc.mouseHandler.xpos());
+		o.addProperty("y", mc.mouseHandler.ypos());
 		return o;
 	}
 
