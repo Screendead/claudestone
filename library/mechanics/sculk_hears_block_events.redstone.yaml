@@ -1,0 +1,86 @@
+name: sculk_hears_block_events
+description: A sculk sensor hears a piston extend (frequency 10) and retract (9), a lever popped off its removed support (a block destroyed, 12) and a cut string through its hooks (10); its power falls with distance and a comparator reads the frequency while it is active. During its cooldown it hears nothing.
+traits: [compact, entityless]
+palette:
+  .: air
+  '=': smooth_stone
+  S: stone
+  X: {name: sensor, block: sculk_sensor}
+  C: {name: cmp, block: 'comparator[facing=west]'}
+  f: {name: freq, block: redstone_wire}
+  w: {name: power, block: redstone_wire}
+  P: {name: piston, block: 'piston[facing=south]'}
+  p: {input: push}
+  L: {name: lever, block: 'lever[face=floor,facing=north]'}
+  H: 'tripwire_hook[facing=east]'
+  G: 'tripwire_hook[facing=west]'
+  '-': tripwire
+layers:
+  0: |
+    ===========
+    ===========
+    ===========
+    ===========
+    ===========
+    ===========
+    ===========
+    ===========
+    ===========
+  1: |
+    ...........
+    ...........
+    ...S.wXCf..
+    ...........
+    ...........
+    .....pP....
+    ...........
+    ...........
+    ...SH---GS.
+  2: |
+    ...........
+    ...........
+    ...L.......
+    ...........
+    ...........
+    ...........
+    ...........
+    ...........
+    ...........
+tests:
+- name: a piston is heard extending as 10 and retracting as 9
+  settle: 60
+  steps:
+  - check: if block ~6 ~1 ~2 sculk_sensor[sculk_sensor_phase=inactive]
+  - drive: {push: 1}
+  - wait: 5
+  - check: if block ~6 ~1 ~2 sculk_sensor[sculk_sensor_phase=active,power=10]
+  - level: {power: 10, freq: 0}
+  - wait: 2
+  - level: {power: 10, freq: 10}
+  - wait: 43
+  - drive: {push: 0}
+  - wait: 5
+  - level: {power: 10}
+  - wait: 2
+  - level: {freq: 9}
+- name: a lever popped off its removed support is heard as a block destroyed
+  settle: 60
+  steps:
+  - run: setblock ~3 ~1 ~2 air
+  - wait: 5
+  - level: {freq: 12}
+- name: a cut string is heard through its hooks
+  settle: 60
+  steps:
+  - run: setblock ~6 ~1 ~8 air
+  - wait: 8
+  - level: {freq: 10}
+- name: a sensor in cooldown hears nothing
+  settle: 60
+  steps:
+  - drive: {push: 1}
+  - wait: 34
+  - check: if block ~6 ~1 ~2 sculk_sensor[sculk_sensor_phase=cooldown]
+  - drive: {push: 0}
+  - wait: 20
+  - check: if block ~6 ~1 ~2 sculk_sensor[sculk_sensor_phase=inactive,power=0]

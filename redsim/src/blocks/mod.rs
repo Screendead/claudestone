@@ -75,6 +75,12 @@ pub enum Kind {
     LightningRod,
     TripwireHook,
     Tripwire,
+    /// Both kinds of sculk sensor (vibration.rs).
+    SculkSensor,
+    /// The sculk shrieker: its listener answers only players, so with no entities it does nothing.
+    Shrieker,
+    /// Amethyst buds and clusters: they pop when the block they grow from goes.
+    AmethystCluster,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -105,6 +111,9 @@ pub struct Kinds {
     pub chain_command_block: Block,
     pub tripwire: Block,
     pub tripwire_hook: Block,
+    pub sculk_sensor: Block,
+    pub calibrated_sculk_sensor: Block,
+    pub amethyst_block: Block,
 }
 
 /// The skull blocks (AbstractSkullBlock).
@@ -165,6 +174,9 @@ pub fn kinds() -> &'static Kinds {
         kind[b("target").0 as usize] = Kind::Target;
         kind[b("tripwire_hook").0 as usize] = Kind::TripwireHook;
         kind[b("tripwire").0 as usize] = Kind::Tripwire;
+        kind[b("sculk_sensor").0 as usize] = Kind::SculkSensor;
+        kind[b("calibrated_sculk_sensor").0 as usize] = Kind::SculkSensor;
+        kind[b("sculk_shrieker").0 as usize] = Kind::Shrieker;
         for n in leaves::LEAF_DECAY_PREVENTERS {
             kind[b(n).0 as usize] = Kind::Log;
         }
@@ -178,6 +190,8 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::Door; // supported() refuses the randomly ticking ones
             } else if name.ends_with("_fence_gate") {
                 kind[x] = Kind::FenceGate;
+            } else if name.ends_with("amethyst_bud") || name == "amethyst_cluster" {
+                kind[x] = Kind::AmethystCluster;
             } else if name.ends_with("_button") {
                 kind[x] = Kind::Button;
             } else if name.ends_with("_pressure_plate") {
@@ -218,6 +232,9 @@ pub fn kinds() -> &'static Kinds {
             chain_command_block: b("chain_command_block"),
             tripwire: b("tripwire"),
             tripwire_hook: b("tripwire_hook"),
+            sculk_sensor: b("sculk_sensor"),
+            calibrated_sculk_sensor: b("calibrated_sculk_sensor"),
+            amethyst_block: b("amethyst_block"),
         }
     })
 }
@@ -236,6 +253,18 @@ pub fn supported(state: BlockState) -> bool {
         && !(kind(state) == Kind::Plain && state.has_dynamic_shape())
         && !state.is_randomly_ticking()
         && (state.get("waterlogged") != Some("true") || kind(state) == Kind::Roots)
+}
+
+/// Whether every game event the block can raise without entities is ported, so a sculk sensor
+/// beside it hears what the game's would. A kind ported later is left out until its events are.
+pub fn events_modelled(state: BlockState) -> bool {
+    use Kind::*;
+    matches!(
+        kind(state),
+        Plain | RedstoneWire | RedstoneBlock | Piston | StickyPiston | MovingPiston | PistonHead | Diode | Observer | Leaves
+            | Trapdoor | Torch | Lamp | NoteBlock | Dispenser | Composter | CopperBulb | Roots | Log | Lever | Button
+            | PressurePlate | Target | LightningRod | TripwireHook | Tripwire | SculkSensor | Shrieker | AmethystCluster
+    )
 }
 
 pub fn is_redstone_conductor(_level: &Level, state: BlockState, _pos: BlockPos) -> bool {
@@ -257,6 +286,7 @@ pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction)
         Kind::Target => state.get_int("power"),
         Kind::LightningRod => inputs::rod_get_signal(state),
         Kind::TripwireHook => inputs::hook_get_signal(state),
+        Kind::SculkSensor => crate::vibration::sensor_get_signal(state, d),
         _ => 0,
     }
 }
@@ -272,6 +302,7 @@ pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Dir
         Kind::PressurePlate => inputs::plate_get_direct_signal(state, d),
         Kind::LightningRod => inputs::rod_get_direct_signal(state, d),
         Kind::TripwireHook => inputs::hook_get_direct_signal(state, d),
+        Kind::SculkSensor => crate::vibration::sensor_get_direct_signal(state, d),
         _ => 0,
     }
 }
@@ -334,6 +365,7 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::PressurePlate => inputs::plate_update_shape(level, state, pos, d),
         Kind::TripwireHook => inputs::hook_update_shape(level, state, pos, d),
         Kind::Tripwire => inputs::string_update_shape(state, d, neighbor_state),
+        Kind::AmethystCluster => inputs::cluster_update_shape(level, state, pos, d),
         _ => state,
     }
 }
@@ -352,6 +384,7 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Target => inputs::target_on_place(level, state, pos, old),
         Kind::LightningRod => inputs::rod_on_place(level, state, pos, old),
         Kind::Tripwire => inputs::string_on_place(level, state, pos, old),
+        Kind::SculkSensor => crate::vibration::sensor_on_place(level, state, pos, old),
         _ => {}
     }
 }
@@ -379,6 +412,7 @@ pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos:
         Kind::LightningRod => inputs::rod_affect_neighbors_after_removal(level, state, pos),
         Kind::TripwireHook => inputs::hook_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
         Kind::Tripwire => inputs::string_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::SculkSensor => crate::vibration::sensor_affect_neighbors_after_removal(level, state, pos),
         _ => {}
     }
 }
@@ -413,6 +447,9 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::TripwireHook => inputs::hook_tick(level, state, pos),
         Kind::Tripwire => inputs::string_tick(level, pos),
         Kind::Lever => {}
+        Kind::SculkSensor => crate::vibration::sensor_tick(level, state, pos),
+        Kind::AmethystCluster => {}
+        Kind::Shrieker => unimplemented!("a shrieker's tick (scheduled only by a shriek a player causes)"),
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
     }
@@ -468,16 +505,19 @@ pub fn new_block_entity(pos: BlockPos, state: BlockState) -> Option<BlockEntity>
     if state.is(kinds().moving_piston) {
         return None; // MovingPistonBlock.newBlockEntity: its entity comes only from setBlockEntity
     }
+    let sculk = crate::vibration::is_sensor(state).then(Box::default);
     let command = (kind(state) == Kind::CommandBlock).then(|| actuator::CommandData::new(state.is(kinds().chain_command_block)));
-    Some(BlockEntity { pos, state, removed: false, piston: None, output: 0, item: 0, command })
+    Some(BlockEntity { pos, state, removed: false, piston: None, output: 0, item: 0, sculk, command })
 }
 /// BlockState.getTicker is non-null (on the server).
 pub fn has_ticker(state: BlockState) -> bool {
-    state.is(kinds().moving_piston)
+    state.is(kinds().moving_piston) || crate::vibration::is_sensor(state)
 }
 pub fn tick_block_entity(level: &mut Level, be: usize, pos: BlockPos, state: BlockState) {
     if level.be_arena[be].piston.is_some() {
         piston::tick_moving(level, be, pos);
+    } else if level.be_arena[be].sculk.is_some() {
+        crate::vibration::tick_listener(level, be);
     } else {
         unimplemented!("block entity ticker for {}", state.block().name());
     }
