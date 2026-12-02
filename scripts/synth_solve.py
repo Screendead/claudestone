@@ -38,7 +38,7 @@ def report(status, d, stats, name=None, args=None):
 def cmd_refill(a):
     t0 = time.time()
     out, orig = door.refill(a.spec, a.k, a.seed, slack=a.slack, seconds=a.seconds,
-                            exhaustive=0 if a.plain else 1 << 20, build_seconds=a.build_seconds)
+                            exhaustive=0 if a.plain else 1 << 20, build_seconds=a.build_seconds, window=a.window)
     d = out.pop("design", None)
     path = "signatures (exhaustive)" if out["exhaustive"] else "plain CNF"
     print(f"k={a.k} seed={a.seed} slots {out['slots']} of {out['pool']}; path {path}; design space {out['space']}")
@@ -88,6 +88,7 @@ def main():
     r.add_argument("--slack", type=int, default=2)
     r.add_argument("--seconds", type=float, default=60)
     r.add_argument("--build-seconds", type=float, default=100)
+    r.add_argument("--window", type=int, help="cells further than this from every emptied slot must repeat the original run")
     r.add_argument("--plain", action="store_true", help="plain CNF even where the design space is small enough to enumerate")
     for name in ("solve", "minimise"):
         s = sub.add_parser(name)

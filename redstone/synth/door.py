@@ -169,7 +169,7 @@ def gated(c, k):
 
 
 def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alphabet=None, qz_outside=False,
-           exhaustive=1 << 20, build_seconds=None):
+           exhaustive=1 << 20, build_seconds=None, follow=None):
     """The door instance as CNF. pins: {box cell: kind} fixed (AIR included); every other box
     cell outside the doorway is free over `alphabet`. os: the input cell, or None to let the
     solver choose among os_candidates. ins: {cell: instrument} fixed for pinned note blocks;
@@ -300,6 +300,17 @@ def encode(W, H, doorway, t_open, t_close, *, os=None, pins=None, ins=None, alph
             if lit is not False:
                 e.n_forbids += 1
             need(Not(lit), ("forbid", name, p, t))
+        if follow is not None:
+            # Outside the window every cell repeats a reference run tick for tick, so it is a
+            # constant again in the next step and the instance stays the size of the window.
+            states_, window = follow
+            st = dict(st)
+            for p in cells:
+                if p not in window:
+                    ca, cb = st.get(p, {}), states_[t][p]
+                    for k in set(ca) | set(cb):
+                        need_eq(gated(ca, k), gated(cb, k), ("follow", p, k, t))
+                    st[p] = states_[t][p]
         states.append(st)
         e.growth.append((t, C.n, len(C.clauses), round(time.time() - t0, 2)))
         if t == 1:
@@ -431,6 +442,21 @@ def place(design):
         for k in INSTRUMENTS:
             st[p][k] = k == i
     return st
+
+
+def reference_states(design, sch):
+    """The design's own run on the encoding machine: the state after each step of the schedule."""
+    cells, ring = grid(design["W"], design["H"])
+    st = ENCODER.initial({p: {design["cells"].get(p, "AIR"): True} for p in cells})
+    for p, i in design["ins"].items():
+        st[p] = {**{k: v for k, v in st[p].items() if k not in INSTRUMENTS}, i: True}
+    out, osc = [st], os_of(design)
+    for t in range(1, sch["closed"] + 1):
+        st, F = ENCODER.step(st, {osc: True} if t in (sch["rise"], sch["fall"]) else {}, ring)
+        if any(lit is True for _, _, lit in F):
+            raise ValueError(f"the reference design is refused at step {t}: {[(n, p) for n, p, lit in F if lit is True][:3]}")
+        out.append(st)
+    return out
 
 
 def os_of(design):
@@ -704,7 +730,9 @@ def steady(design, limit=400):
     return d2, a - RISE, c - (a + 2)
 
 
-def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=None, log=print, exhaustive=1 << 20, build_seconds=100):
+def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=None, log=print, exhaustive=1 << 20, build_seconds=100, window=None):
+    """window: a radius. Cells further than that from every emptied slot must repeat the
+    original door's run tick for tick (a narrower question than refilling, and a much smaller instance)."""
     from redstone import fileformat
     spec = fileformat.load(spec_path)
     orig = spec_design(spec)
@@ -717,8 +745,12 @@ def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=None, log=print, e
     slots = sorted(rng.sample(slots_pool, k))
     pins = {p: kd for p, kd in orig["cells"].items() if p not in slots and p not in door}
     pin_ins = {p: i for p, i in orig["ins"].items() if p not in slots}
+    follow = None
+    if window is not None:
+        near = {(x + dx, y + dy) for x, y in slots for dx in range(-window, window + 1) for dy in range(-window, window + 1)}
+        follow = (reference_states(dict(orig, t_open=t_open, t_close=t_close), schedule(t_open, t_close)), near)
     e = encode(orig["W"], orig["H"], orig["doorway"], t_open, t_close, os=os_of(orig), pins=pins,
-               ins=pin_ins, alphabet=alphabet, exhaustive=exhaustive, build_seconds=build_seconds)
+               ins=pin_ins, alphabet=alphabet, exhaustive=exhaustive, build_seconds=build_seconds, follow=follow)
     status, d, st = cegis(e, seconds=seconds, log=log)
     div = diverge(e, dict(orig, t_open=t_open, t_close=t_close)) if e.exhaustive and e.status == "built" else None
     if div and status == "unsat":
