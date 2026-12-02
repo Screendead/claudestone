@@ -24,8 +24,10 @@ SOLIDS = ("ST", "QZ")
 OBS = tuple("O" + d for d in DN)
 PIST = tuple(f"P{d}{s}" for s in "01" for d in DN)
 HEADS = tuple(f"H{d}{s}" for s in "01" for d in DN)
-KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + HEADS + ("MV",)
-DESIGN_KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST
+REPS = tuple(f"R{d}{n}" for d in DN for n in "1234")  # facing (its input side), delay
+KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + REPS + HEADS + ("MV",)
+DESIGN_KINDS = ("AIR",) + SOLIDS + ("OB", "RB", "NB", "TD") + OBS + ("OS",) + PIST + tuple(k for k in REPS if k[1] in "WE")
+STURDY = SOLIDS + ("OB", "RB", "NB", "OS") + OBS  # what a repeater stands on (a retracted piston too)
 MOVABLE = SOLIDS + ("RB",) + OBS + PIST
 PAY = MOVABLE + ("HD0", "HD1")
 INS = ("iH", "iD", "iB")
@@ -33,10 +35,12 @@ BASEDRUM = SOLIDS + ("OB",) + OBS + ("OS",)
 
 # A key, least significant first: place in the action (c2, direction, distance along a pushed
 # line, stage), slot, phase.
-C2, DIRB, SUBB, DISTB, STAGEB, SLOTB, PHASEB = 4, 2, 2, 4, 3, 4, 3
+C2, DIRB, SUBB, DISTB, STAGEB, SLOTB, PHASEB, DLYB, PRIOB = 4, 2, 2, 4, 3, 4, 3, 2, 2
 CB = C2 + DIRB + SUBB + DISTB + STAGEB
 SHAPES = 2  # sub: where one cell's removal updates and its shape updates share a stage, shapes come last
-KB = CB + SLOTB + PHASEB
+KB = CB + SLOTB + PHASEB + DLYB + PRIOB
+DC = tuple(f"dc{i}" for i in range(4))
+NORMAL = 3  # a tick's priority field: 0 extremely high, 1 very high, 2 high, 3 normal
 MKB = DISTB + SLOTB
 TK0 = tuple(f"t0_{i}" for i in range(KB))
 TK = tuple(f"t_{i}" for i in range(KB))
@@ -63,8 +67,10 @@ def with_c2(bits, c2):
     return bv(c2, C2) + bits[C2:]
 
 
-def key(codebits, slot, phase):
-    return codebits + bv(slot, SLOTB) + bv(phase, PHASEB)
+def key(codebits, slot, phase, dly=None, prio=None):
+    """An event's key, or a scheduled tick's: among ticks due together the higher priority
+    runs first, then the one scheduled earlier (the longer delay), then phase, slot and place."""
+    return codebits + bv(slot, SLOTB) + bv(phase, PHASEB) + (dly or bv(3, DLYB)) + (prio or bv(NORMAL, PRIOB))
 
 
 class Lay:
@@ -97,11 +103,14 @@ class Lay:
         return self._m(("pu", p), lambda: Or(self.any(p, SOLIDS + ("RB",) + OBS), And(Not(self.b(p, "ext")), self.any(p, PIST))))
 
     def exotic(self, p):
-        return self._m(("ex", p), lambda: self.any(p, ("NB", "TD", "OS")))
+        return self._m(("ex", p), lambda: self.any(p, ("NB", "TD", "OS") + REPS))
+
+    def rep(self, p, f):
+        return self._m(("r", p, f), lambda: Or(*[self.b(p, f"R{DN[f]}{n}") for n in "1234"]))
 
     def emit(self, p, d):
-        """The observer at p puts out power towards p+d."""
-        return And(self.b(p, "O" + DN[opp(d)]), self.b(p, "on"))
+        """The observer or repeater at p puts out power towards p+d."""
+        return And(Or(self.b(p, "O" + DN[opp(d)]), self.rep(p, opp(d))), self.b(p, "on"))
 
     def strong(self, p):
         def f():
@@ -202,11 +211,17 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             else:
                 c[n] = v
 
-    def cascade(new, nem, sem, nself, tphase, ephase, slot, in_b=False, first=None, between=False):
+    def schedule(c, lit, keybits, delay):
+        """A tick pending on c (a copy of a cell): due after `delay` ends of tick."""
+        c["d1"] = Or(c.get("d1", False), lit)
+        setbits(c, TK, lit, keybits)
+        setbits(c, DC, lit, delay if isinstance(delay, list) else bv(delay, 4))
+
+    def cascade(new, nem, sem, nself, tphase, ephase, slot, in_b=False, between=False):
         """The updates of one action on the layout it left. nem[c]: [(lit, stage, dist, sub)],
         c's neighbours get a neighbour update; sem[c]: [(lit, stage, dist)], shape updates (c
         changed); nself[c]: [(lit, stage, dist, dir, sub)], c itself gets a neighbour update.
-        `first`: "shape" or "neighbour" where all of one kind come before the other in this action."""
+        Stages are the action's own order; `between`: the action is a command between ticks."""
         L = Lay(new, flat)
         out = dict(new)
         u1 = {}
@@ -218,7 +233,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                         cands.append((x[0], x[1], x[2], d, x[3] if len(x) > 3 else 0))
             if not cands:
                 continue
-            relevant = L.any(p, PIST + ("NB", "TD"))
+            relevant = L.any(p, PIST + ("NB", "TD") + REPS)
             if relevant is False:
                 continue
             by = {}
@@ -229,18 +244,18 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             for stage in {k[0] for k in by}:
                 along = [Or(*[x[0] for x in cands if x[1] == stage and x[2] is not None and x[3] == d]) for d in range(4)]
                 forbid("update-geometry", p, And(relevant, MoreThanOne(along)))
-            earlier, pairs = False, []
+            earlier, pairs, stages = False, [], []
             for k in sorted(by):
-                grp = by[k]
                 here = False
-                for (lit, stage, dist, d, sub) in grp:
+                for (lit, stage, dist, d, sub) in by[k]:
                     pairs.append((And(lit, Not(earlier), Not(here)), code(stage, d, 0, dist, sub)))
                     here = Or(here, lit)
+                stages.append((k[0], And(here, Not(earlier))))
                 earlier = Or(earlier, here)
-            u1[p] = (earlier, bv_pick(pairs, CB))
+            u1[p] = (earlier, bv_pick(pairs, CB), stages)
         # Note blocks and trapdoors follow their power when updated.
         tog = {}
-        for p, (anyu, _) in u1.items():
+        for p, (anyu, _, _) in u1.items():
             nt = L.any(p, ("NB", "TD"))
             if nt is False:
                 continue
@@ -260,11 +275,12 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             d, b = L.ins(nb(q, D_))
             want = {"iH": And(Not(d), Not(b)), "iD": d, "iB": b}
             stale = And(isn, Or(*[Xor(out[q].get(k, False), want[k]) for k in INS]))
-            earlier, pairs = False, []
+            earlier, pairs, stages = False, [], []
             for (lit, stage, dist, dd) in src:
                 pairs.append((And(lit, Not(earlier)), code(stage, dd, 0, dist, SHAPES)))
+                stages.append((stage, And(stale, lit, Not(earlier))))
                 earlier = Or(earlier, lit)
-            ich[q] = (And(stale, earlier), bv_pick(pairs, CB))
+            ich[q] = (And(stale, earlier), bv_pick(pairs, CB), stages)
             out[q] = {**out[q], **{k: Ite(And(isn, earlier), want[k], out[q].get(k, False)) for k in INS}}
         for q in () if flat else P:
             isn = L.b(q, "NB")
@@ -273,7 +289,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 continue
             d, b = L.ins(nb(q, D_))
             forbid("instrument-deep", q, And(isn, deep, Or(Xor(out[q].get("iD", False), d), Xor(out[q].get("iB", False), b))))
-        # Observers see a change in the cell they face.
+        # Observers see a change in the cell they face: the first one in the action's order.
         for y in P:
             c = out[y]
             for f in range(4):
@@ -281,53 +297,70 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 if ky is False:
                     continue
                 w, dw = nb(y, f), opp(f)
-                shape, earlier = [], False
-                for (lit, stage, dist) in sorted([x for x in sem.get(w, ()) if x[0] is not False], key=lambda x: x[1]):
-                    shape.append((And(lit, Not(earlier)), code(stage, dw, 0, dist, SHAPES)))
-                    earlier = Or(earlier, lit)
-                il, ib = ich.get(w, (False, None))
-                if il is not False:
-                    forbid("watch-order", y, And(ky, il, earlier))
-                    shape.append((il, with_c2(ib, 9 + dw)))
-                    earlier = Or(earlier, il)
-                tl = tog.get(w, False)
-                if tl is not False:
-                    tb = with_c2(u1[w][1], 5 + dw)
-                    if first == "shape":
-                        shape.append((And(tl, Not(earlier)), tb))
-                    elif first == "neighbour":
-                        shape = [(And(l, Not(tl)), b_) for l, b_ in shape] + [(tl, tb)]
-                    else:
-                        forbid("watch-order", y, And(ky, tl, earlier))
-                        shape.append((tl, tb))
-                    earlier = Or(earlier, tl)
-                if earlier is False:
+                entries = [(stage, 0, lit, code(stage, dw, 0, dist, SHAPES)) for (lit, stage, dist) in sem.get(w, ()) if lit is not False]
+                if w in ich:
+                    entries += [(stage, 0, lit, with_c2(ich[w][1], 9 + dw)) for stage, lit in ich[w][2]]
+                if tog.get(w, False) is not False:
+                    entries += [(stage, 1, And(tog[w], sel), with_c2(u1[w][1], 5 + dw)) for stage, sel in u1[w][2]]
+                entries = sorted([e for e in entries if e[2] is not False], key=lambda e: e[:2])
+                if not entries:
                     continue
+                for stage in {e[0] for e in entries}:
+                    kinds = [Or(*[e[2] for e in entries if e[0] == stage and e[1] == k]) for k in (0, 1)]
+                    forbid("watch-order", y, And(ky, kinds[0], kinds[1]))
+                    forbid("watch-order", y, And(ky, MoreThanOne([e[2] for e in entries if e[0] == stage and e[1] == 0])))
+                earlier, pairs = False, []
+                for (_, _, lit, b_) in entries:
+                    pairs.append((And(lit, Not(earlier)), b_))
+                    earlier = Or(earlier, lit)
                 # Between ticks nothing is drained yet, and the tick falls due one tick sooner.
-                slot_bit, blockers = ("d1", ("d0", "d1")) if between else ("d2", ("d1", "d2"))
-                s = And(ky, earlier, Not(c.get("on", False)), *[Not(c.get(k, False)) for k in blockers])
+                s = And(ky, earlier, Not(c.get("on", False)), Not(c.get("d1", False)), Not(c.get("d0", False)) if between else True)
                 if s is False:
                     continue
                 c = dict(c)
-                c[slot_bit] = Or(c.get(slot_bit, False), s)
-                setbits(c, TK, s, key(bv_pick(shape, CB), slot, tphase))
+                schedule(c, s, key(bv_pick(pairs, CB), slot, tphase), 1 if between else 2)
                 out[y] = c
-        # Pistons check their power when updated.
+        # Pistons and repeaters check their power when updated.
         for p in P:
             c = out[p]
-            if all(c.get(k, False) is False for k in PIST):
+            ispist = any(c.get(k, False) is not False for k in PIST)
+            isrep = any(c.get(k, False) is not False for k in REPS)
+            if not (ispist or isrep):
                 continue
-            a1, b1 = u1.get(p, (False, None))
-            via = []
+            a1, b1, _ = u1.get(p, (False, None, None))
+            allc = [(a1, b1)] if a1 is not False else []
             for d in range(4):
                 m = nb(p, opp(d))
                 t = And(tog.get(m, False), L.b(m, "NB"))
                 if t is not False:
-                    via.append((t, with_c2(u1[m][1], 1 + d)))
-            allc = ([(a1, b1)] if a1 is not False else []) + via
+                    allc.append((t, with_c2(u1[m][1], 1 + d)))
             if not allc:
                 continue
             anyu = Or(*[x[0] for x in allc])
+
+            def first_code():
+                # The first of its updates acts; codes order as the bits read as a number.
+                least, _, _ = select_min([(i, lit, b_) for i, (lit, b_) in enumerate(allc)])
+                return bv_pick([(least[i], allc[i][1]) for i in least], CB)
+
+            for f in range(4) if isrep else ():
+                rf = L.rep(p, f)
+                if rf is False:
+                    continue
+                on = c.get("on", False)
+                front = nb(p, opp(f))
+                ahead = Or(*[L.rep(front, f2) for f2 in range(4) if f2 != opp(f)])
+                want = And(rf, anyu, Xor(on, L.sig(p, f)), Not(c.get("d0", False)), Not(c.get("d1", False)))
+                if want is False:
+                    continue
+                kn = [c.get(f"R{DN[f]}{n}", False) for n in "1234"]
+                c = dict(c)
+                schedule(c, want, key(first_code(), slot, tphase, bv_pick([(k, bv(3 - i, DLYB)) for i, k in enumerate(kn)], DLYB),
+                                      [And(Not(ahead), on), And(Not(ahead), Not(on))]),
+                         bv_pick([(k, bv(2 * (i + 1) - (1 if between else 0), 4)) for i, k in enumerate(kn)], 4))
+                out[p] = c
+            if not ispist:
+                continue
             qx, q1, q2 = False, False, False
             for f in range(4):
                 isp = Or(c.get(f"P{DN[f]}0", False), c.get(f"P{DN[f]}1", False))
@@ -348,11 +381,9 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             if newev is False:
                 continue
             forbid("two-events", p, And(newev, Or(ex, e1, e2)))
-            # The first of its updates queues the event; codes order as the bits read as a number.
-            least, _, _ = select_min([(i, lit, b_) for i, (lit, b_) in enumerate(allc)])
             c = dict(c)
             c["eX"], c["e1"], c["e2"] = Or(ex, nx), Or(e1, n1), Or(e2, n2)
-            setbits(c, EK, newev, key(bv_pick([(least[i], allc[i][1]) for i in least], CB), slot, ephase))
+            setbits(c, EK, newev, key(first_code(), slot, ephase))
             out[p] = c
         return out
 
@@ -368,7 +399,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             continue
         _, p, kind = action
         new = {**cur, p: {kind: True}}
-        cur = cascade(new, {p: [(True, 1, None)]}, {p: [(True, 0, None)]}, {}, T_I, E_I, i, first="shape", between=True)
+        cur = cascade(new, {p: [(True, 1, None)]}, {p: [(True, 0, None)]}, {}, T_I, E_I, i, between=True)
 
     # ---------------- fixtures, then scheduled ticks ----------------
     for i, (p, lit) in enumerate(ext.items()):
@@ -377,9 +408,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             continue
         c = dict(cur[p])
         c["fx"] = Xor(c.get("fx", False), lit)
-        s = And(lit, Not(c.get("on", False)), Not(c.get("d1", False)), Not(c.get("d2", False)))
-        c["d2"] = Or(c.get("d2", False), s)
-        setbits(c, TK, s, key(code(0), i, T_FX))
+        schedule(c, And(lit, Not(c.get("on", False)), Not(c.get("d1", False))), key(code(0), i, T_FX), 2)
         cur = cascade({**cur, p: c}, {p: [(lit, 0, None)]}, {}, {}, T_FX, E_FX, i)
 
     for j in range(slots[0] + 1):
@@ -390,29 +419,48 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
         if have is False:
             break
         forbid("S-tie", None, tie)
-        new, nself, nem, sem = dict(cur), {}, {}, {}
+        L = Lay(cur, flat)
+        new, nself, nem, sem, after = dict(cur), {}, {}, {}, []
         for x, a in act.items():
             if a is False:
                 continue
             c = dict(cur[x])
-            c["on"] = Xor(c.get("on", False), a)
+            on = c.get("on", False)
+            isobs = Or(c.get("OS", False), *[c.get(k, False) for k in OBS])
+            flip = And(a, isobs)
+            if flip is not False:
+                # An observer: shape updates, its own next tick, then the cell behind it.
+                sem.setdefault(x, []).append((flip, 0, None))
+                for f in range(4):
+                    k = c.get("O" + DN[f], False)
+                    if k is not False:
+                        nself.setdefault(nb(x, opp(f)), []).append((And(a, k), 2, None, 0))
+                        nem.setdefault(nb(x, opp(f)), []).append((And(a, k), 3, None))
+                after.append((x, And(flip, Not(on)), key(code(1), j, T_S), 2))
+            for f in range(4):
+                rf = L.rep(x, f)
+                if rf is False:
+                    continue
+                # A repeater: the cell in front, that cell's neighbours, shape updates, and a
+                # tick to turn off again where its input has already gone.
+                should = L.sig(x, f)
+                off, on_ = And(a, rf, on, Not(should)), And(a, rf, Not(on))
+                chg = Or(off, on_)
+                flip = Or(flip, chg)
+                nself.setdefault(nb(x, opp(f)), []).append((chg, 0, None, 0))
+                nem.setdefault(nb(x, opp(f)), []).append((chg, 1, None))
+                sem.setdefault(x, []).append((chg, 2, None))
+                for i, n in enumerate("1234"):
+                    after.append((x, And(on_, Not(should), c.get(f"R{DN[f]}{n}", False)), key(code(3), j, T_S, bv(3 - i, DLYB), bv(1, PRIOB)), 2 * (i + 1)))
+            c["on"] = Xor(on, flip)
             c["d0"] = And(c["d0"], Not(a))
             new[x] = c
-            sem[x] = [(a, 0, None)]
-            for f in range(4):
-                k = c.get("O" + DN[f], False)
-                if k is not False:
-                    back = nb(x, opp(f))
-                    nself.setdefault(back, []).append((And(a, k), 2, None, 0))
-                    nem.setdefault(back, []).append((And(a, k), 3, None))
-        cur = cascade(new, nem, sem, nself, T_S, E_S, j, first="shape")
-        for x, a in act.items():
-            c = cur[x]
-            s = And(a, c.get("on", False), Not(c.get("d1", False)), Not(c.get("d2", False)))
-            if s is not False:
-                c = dict(c)
-                c["d2"] = Or(c.get("d2", False), s)
-                setbits(c, TK, s, key(code(1), j, T_S))
+        cur = cascade(new, nem, sem, nself, T_S, E_S, j)
+        for x, lit, k, delay in after:
+            lit = And(lit, Not(cur[x].get("d1", False)))
+            if lit is not False:
+                c = dict(cur[x])
+                schedule(c, lit, k, delay)
                 cur[x] = c
 
     # ---------------- block events ----------------
@@ -489,7 +537,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
         def unlit(q, c, lit, stage, dq):
             """A lit observer with its tick still pending is taken from q: the cell behind it
             and that cell's neighbours are updated."""
-            live = And(lit, c.get("on", False), Or(c.get("d1", False), c.get("d2", False)))
+            live = And(lit, c.get("on", False), c.get("d1", False))
             for d in range(4):
                 emit(nself, nb(q, opp(d)), (And(live, c.get("O" + DN[d], False)), stage, dq, 0, 0))
                 emit(nem, nb(q, opp(d)), (And(live, c.get("O" + DN[d], False)), stage, dq, 1))
@@ -590,8 +638,8 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                     for k in MOVABLE:
                         put(k, And(tf, c.get("m" + k, False)))
                     usual, tick = lands(q, c, tf, 4, T_E)
-                    put("d2", tick)
-                    for nm, bit in zip(TK, key(code(4), j, T_E)):
+                    put("d1", tick)
+                    for nm, bit in zip(TK + DC, key(code(4), j, T_E) + bv(2, 4)):
                         put(nm, And(tick, bit))
                     emit(nself, q, (And(tf, Or(*[c.get("m" + k, False) for k in PIST])), 4, None, 0))
                     emit(nem, q, (usual, 5, None))
@@ -640,24 +688,41 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 emit(nem, nb(p, opp(d)), (And(lit_, c.get("mO" + DN[d], False)), 0, None, 1))
             tick = And(a, isobs, Not(c.get("mon", False)))
             if tick is not False:
-                n["d2"] = tick
-                for nm, bit in zip(TK, key(code(0), j, T_B)):
+                n["d1"] = tick
+                for nm, bit in zip(TK + DC, key(code(0), j, T_B) + bv(2, 4)):
                     n[nm] = And(tick, bit)
             new[p] = {k: v for k, v in n.items() if v is not False}
             emit(nself, p, (And(a, Or(*[c.get("m" + k, False) for k in PIST])), 0, None, 0))
             emit(nem, p, (And(a, Not(lit_)), 1, None))
             emit(sem, p, (And(a, Not(lit_)), 2, None))
-        cur = cascade(new, nem, sem, nself, T_B, E_B, j, in_b=True, first="neighbour")
+        cur = cascade(new, nem, sem, nself, T_B, E_B, j, in_b=True)
 
     # ---------------- end of tick ----------------
     out = {}
     for p, c in cur.items():
-        if c.get("d0", False) is not False or c.get("d1", False) is not False or c.get("d2", False) is not False:
+        d1 = c.get("d1", False)
+        if d1 is not False:
             c = dict(c)
-            d1 = c.get("d1", False)
-            for a, b in zip(TK0, TK):
-                c[a] = c.get(b, False)
-            c["d0"], c["d1"], c["d2"] = d1, c.get("d2", False), False
+            left, borrow = [], True
+            for nm in DC:
+                x = c.get(nm, False)
+                left.append(Xor(x, borrow))
+                borrow = And(Not(x), borrow)
+            due = And(d1, Not(Or(*left)))
+            setbits(c, DC, d1, left)
+            setbits(c, TK0, due, [c.get(nm, False) for nm in TK])
+            c["d0"], c["d1"] = Or(c.get("d0", False), due), And(d1, Not(due))
+        if flat:
+            # A repeater powered from the side by another is locked: not modelled.
+            for f in range(4):
+                rf = Or(*[c.get(f"R{DN[f]}{n}", False) for n in "1234"])
+                for sd in (2, 3) if f < 2 else (0, 1):
+                    side = cur.get(nb(p, sd), {})
+                    forbid("locked", p, And(rf, side.get("on", False), Or(*[side.get(f"R{DN[sd]}{n}", False) for n in "1234"])))
+        if not flat and any(c.get(k, False) is not False for k in REPS):
+            below = cur.get(nb(p, D_), {})
+            forbid("support", p, And(Or(*[c.get(k, False) for k in REPS]),
+                                     Not(Or(*[below.get(k, False) for k in STURDY], And(Not(below.get("ext", False)), Or(*[below.get(k, False) for k in PIST]))))))
         if c.get("MV", False) is not False:
             c = dict(c)
             c["mB"] = And(c["MV"], c.get("mA", False))
@@ -678,7 +743,7 @@ def frame(cells):
         k = kind[0]
         if k == "NB":
             out[p] = (k, bool(c.get("on")), [i for i in INS if c.get(i)][0])
-        elif k == "TD" or k in OBS or k == "OS":
+        elif k == "TD" or k in OBS or k == "OS" or k in REPS:
             out[p] = (k, bool(c.get("on")))
         elif k in PIST:
             out[p] = (k, bool(c.get("ext")))

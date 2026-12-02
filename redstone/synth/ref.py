@@ -21,6 +21,7 @@ BLOCK = {"AIR": "air", "ST": "stone", "QZ": "smooth_quartz", "OB": "obsidian", "
          "OS": "observer[facing=south]"}
 BLOCK.update({"O" + d: f"observer[facing={FACING[d]}]" for d in DN})
 BLOCK.update({f"P{d}{s}": f"{'sticky_' if s == '1' else ''}piston[facing={FACING[d]}]" for d in DN for s in "01"})
+BLOCK.update({f"R{d}{n}": f"repeater[facing={FACING[d]},delay={n}]" for d in "WE" for n in "1234"})
 NAME = {v.split("[")[0]: k for k, v in BLOCK.items() if "[" not in v}
 STONES = ("white_concrete", "stone", "cobblestone", "smooth_stone")
 
@@ -43,6 +44,8 @@ def canon(state, data, facing=WALL):
         return ("OS" if facing is WALL and pr["facing"] == "south" else "O" + d, pr["powered"] == "true")
     if name in ("piston", "sticky_piston"):
         return (f"P{d}{int(name == 'sticky_piston')}", pr["extended"] == "true")
+    if name == "repeater":
+        return (f"R{d}{pr['delay']}" + ("locked" if pr["locked"] == "true" else ""), pr["powered"] == "true")
     if name == "piston_head":
         return (f"H{d}{int(pr['type'] == 'sticky')}",)
     if name == "moving_piston":
@@ -151,6 +154,7 @@ PROFILES = {
     "mixed": [("AIR", 46), ("ST", 12), ("QZ", 5), ("OB", 2), ("NB", 5), ("TD", 3)] + [(k, 4) for k in OBS] + [(k, 1.5 if k[2] == "0" else 2.5) for k in PIST],
     # few blocks a piston cannot move, so runs go on for longer before a refusal
     "pistons": [("AIR", 50), ("ST", 14), ("QZ", 6), ("OB", 1), ("NB", 1.5), ("TD", 0.5)] + [(k, 1.5) for k in OBS] + [(k, 2 if k[2] == "0" else 3.5) for k in PIST],
+    "repeaters": [("AIR", 44), ("ST", 14), ("QZ", 3), ("NB", 3), ("TD", 1), ("RB", 1)] + [(k, 4) for k in OBS] + [(k, 1 if k[2] == "0" else 2.5) for k in PIST] + [(f"R{d}{n}", 1.5) for d in "WE" for n in "1234"],
     "observers": [("AIR", 40), ("ST", 8), ("QZ", 2), ("NB", 6), ("TD", 4)] + [(k, 7) for k in OBS] + [(k, 1 if k[2] == "0" else 2) for k in PIST],
 }
 
@@ -163,6 +167,8 @@ def random_case(seed, w=8, h=8, ticks=60, margin=3, profile="mixed"):
     for x in range(margin, margin + w):
         for y in range(margin, margin + h):
             k = rng.choices(kinds, weights)[0]
+            if k[0] == "R" and k != "RB" and cells.get((x, y - 1), "AIR") not in plane.STURDY:
+                k = "ST"  # a repeater needs a block to stand on
             if k != "AIR":
                 cells[(x, y)] = k
     inputs = {}
@@ -279,7 +285,7 @@ def cells_of(fr):
         c = {k: True}
         if k == "NB":
             c["on"], c[t[2]] = t[1], True
-        elif k in ("TD", "OS") or k in OBS:
+        elif k in ("TD", "OS") or k in OBS or k in plane.REPS:
             c["on"] = t[1]
         elif k in PIST:
             c["ext"] = t[1]

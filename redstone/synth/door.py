@@ -685,7 +685,7 @@ def refill(spec_path, k, seed, slack=2, seconds=120, alphabet=ALPHABET, log=prin
     return out, orig
 
 
-def minimise(w, h, t_open, t_close, max_area=40, seconds=60, conflicts=None, mirror=False, min_w=None, min_h=None, log=print):
+def minimise(w, h, t_open, t_close, max_area=40, seconds=60, conflicts=None, mirror=False, min_w=None, min_h=None, build_seconds=60, log=print):
     """Boxes in increasing area holding a w x h doorway, every doorway position in each.
     Returns (first verified design or None, [per-instance results])."""
     boxes = sorted(((W, H) for W in range(min_w or w, max_area + 1) for H in range(min_h or h, max_area + 1)
@@ -697,7 +697,7 @@ def minimise(w, h, t_open, t_close, max_area=40, seconds=60, conflicts=None, mir
                 continue
             for dy in range(1, H - h + 2):
                 doorway = (dx, dy, w, h)
-                e = encode(W, H, doorway, t_open, t_close)
+                e = encode(W, H, doorway, t_open, t_close, build_seconds=build_seconds)
                 status, d, st = cegis(e, seconds=seconds, conflicts=conflicts, log=log)
                 r = {"box": (W, H), "doorway": doorway, "status": status, "vars": e.n_vars, "clauses": len(e.clauses),
                      "build_time": e.build_time, **st}
