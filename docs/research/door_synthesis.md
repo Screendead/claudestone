@@ -208,13 +208,25 @@ each cell's entries (tick, type, state) and the order of all actions. `--other` 
 | Door | Model | Result |
 |---|---|---|
 | routed 2x2 (8x4, volume 32), 58 actions, 114 entries; two spare entries in every cell | 73 k booleans, 37 k linear | the machine's run, 3.5 s; no other run (infeasible), 3.1 s |
-| `door_3x3_plane` (volume 81), 248 actions, 368 entries, `lmax` 3 | 1.1 M booleans, 4.2 M clauses, 0.37 M linear | admitted with the machine's entries pinned (16 s of search): the same run. With only the design pinned: no answer in 100 s |
-| the 72-volume 3x3 (`sketches/door/v2/door_3x3_v2_g72`), 308 actions, 456 entries, `lmax` 3 | 2.7 M booleans before the read rewrite | admitted with the machine's entries pinned (61 s): the same run |
+| the two synthesised 7x3 doors (below), two spare entries in every cell | 70 k and 80 k booleans | the machine's run and no other, 3 to 4 s each |
+| `door_3x3_plane` (volume 81), 248 actions, 368 entries, `lmax` 3 | 1.11 M booleans, 0.37 M linear | with the machine's entries pinned: the same run, 22 s. With only the design pinned: no answer in 100 s |
+| the 72-volume 3x3 (`sketches/door/v2/door_3x3_v2_g72`), 308 actions, 456 entries, `lmax` 3 | 1.93 M booleans, 0.63 M linear, 5.1 GB | with the machine's entries pinned: the same run, 38 s |
 
-Note blocks are placed with their settled instruments in all three (as placed in the specs, harp, the first cycle
-re-reads them: 2, 4 and 2 instrument changes, which this encoding refuses). The 3x3 rows show the encoding's weak
-point: ranks inside a tick are free integers, so a pinned design is not settled by propagation as a tick machine's
-is, and a cell that blocks pass through (25 entries) is compared with every entry near it.
+So the encoding refuses none of the five runs (it admits them), and for the three small doors it is shown to allow
+nothing else. For the two 3x3 doors only the first half is shown. Note blocks are placed with their settled
+instruments in all of them (as placed in the specs, harp, the first cycle re-reads them, which this encoding refuses).
+
+The five runs exercise, by count over the five: extensions pushing 0, 1, 2 and 3 blocks (50, 34, 2, 4), a pushed
+and a pulled piston (4, 4), plain pistons (6 extensions), retractions with and without the block still moving (40,
+50), the head still moving (48), pulls (42), setting the moving block down (40), an event run as a no-op (4), an
+event queued by a landing (14). Never exercised by them: a redstone block (as power, or in a pushed line), obsidian stopping a push,
+a piston powered through the input observer above it, a head landing without its base, two updates of one stage
+reaching a piston from different cells. The bounds below rest on those rules being right without a door to show it.
+
+The 3x3 rows show the encoding's weak point. A tick machine settles a pinned design by propagation; here a spare
+entry is ruled out only by showing it has no cause, and causes chain through other spare entries, so the solver
+searches (1,800 conflicts for the pinned 2x2). Counting ranks inside a tick, so that a run has one set of positions,
+did not change that. And a cell that blocks pass through (25 entries) is compared with every entry near it.
 
 ### Solving on it
 

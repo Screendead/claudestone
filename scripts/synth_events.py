@@ -68,7 +68,7 @@ def cmd_admit(a):
         built = time.time() - t0
         print(f"built in {built:.1f}s: {m.stats()}\n  per step (bools, clauses, linear): {m.sizes}", flush=True)
         status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log, presolve=not a.no_presolve)
-        line = f"{path.split('/')[-1]}: {status} (build {built:.1f}s, solve {time.time() - t0 - built:.1f}s, {m.stats()})"
+        line = f"{path.split('/')[-1]}: {status} (build {built:.1f}s, solve {time.time() - t0 - built:.1f}s, {peak()})"
         if status in ("OPTIMAL", "FEASIBLE"):
             diff = compare(m, d, sch, actions, ends)
             line += " same run as the machine" if diff is None else f" DIFFERS: {diff}"
@@ -83,15 +83,17 @@ def cmd_admit(a):
     return 0 if ok else 1
 
 
-SPECS = Path(os.environ.get("SYNTH_SPECS") or tempfile.mkdtemp(prefix="synth-specs-"))  # outside the repo, laid out like library/
+def specs_dir():
+    """Where answers are written as specs: outside the repo, laid out like library/."""
+    return Path(os.environ.get("SYNTH_SPECS") or tempfile.mkdtemp(prefix="synth-specs-"))
 
 
 def on_game(design, name, log=print):
     """Writes the design as a spec outside the repo and runs its tests (toggles, door_cycle) on the
     in-memory game. True when every test passes."""
-    path = SPECS / "door" / f"{name}.redstone.yaml"
-    door.write_spec(design, path, name)
-    env = dict(os.environ, REDSTONE_SPEC_PATH=str(SPECS), REDSTONE_WATCH="0")
+    specs = specs_dir()
+    door.write_spec(design, specs / "door" / f"{name}.redstone.yaml", name)
+    env = dict(os.environ, REDSTONE_SPEC_PATH=str(specs), REDSTONE_WATCH="0")
     out = subprocess.run([sys.executable, "-m", "scripts.try", name, "--game"], env=env, capture_output=True, text=True)
     lines = [ln for ln in out.stdout.splitlines() if ln.startswith(("PASS", "FAIL", "ERROR"))]
     for ln in lines or out.stdout.splitlines()[-5:] + out.stderr.splitlines()[-5:]:
