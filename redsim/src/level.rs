@@ -60,6 +60,8 @@ pub struct BlockEntity {
     pub output: i32,
     /// A dispenser's one item, in slot 0: 0 none, ITEM_WATER_BUCKET or ITEM_BUCKET.
     pub item: u8,
+    /// A command block's entity.
+    pub command: Option<crate::blocks::actuator::CommandData>,
 }
 
 pub const ITEM_WATER_BUCKET: u8 = 1;

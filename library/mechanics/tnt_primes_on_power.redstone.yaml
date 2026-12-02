@@ -1,0 +1,34 @@
+name: tnt_primes_on_power
+description: 'TNT is a plain, pushable non-conductor until power reaches it: a piston moves it like stone (it does not prime unpowered), while a redstone block set beside it primes it at once, the block leaving air in the same tick (with tnt_explodes on, a primed TNT entity takes its place and is killed here before it goes off). The simulator ports the first and refuses the second, since the primed TNT is an entity.'
+traits: [piston_based, entityless]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  P: piston[facing=east]
+  X: tnt
+layers:
+  0: |
+    =====
+    =====
+    =====
+  1: |
+    PX...
+    a....
+    .X.b.
+tests:
+- name: a piston moves unpowered TNT like stone
+  steps:
+  - drive: {a: 1}
+  - wait: 3
+  - check: if block ~2 ~1 ~0 tnt
+  - check: if block ~1 ~1 ~0 piston_head
+- name: power beside it primes it at once
+  steps:
+  - drive: {b: 1}
+  - check: if block ~1 ~1 ~2 tnt
+  - run: setblock ~2 ~1 ~2 redstone_block
+  - check: if block ~1 ~1 ~2 air
+  finally:
+  - kill @e[type=tnt]

@@ -37,6 +37,15 @@ run against the real classes).
   without entities or players, so not proven: the button's, plate's, target's and string's
   release ticks. Refused: sculk sensors, calibrated sensors, shriekers and amethyst (the
   vibration system), daylight detectors (sky light and the day clock), unwaxed rods that age.
+  `actuator.rs`: doors (wood, iron, waxed copper: halves, power from either half, popping,
+  flag-2 copies), fence gates (in_wall by shape update), bells (rings as a block event; floor,
+  ceiling, single and double wall support, moving-block faces included), heads and skulls
+  (powered), big dripleaf and its stem (power resets tilt, survival, leaf to stem, the stem's
+  1 gt break), TNT (refused at the moment it would be primed), command blocks with no command
+  or `Searge` (powered edge, conditional chains, success count to comparators, their block
+  entity through the clone pass), dry potent sulfur and uprooted creaking hearts (refused where
+  they would wake), and unlit redstone ore as plain. Ported but never reached without
+  entities, so not proven: the dripleaf's tilt ticks.
   Anything else is `Unported`: SimRig refuses it, as it refuses randomly ticking and
   waterlogged states (mangrove roots excepted), but below SimRig (Fixture::load, Level) an unported block silently
   behaves as a plain block, so don't trust a raw Level run with one.
@@ -67,6 +76,7 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
     (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --sats dsat4)   # inputs profile against a dsat
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 1000 --profile actuators --sats dsat5)
 
 ## Status (2026-12-01)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
@@ -84,7 +94,15 @@ run against the real classes).
 - Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
   target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
   match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
-- Whole library (`--all-supported`): 1036 tests agree, none disagree; 615 of them match every
-  frame and 421 have a server trace older than their spec, so only their verdict is compared
-  (2026-12-02, with plain blocks read from the classes: 979 and 614 before). A trace now
+- Actuators (2026-12-02): nine mechanics specs (door, fence gate, bell, heads and note
+  instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 25
+  tests, run on dsat5 in mechanics_5: 24 match every frame, 1 refused by design (TNT priming).
+  Oracle `actuators` profile (`py/oracle_fuzz.py`, seeds 1 and 2, 1,000 cases each): 1,999
+  match every captured cell of every frame (122,000 frames), 1 skipped (a block left its box),
+  no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
+  inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
+  way (a wall bell beside a moving piston base) was fixed first.
+- Whole library (`--all-supported`): 1721 tests agree, none disagree; 658 of them match every
+  frame and 1063 have a server trace older than their spec, so only their verdict is compared
+  (2026-12-02, with plain blocks from the classes, inputs and actuators: 979 and 614 before). A trace now
   names the plot it ran in, and run_specs replays it there.

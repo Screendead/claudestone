@@ -19,7 +19,7 @@ NAME = "oracle"
 NS = "o"
 STORE = f"{NS}:f"
 # Blocks a case can come to hold without placing them.
-DERIVED = ("piston_head", "moving_piston")
+DERIVED = ("piston_head", "moving_piston", "big_dripleaf_stem")
 # Decoders that also copy the block entity: its NBT is part of the cell's value.
 BLOCK_ENTITIES = ("moving_piston", "comparator")
 # The air slab a shell slab is compared with lies this far above it, in the same chunks.
