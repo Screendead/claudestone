@@ -14,7 +14,7 @@ import java.security.ProtectionDomain;
  *  on any server. Here that method's body is replaced by Seeds.next(), so a candidate's entities
  *  draw the same numbers whenever it runs after a reset. Nothing else in the game changes. */
 public final class Seeds {
-    private static long state = 0x9E3779B97F4A7C15L;
+    private static long state = Long.getLong("game.seed", 0x9E3779B97F4A7C15L);
 
     public static synchronized long next() {
         state += 0x9E3779B97F4A7C15L;

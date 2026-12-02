@@ -14,6 +14,7 @@ cp "$here"/target/*.class "$here/target/seeds.jar" "$stage/classes/"
 cp "$here/../redsim/target/x86_64-unknown-linux-musl/release/probe" "$stage/probe"
 cp "$case" "$stage/door.case"
 cp "$here/bench_inner.sh" "$stage/inner.sh"
+cp "$here/probe.sh" "$stage/probe.sh"
 for n in "$@"; do
   python -m scripts.remote_run "$stage" --jobs "$n" -- sh inner.sh "$k" "$draws" "$budget" "$n"
 done

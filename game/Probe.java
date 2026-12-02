@@ -156,7 +156,8 @@ final class Probe {
         Probe c = load(Path.of(a[0]));
         String m = arg(a, "--margin");
         c.area(m == null ? 13 : Integer.parseInt(m));
-        int x0 = c.area[0] - 16, z0 = c.area[2] - 16, x1 = c.area[3] + 16, z1 = c.area[5] + 16;
+        // Only the area's chunks: every loaded chunk costs each tick (random ticks, weather checks).
+        int x0 = c.area[0], z0 = c.area[2], x1 = c.area[3], z1 = c.area[5];
         g.forceload(x0, z0, x1, z1);
         int[] fail = new int[1];
         Block[][] ref = c.run(g, Map.of(), null, fail, null);

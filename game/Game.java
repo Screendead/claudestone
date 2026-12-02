@@ -146,7 +146,7 @@ public class Game extends MinecraftServer {
         boolean ran = false;
         while (trm.isSprinting() || trm.isSteppingForward()) { turn(); ran = true; }
         // The real loop keeps turning while the next command is on its way: one frozen turn.
-        if (ran && trm.isFrozen()) turn();
+        if (ran && trm.isFrozen() && !Boolean.getBoolean("game.noIdleTurn")) turn();
         while (reloading != null && !reloading.isDone()) {
             runAllTasks();
             if (!reloading.isDone()) Thread.onSpinWait();
@@ -224,11 +224,15 @@ public class Game extends MinecraftServer {
                 net.minecraft.world.level.chunk.LevelChunk chunk = l.getChunk(sx, sz);
                 for (int sy = a[1] >> 4; sy <= a[4] >> 4; sy++) {
                     int si = l.getSectionIndexFromSectionY(sy);
-                    if (air && (si < 0 || si >= chunk.getSections().length || chunk.getSection(si).hasOnlyAir())) continue;
+                    if (si < 0 || si >= chunk.getSections().length) continue;
+                    net.minecraft.world.level.chunk.LevelChunkSection sec = chunk.getSection(si);
+                    if (air && sec.hasOnlyAir()) continue;
                     for (int y = Math.max(a[1], sy << 4); y <= Math.min(a[4], (sy << 4) + 15); y++)
                         for (int z = Math.max(a[2], sz << 4); z <= Math.min(a[5], (sz << 4) + 15); z++)
                             for (int x = Math.max(a[0], sx << 4); x <= Math.min(a[3], (sx << 4) + 15); x++)
-                                block.place(l, p.set(x, y, z), 2 | 816);
+                                // place() of the state a cell already holds changes nothing (no NBT here)
+                                if (block.getState() != sec.getBlockState(x & 15, y & 15, z & 15))
+                                    block.place(l, p.set(x, y, z), 2 | 816);
                 }
             }
     }
