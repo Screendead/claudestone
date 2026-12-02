@@ -166,3 +166,52 @@ class these searches cover. No 2x2 has been synthesised yet.
 
 A spec written from a solver model runs on a real server: `door_3x3_plane` re-solved (its note blocks placed with
 the instrument they settle to) passes `toggles` and `door_cycle` on a Docker satellite, open 34, close 32, volume 81.
+
+## A third encoding: events instead of ticks
+
+`redstone/synth/events.py`, `python -m scripts.synth_events` (CP-SAT, from `pip install ortools`). The tick machines
+give every cell a state at every slot of every tick. This one gives every cell a short timeline: its entries, in
+order, each one change. An entry is a scheduled tick (S), a block event (E), a landing (B), the input's flip (F),
+content replaced by another cell's piston (P), or a note block or trapdoor following its power (T). The unknowns are
+the design, and for each entry whether it is used, its type, its state after, and one integer: its place in the run's
+order of actions, `pos = tick * 4R + phase * R + rank`. The entries one action makes share its pos.
+
+- **Queues.** A queued thing's stamp is (pos of the action that queued it, its place in that action's update
+  cascade, with `machine.py`'s stage numbers). Scheduled ticks run in stamp order, block events in stamp order,
+  landings in the order (pos of the action that made the moving block, distance along the line). So 0-tick chains,
+  spits and same-tick cancels are orders of integers, not extra slots.
+- **Reads.** What an action sees in a neighbour is that neighbour's latest entry at or before the action's pos
+  (after it) or strictly before it; one comparison literal per pair of entries.
+- **Causes, both ways.** An observer's on-tick is caused by the first visible change of the watched cell after its
+  last off-tick, and such a change forces the on-tick. A piston's event is caused by the first update that finds it
+  wanting one, and such an update forces the event (run as a no-op if its power has changed). A change an action
+  makes in another cell forces that cell's next entry at the same pos. An entry with no cause is infeasible.
+- **Budgets.** K entries a cell and lines of at most `lmax` blocks: a run that needs more is infeasible, never cut short.
+
+Refused, on top of the machine's list (each makes the model infeasible, so an UNSAT here is for this list, K, `lmax`,
+the alphabet and the tick budgets, not for the game): repeaters and comparators (not in the alphabet), a moved
+observer, a note block whose instrument would change (it is placed with the instrument of the block under it), an
+event pending on a piston that is moved, a retraction queued while a landing runs with a block still moving two
+cells ahead, a push that enters the ring.
+
+One rule the tick machines had implicitly and this one needed stated: an observer whose on-tick is due this tick
+has no tick pending until it runs, so a change of the watched cell earlier in that tick schedules again; the on-tick
+then schedules nothing, and the off-tick runs in that change's queue place. The routed 2x2 depends on it three times
+an opening.
+
+### Admission (gate 1)
+
+`python -m scripts.synth_events admit SPEC` pins every cell and compares the model's run with the plane machine's:
+each cell's entries (tick, type, state) and the order of all actions. `--other` asks for any run but the machine's.
+`--pin` fixes the machine's entry ticks and types as well, and names the rules that refuse them.
+
+| Door | Model | Result |
+|---|---|---|
+| routed 2x2 (8x4, volume 32), 58 actions, 114 entries; two spare entries in every cell | 73 k booleans, 37 k linear | the machine's run, 3.5 s; no other run (infeasible), 3.1 s |
+| `door_3x3_plane` (volume 81), 248 actions, 368 entries, `lmax` 3 | 1.1 M booleans, 4.2 M clauses, 0.37 M linear | admitted with the machine's entries pinned (16 s of search): the same run. With only the design pinned: no answer in 100 s |
+| the 72-volume 3x3 (`sketches/door/v2/door_3x3_v2_g72`), 308 actions, 456 entries, `lmax` 3 | 2.7 M booleans before the read rewrite | admitted with the machine's entries pinned (61 s): the same run |
+
+Note blocks are placed with their settled instruments in all three (as placed in the specs, harp, the first cycle
+re-reads them: 2, 4 and 2 instrument changes, which this encoding refuses). The 3x3 rows show the encoding's weak
+point: ranks inside a tick are free integers, so a pinned design is not settled by propagation as a tick machine's
+is, and a cell that blocks pass through (25 entries) is compared with every entry near it.

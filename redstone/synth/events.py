@@ -31,6 +31,21 @@ def code(stage, dist=0, d=0, c2=0):
     return stage << 12 | dist << 8 | d << 4 | c2
 
 
+class Gates(Circuit):
+    """A Circuit whose AND gates are kept as gates, not clauses: CP-SAT takes each as two constraints."""
+
+    def and_(self, xs):
+        key = tuple(sorted(set(xs)))
+        if len(key) == 1:
+            return key[0]
+        got = self._and.get(key)
+        if got is None:
+            if any(-x in key for x in key):
+                return False
+            got = self._and[key] = self.var()
+        return got
+
+
 class Model:
     def __init__(self, W, H, allowed, K, rise, fall, end, lmax=1, R=16, groups=False):
         self.W, self.H, self.allowed, self.K = W, H, allowed, K
@@ -39,7 +54,7 @@ class Model:
         self.POSMAX = (end + 1) * self.TP
         self.box = [(x, y) for y in range(1, H + 1) for x in range(1, W + 1)]
         self.inbox = set(self.box)
-        self.c = use(Circuit())
+        self.c = use(Gates())
         self.ints, self.lins, self.groups, self.use_groups = [], [], {}, groups
         self.memo = {}
         self.count = {}
@@ -898,6 +913,9 @@ class Model:
         false = m.NewConstant(0)
         for cl in self.c.clauses:
             m.AddBoolOr([self._lit(x) for x in cl] or [false])
+        for key, v in self.c._and.items():
+            m.AddBoolAnd([self._lit(x) for x in key]).OnlyEnforceIf(self._lit(v))
+            m.AddBoolOr([self._lit(v)] + [self._lit(-x) for x in key])
         self.c.clauses = []
         self.c._and.clear()
         self.memo.clear()
