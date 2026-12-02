@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "claudestone_bridge",
+  "version": "${version}",
+  "name": "Claudestone client bridge",
+  "description": "Drives the client from 127.0.0.1 with line-delimited JSON commands, for filming.",
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": { "client": ["claudestone.bridge.Bridge"] },
+  "depends": { "fabricloader": ">=0.20.0", "minecraft": "26.3" },
+  "suggests": { "replaymod": "*" }
+}
