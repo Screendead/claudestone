@@ -50,8 +50,11 @@ acts, none may be rejected, and the final test must accept.
 | `door_3x3_plane` (9x9, volume 81) | 49 | 49 | admitted, 5.6 s |
 | 72-volume 3x3 (`door_3x3_v2_g72`, branch `door-3x3-v2`) | 50 | 48 | admitted, 6.3 s; two in-plane frame blocks never act |
 
-Alphabet: the probe's 57 states plus the door's own (58 or 59). The goal was the reference goal; the doors were
-not replayed against the door goal.
+Alphabet: the probe's 57 states plus the door's own (58 or 59). The goal was the reference goal. With every cell
+pinned the door goal accepts all three as well (routed 2x2 at 20/20, `door_3x3_plane` at 36/34, the 72-volume
+door at 50/48). This admission is for search 1 only. Search 2 below does not reach the routed 2x2: with its 18
+mechanism cells free it has no move at the root (176,656 runs), so a door it fails to find may still exist in
+its box.
 
 **As a search it is too wide.** A node has 60 to 240 options. Best-first on (first failing tick, cells changed)
 found one of four k=8 refills in 20,000 nodes (300,000 to 500,000 runs each), and 18,000 of those nodes were
@@ -84,10 +87,11 @@ Every candidate of every move is judged by the simulator, so a block that does t
 placement satisfies two needs (one conductor firing a piston directly and the one under it through
 quasi-connectivity; one observer line feeding both sides).
 
-**Refill (gate 2).** `door_3x3_plane`, k of its 49 mechanism cells emptied by the probe's own draw (seed 1),
-alphabet 58, 6 threads on the laptop, stopped at 420 s. Every answer was run on the in-memory game with the
-probe's own test (`game/run.sh probe ... --eval`, the doorway equal to the door's on every tick of two cycles):
-all three work.
+**Refill (gate 2).** `door_3x3_plane`, k of its 49 in-plane mechanism cells emptied, chosen by the probe's
+generator (seed 1) over that pool (the probe's own pool is 82 slots: it also empties hallway walls and door
+blocks), alphabet 58, 6 threads on the laptop, stopped at 420 s. Every answer was run on the in-memory game
+with the probe's own test (`game/run.sh probe ... --eval`, the doorway equal to the door's on every tick of two
+cycles): all three work, and the same eight cells left empty differ at tick 9.
 
 | k | Draw | Result | Nodes | Runs | Seconds |
 |---|---|---|---|---|---|
@@ -100,9 +104,10 @@ all three work.
 | 32 | 0 | stopped at 420 s | | | |
 | 32 | 1 | no move left | 5 | 816,542 | 73 |
 
-A wider fan (40 children a node instead of 6) changes none of the failures. For comparison,
-`door_synthesis.md` refilled one k=8 draw in 196 s on a 13.6 M variable instance at 17 to 19 GB and failed at
-16; these runs hold a few megabytes.
+A wider fan (40 children a node instead of 6) changes none of the failures. Peak memory: 0.73 GB for k=32
+draw 1 (a move's candidates are all kept until the batch has run), 90 MB for the 8x3 box below. For
+comparison, `door_synthesis.md` refilled one k=8 draw in 196 s on a 13.6 M variable instance at 17 to 19 GB and
+failed at 16.
 
 **A 2x2 from an empty box (gate 3, in part).** `python -m scripts.compose box 8 3 --door 4,0,2,2 --reader 0,2`
 places the four door blocks, the hallway's walls and the input observer in an otherwise empty 8x3 plane (19 free
@@ -125,16 +130,18 @@ other by quasi-connectivity; two observers each observe and power two pistons.
 
 What "from an empty box" does not cover: the box size, the doorway's place and the input's place were given,
 and they were chosen after a hand design in that same box (`I<N<<<<K` over `..E.QQ.X` twice, also 24, also
-passing on the game), which the search did not reproduce. A sweep of every box, doorway place and input place
-of areas 21 and 22 and of every 8x3 placement (354 cases, one single-threaded search each, 400 s at most) runs
-on the desktop as job `synth_compose_sweep2`; its log shows which placements give a door.
+passing on the game), which the search did not reproduce. No other box, doorway place or input place has a
+result yet (`python -m scripts.compose sweep` stages them all for the desktop).
 
 ## What does not work yet
 
-- **k=16 and k=32.** The move set is the limit, not the search size: a node with no move is a need that no
-  single move meets, and the runs end after 3 to 23 nodes. One such need is known: the two-piston stack under
-  the 3x3's centre column takes two pulses on one piston before anything shows in the doorway, and a poke is
-  one pulse. The others were not diagnosed.
+- **k=16 and k=32, and two of five draws at k=8.** The move set is the limit, not the search size: a node with
+  no move is a need that no single move meets, and the runs end after 3 to 23 nodes. Both failing k=8 draws
+  emptied the lower piston of the two-piston stack under the centre column (4,2) together with observers of
+  the line that feeds it, and both stop at the first doorway tick that depends on the stack (19 and 21). A move
+  is kept only if the doorway gets further, one poke at a time; that piston's first pulse shows nothing in the
+  doorway until a later one lands (journal 10: the lower piston takes two pulses or one long one). This reading
+  fits both dead ends and was not confirmed by a move that fixes them. The k=16 and k=32 dead ends were not read.
 - **No bound.** Search 2 is not complete (moves are bounded in reach and in how many blocks they place at once),
   so running out of moves says nothing about the game. Search 1 is complete for designs that can be built one
   acting block at a time, short of two blocks that only act together and are not a conductor and its feed; no
