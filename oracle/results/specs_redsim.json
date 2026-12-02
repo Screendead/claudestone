@@ -1,0 +1,162 @@
+{
+ "water_spread_rules::a source spreads one cell per 5 ticks down to level 7": {
+  "same": true,
+  "frames": 58,
+  "cells": 660
+ },
+ "water_spread_rules::the flow dries back when the source goes": {
+  "same": true,
+  "frames": 103,
+  "cells": 660
+ },
+ "water_spread_rules::two sources make a third between them on a solid floor": {
+  "same": true,
+  "frames": 28,
+  "cells": 660
+ },
+ "water_spread_rules::no new source between two over a hole": {
+  "same": true,
+  "frames": 33,
+  "cells": 660
+ },
+ "water_spread_rules::flow heads only for the nearest drop": {
+  "same": true,
+  "frames": 43,
+  "cells": 660
+ },
+ "water_washes_redstone::water washes dust and the lamp goes out": {
+  "same": true,
+  "frames": 43,
+  "cells": 650
+ },
+ "water_washes_redstone::water washes a repeater and the lamp goes out": {
+  "same": true,
+  "frames": 45,
+  "cells": 650
+ },
+ "water_washes_redstone::water washes a torch and the lamp goes out": {
+  "same": true,
+  "frames": 43,
+  "cells": 650
+ },
+ "waterlogged_slab_trapdoor_flow::a waterlogged bottom slab spreads to its sides": {
+  "skip": "escaped at tick 25",
+  "frames": 43,
+  "cells": 676
+ },
+ "waterlogged_slab_trapdoor_flow::a waterlogged top slab spreads to its sides": {
+  "skip": "escaped at tick 25",
+  "frames": 43,
+  "cells": 676
+ },
+ "waterlogged_slab_trapdoor_flow::flowing water stops at a dry slab and never waterlogs it": {
+  "skip": "escaped at tick 25",
+  "frames": 53,
+  "cells": 676
+ },
+ "waterlogged_slab_trapdoor_flow::a waterlogged trapdoor leaks sideways until power opens it": {
+  "skip": "escaped at tick 25",
+  "frames": 83,
+  "cells": 676
+ },
+ "lava_meets_water::lava spreads one cell per 30 ticks": {
+  "same": true,
+  "frames": 213,
+  "cells": 715
+ },
+ "lava_meets_water::water reaching a lava source makes obsidian": {
+  "same": true,
+  "frames": 73,
+  "cells": 715
+ },
+ "lava_meets_water::lava flowing beside water makes cobblestone": {
+  "same": true,
+  "frames": 133,
+  "cells": 715
+ },
+ "lava_meets_water::lava falling onto water makes stone": {
+  "same": true,
+  "frames": 153,
+  "cells": 858
+ },
+ "cauldron_comparator_levels::levels read directly and through a block": {
+  "same": true,
+  "frames": 63,
+  "cells": 224
+ },
+ "dispenser_buckets::a water bucket places a source and the empty bucket takes it back": {
+  "same": true,
+  "frames": 69,
+  "cells": 572
+ },
+ "dispenser_buckets::a water bucket waterlogs a slab and the empty bucket dries it": {
+  "same": true,
+  "frames": 69,
+  "cells": 572
+ },
+ "dispenser_buckets::a lava bucket places a source and the empty bucket takes it back": {
+  "same": true,
+  "frames": 99,
+  "cells": 572
+ },
+ "dispenser_buckets::a powder snow bucket places powder snow and the empty bucket takes it back": {
+  "same": true,
+  "frames": 39,
+  "cells": 572
+ },
+ "piston_water_interactions::a pushed block destroys a water source": {
+  "same": true,
+  "frames": 75,
+  "cells": 572
+ },
+ "piston_water_interactions::a pushed waterlogged slab lands dry": {
+  "same": true,
+  "frames": 75,
+  "cells": 572
+ },
+ "piston_water_interactions::a pulled block lets the water through": {
+  "same": true,
+  "frames": 75,
+  "cells": 572
+ },
+ "bubble_column_rules::soul sand makes an upward column": {
+  "same": true,
+  "frames": 45,
+  "cells": 462
+ },
+ "bubble_column_rules::magma makes a downward column": {
+  "same": true,
+  "frames": 45,
+  "cells": 462
+ },
+ "bubble_column_rules::the column turns back to water without its soul sand": {
+  "same": true,
+  "frames": 65,
+  "cells": 462
+ },
+ "bubble_column_rules::flowing water hosts no column": {
+  "same": true,
+  "frames": 45,
+  "cells": 462
+ },
+ "sponge_absorbs_water::a placed sponge takes the pool and dries the slab": {
+  "same": true,
+  "frames": 55,
+  "cells": 572
+ },
+ "sponge_absorbs_water::a sponge absorbs water that flows up to it": {
+  "same": true,
+  "frames": 55,
+  "cells": 572
+ },
+ "concrete_powder_hardens::flowing water hardens powder at its side": {
+  "same": true,
+  "frames": 45,
+  "cells": 450
+ },
+ "concrete_powder_hardens::water under the powder does not harden it": {
+  "same": true,
+  "frames": 55,
+  "cells": 450
+ }
+}

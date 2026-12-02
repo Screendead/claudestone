@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import redsim  # noqa: E402
-from simrig import SimRig, Unsupported as SimUnsupported  # noqa: E402
+from simrig import FLOOR, FLOOR_REACH, FLOOR_Y, SimRig, Unsupported as SimUnsupported  # noqa: E402
 from redstone.oracle import pack, states  # noqa: E402
 from redstone.oracle.diff import Unsupported  # noqa: E402
 
@@ -51,11 +51,17 @@ def run(case: dict) -> list[dict]:
             raise Unsupported(f"input block not ported: {state}")
         inputs.setdefault(tick, []).append(((origin[0] + x, origin[1] + y, origin[2] + z), state, strict))
     names: dict[int, str] = {}
+    lo, hi = pack.world_box(case)
+    if lo[1] <= FLOOR_Y + 1:
+        # The world's floor under a box on the surface: fluids reach past the case's own blocks.
+        for x in range(lo[0] - FLOOR_REACH, hi[0] + FLOOR_REACH + 1):
+            for z in range(lo[2] - FLOOR_REACH, hi[2] + FLOOR_REACH + 1):
+                for y in (FLOOR_Y - 1, FLOOR_Y):
+                    sim.setblock((x, y, z), FLOOR, True)
     try:
         for command in pack.build_of(case).to_commands(case.get("place", "strict")):
             rig._local(command)
         frames = []
-        lo, hi = pack.world_box(case)
         for k in range(case["ticks"] + 1):
             ids = sim.region(lo, hi)
             frame = {}

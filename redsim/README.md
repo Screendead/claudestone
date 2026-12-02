@@ -82,9 +82,9 @@ run against the real classes).
   `redstone.spec.run` drives.
 - `jvm/Oracle.java`: ground truth from the real classes (hash orders; per-state properties;
   `fluids`: per-state fluid tables).
-- `py/oracle_subject.py`, `py/oracle_fuzz.py`: redsim as a subject of the differential harness,
-  judged on the laptop against traces fetched from a Docker satellite (the `fluids` profile of
-  redstone/oracle/generate.py walls each case in obsidian).
+- `py/oracle_specs.py`: library spec tests as differential-harness cases (every cell of the box on
+  every tick), judged with `py/oracle_subject.py`. The `fluids` profile of
+  redstone/oracle/generate.py walls each case in obsidian so its water stays in its box.
 - `tools/expand_checks.py`: turns a spec test's waits into a check of every cell that changes,
   in the tick before and the tick it changes, from redsim's prediction, for the server to judge.
 
@@ -102,7 +102,8 @@ run against the real classes).
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
     (cd py && REDSIM_PLOT=mechanics_6 ../../.venv/bin/python run_specs.py <spec>...)   # traces taken with REDSTONE_PLOT=mechanics_6
-    (cd py && ../../.venv/bin/python oracle_fuzz.py --sats dsat2 --seed N --count N --profile fluids)
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --profile fluids --sats dsat2)
+    (cd py && ../../.venv/bin/python oracle_specs.py --sats dsat2 <spec>...)
     (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --sats dsat4)   # inputs profile against a dsat
     (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 1000 --profile actuators --sats dsat5)
 
