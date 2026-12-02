@@ -695,7 +695,16 @@ impl Cont {
                         inv_mut(level, b).items[i] = s;
                         set_changed_be(level, b);
                     }
-                    InvKind::Brewing | InvKind::Bookshelf | InvKind::Jukebox | InvKind::Lectern => {
+                    InvKind::Bookshelf => {
+                        // ChiseledBookShelfBlockEntity.setItem: books only; an empty stack removes.
+                        if !s.is_empty() && tag(s.item, 1) {
+                            inv_mut(level, b).items[i] = s;
+                            bookshelf_update_state(level, b, i);
+                        } else if s.is_empty() {
+                            self.remove_item(level, slot, 1);
+                        }
+                    }
+                    InvKind::Brewing | InvKind::Jukebox | InvKind::Lectern => {
                         unimplemented!("items moved into or out of a {kind:?}")
                     }
                 }
@@ -716,6 +725,15 @@ impl Cont {
             _ => {
                 let (b, i) = self.locate(level, slot);
                 let kind = inv_ref(level, b).kind;
+                if kind == InvKind::Bookshelf {
+                    // The whole stack, unsplit, whatever the count.
+                    let taken = inv_ref(level, b).items[i];
+                    inv_mut(level, b).items[i] = Stack::EMPTY;
+                    if !taken.is_empty() {
+                        bookshelf_update_state(level, b, i);
+                    }
+                    return taken;
+                }
                 let x = &mut inv_mut(level, b).items[i];
                 if x.is_empty() || count <= 0 {
                     return Stack::EMPTY;
@@ -803,6 +821,12 @@ impl Cont {
                         }
                     })
             }
+            Some(InvKind::Bookshelf) => {
+                let Cont::Be(b) = *self else { unreachable!() };
+                let cur = inv_ref(level, b).items[slot];
+                !s.is_empty() && tag(s.item, 1) && (cur.is_empty() || cur.count < 1)
+            }
+            Some(InvKind::Jukebox | InvKind::Brewing) => unimplemented!("items moved into a jukebox or brewing stand"),
             Some(InvKind::Furnace) => match slot {
                 2 => false,
                 1 => unimplemented!("a furnace's fuel slot filled by a hopper (fuel values are not ported)"),
@@ -838,6 +862,22 @@ impl Cont {
     fn changed_flag(&self) -> bool {
         matches!(*self, Cont::ComposterIn(_, _, _, true) | Cont::ComposterOut(_, _, _, true))
     }
+}
+
+/// ChiseledBookShelfBlockEntity.updateState: the last slot, then the occupied slots as states.
+fn bookshelf_update_state(level: &mut Level, be: usize, slot: usize) {
+    inv_mut(level, be).last_slot = slot as i32;
+    let (pos, mut state) = (level.be_arena[be].pos, level.be_arena[be].state);
+    for n in 0..6 {
+        let occupied = !inv_ref(level, be).items[n].is_empty();
+        state = state.set_bool(&format!("slot_{n}_occupied"), occupied);
+    }
+    level.set_block_and_update(pos, state);
+}
+
+/// ChiseledBookShelfBlockEntity.canTakeItem: the hopper has an empty slot or room in a stack of it.
+fn bookshelf_can_take(level: &Level, hopper: usize, s: Stack) -> bool {
+    inv_ref(level, hopper).items.iter().any(|t| t.is_empty() || t.same_item(s) && t.count + s.count <= 99.min(t.max()))
 }
 
 /// ItemStack.split.
@@ -1044,8 +1084,11 @@ fn suck(level: &mut Level, me: &Cont, pos: BlockPos) -> bool {
         if st.is_empty() {
             continue;
         }
-        if matches!(source.kind(level), Some(InvKind::Bookshelf | InvKind::Jukebox)) {
-            unimplemented!("a hopper under a bookshelf or jukebox"); // their canTakeItem
+        if matches!(source.kind(level), Some(InvKind::Jukebox)) {
+            unimplemented!("a hopper under a jukebox");
+        }
+        if source.kind(level) == Some(InvKind::Bookshelf) && !bookshelf_can_take(level, hb, st) {
+            continue;
         }
         if !source.worldly(level) || source.can_take_through_face(level, slot, st, Direction::Down) {
             let original = st.count;
@@ -1113,6 +1156,26 @@ pub fn dispenser_set(level: &mut Level, be: usize, slot: usize, s: Stack) {
     Cont::Be(be).set_item(level, slot, s);
 }
 
+/// `item replace block <pos> container.<slot> with <item> <count>`: Container.setItem, with the
+/// block entity's own side effects (a hopper's or a pot's update no comparator).
+pub fn item_replace(level: &mut Level, pos: BlockPos, slot: usize, item: &str, count: i32) -> Result<(), String> {
+    let be = level.get_block_entity(pos).ok_or("not a container")?;
+    let kind = level.be_arena[be].inv.as_ref().map(|i| i.kind).ok_or("not a container")?;
+    if kind == InvKind::Lectern {
+        return Err("not a container".into());
+    }
+    let id = item_id(item).ok_or_else(|| format!("unknown item {item}"))?;
+    if id != 0 && (count < 1 || count > ITEMS[id as usize].1 as i32) {
+        return Err(format!("{count} {item}: a count outside 1..max stack is not modelled"));
+    }
+    if slot >= inv_ref(level, be).items.len() {
+        return Err("no such slot".into());
+    }
+    let s = if id == 0 { Stack::EMPTY } else { Stack { item: id, count } };
+    Cont::Be(be).set_item(level, slot, s);
+    Ok(())
+}
+
 /// CrafterBlock.neighborChanged.
 pub fn crafter_neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos) {
     let should = level.has_neighbor_signal(pos);
@@ -1155,9 +1218,16 @@ pub fn tick(level: &mut Level, be: usize, pos: BlockPos, state: BlockState) {
     match inv_ref(level, be).kind {
         InvKind::Hopper => hopper_tick(level, be, pos, state),
         InvKind::Furnace => {
+            // AbstractFurnaceBlockEntity.serverTick does nothing a block sees while unlit, unless
+            // it has fuel and an ingredient of one of its own recipes.
             let i = inv_ref(level, be);
-            if i.lit > 0 || !i.items[0].is_empty() && !i.items[1].is_empty() {
-                unimplemented!("a furnace burning or with fuel and an ingredient (recipes are not ported)");
+            let own = match state.block().name() {
+                "blast_furnace" => 16,
+                "smoker" => 32,
+                _ => 8,
+            };
+            if i.lit > 0 || !i.items[0].is_empty() && !i.items[1].is_empty() && tag(i.items[0].item, own) {
+                unimplemented!("a furnace burning, or with fuel and something it cooks (fuel values are not ported)");
             }
         }
         InvKind::Brewing => {

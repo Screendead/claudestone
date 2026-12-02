@@ -37,6 +37,12 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     let roots = ts.is(kinds().mangrove_roots);
     let wet = roots && ts.get_bool("waterlogged");
     let item = super::inventory::item_name(stack.item);
+    if item.ends_with("shulker_box") || item == "glowstone" {
+        let left = if item == "glowstone" { charge_anchor(level, target, ts, stack) } else { place_shulker_box(level, state, target, ts, stack) };
+        let be = level.get_block_entity(pos).expect("dispenser block entity");
+        super::inventory::dispenser_set(level, be, slot, left);
+        return;
+    }
     let new_item = match item {
         "water_bucket" if stack.count == 1 && roots && !wet => {
             // SimpleWaterloggedBlock.placeLiquid; its fluid tick is not modelled (module comment).
@@ -54,6 +60,42 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     let be = level.get_block_entity(pos).expect("dispenser block entity");
     let id = super::inventory::item_id(new_item).unwrap();
     super::inventory::dispenser_set(level, be, slot, super::inventory::Stack { item: id, count: 1 });
+}
+
+/// The glowstone behaviour (DispenseItemBehavior.bootStrap): charge a respawn anchor below 4.
+fn charge_anchor(level: &mut Level, target: BlockPos, ts: BlockState, mut stack: super::inventory::Stack) -> super::inventory::Stack {
+    if ts.block().name() != "respawn_anchor" {
+        unimplemented!("dispensing glowstone as an item entity");
+    }
+    let c = ts.get_int("charges");
+    if c != 4 {
+        level.set_block_and_update(target, ts.set("charges", &(c + 1).to_string())); // RespawnAnchorBlock.charge
+        stack.count -= 1;
+    }
+    stack
+}
+
+/// ShulkerBoxDispenseBehavior: BlockItem.place with a DirectionalPlaceContext. Of the blocks
+/// ported, only air is replaceable (Blocks.java), and there are no entities to obstruct it.
+fn place_shulker_box(level: &mut Level, dispenser: BlockState, target: BlockPos, ts: BlockState, mut stack: super::inventory::Stack) -> super::inventory::Stack {
+    if !ts.is_air() {
+        return stack; // canPlace fails: setSuccess(false)
+    }
+    let facing = dispenser.get_dir("facing");
+    let face = if level.get_block_state(target.below()).is_air() { facing } else { Direction::Up };
+    let block = crate::state::Block::by_name(super::inventory::item_name(stack.item)).expect("shulker box block");
+    let state = block.default_state().set("facing", face.name());
+    if !level.set_block_flags(target, state, 11) {
+        return stack;
+    }
+    if level.get_block_state(target).is(block) {
+        // updateBlockEntityComponents: the item's empty container copied in, then setChanged.
+        if let Some(be) = level.get_block_entity(target) {
+            super::inventory::set_changed_be(level, be);
+        }
+    }
+    stack.count -= 1;
+    stack
 }
 
 pub fn composter_on_place(level: &mut Level, state: BlockState, pos: BlockPos) {

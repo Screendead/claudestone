@@ -224,6 +224,14 @@ fn number(w: &str) -> Option<Value> {
     }
 }
 
+fn key(k: &str) -> String {
+    if !k.is_empty() && k.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-.+".contains(&c)) {
+        k.to_string()
+    } else {
+        format!("\"{}\"", k.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+}
+
 /// SNBT for a value, in the order given; the harness reads it back with its own parser.
 pub fn to_snbt(v: &Value) -> String {
     match v {
@@ -235,7 +243,7 @@ pub fn to_snbt(v: &Value) -> String {
         Value::Double(x) => format!("{x}d"),
         Value::Str(s) => format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")),
         Value::List(xs) => format!("[{}]", xs.iter().map(to_snbt).collect::<Vec<_>>().join(", ")),
-        Value::Compound(kv) => format!("{{{}}}", kv.iter().map(|(k, x)| format!("{k}: {}", to_snbt(x))).collect::<Vec<_>>().join(", ")),
+        Value::Compound(kv) => format!("{{{}}}", kv.iter().map(|(k, x)| format!("{}: {}", key(k), to_snbt(x))).collect::<Vec<_>>().join(", ")),
         Value::ByteArray(xs) => format!("[B; {}]", xs.iter().map(|x| format!("{x}B")).collect::<Vec<_>>().join(", ")),
         Value::IntArray(xs) => format!("[I; {}]", xs.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")),
         Value::LongArray(xs) => format!("[L; {}]", xs.iter().map(|x| format!("{x}L")).collect::<Vec<_>>().join(", ")),

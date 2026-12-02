@@ -1,0 +1,256 @@
+name: container_signal_dispenser
+description: 'A comparator reads a dispenser by getRedstoneSignalFromContainer, the fewest 64-, 16- and 1-stackable items that give each strength, as placed and as `data merge` changes them; no fill gives 1-stackable 1, 1-stackable 3, 1-stackable 6, 1-stackable 9, 1-stackable 12, 1-stackable 14.'
+traits: [analog, container_based, comparator_based, pistonless, entityless, flat, silent]
+palette:
+  '.': 'air'
+  '=': 'smooth_stone'
+  c: 'comparator[facing=west]'
+  '-': 'redstone_wire'
+  α: 'dispenser[facing=up]{Items:[]}'
+  β: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:1}]}'
+  γ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:42}]}'
+  δ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:19}]}'
+  ε: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:60}]}'
+  ζ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:37}]}'
+  η: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:14}]}'
+  θ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:55}]}'
+  ι: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:32}]}'
+  κ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:10}]}'
+  λ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:51}]}'
+  μ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:28}]}'
+  ν: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:5}]}'
+  ξ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:46}]}'
+  ο: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:64},{Slot:8b,id:"minecraft:redstone",count:23}]}'
+  π: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:64},{Slot:8b,id:"minecraft:redstone",count:64}]}'
+  ρ: 'dispenser[facing=up]{Items:[]}'
+  ς: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:1}]}'
+  σ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:11}]}'
+  τ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:5}]}'
+  υ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:15}]}'
+  φ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:10}]}'
+  χ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:4}]}'
+  ψ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:14}]}'
+  ω: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:16},{Slot:4b,id:"minecraft:ender_pearl",count:8}]}'
+  Α: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:16},{Slot:4b,id:"minecraft:ender_pearl",count:16},{Slot:5b,id:"minecraft:ender_pearl",count:3}]}'
+  Β: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:16},{Slot:4b,id:"minecraft:ender_pearl",count:16},{Slot:5b,id:"minecraft:ender_pearl",count:13}]}'
+  Γ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:16},{Slot:4b,id:"minecraft:ender_pearl",count:16},{Slot:5b,id:"minecraft:ender_pearl",count:16},{Slot:6b,id:"minecraft:ender_pearl",count:7}]}'
+  Δ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:16},{Slot:4b,id:"minecraft:ender_pearl",count:16},{Slot:5b,id:"minecraft:ender_pearl",count:16},{Slot:6b,id:"minecraft:ender_pearl",count:16},{Slot:7b,id:"minecraft:ender_pearl",count:2}]}'
+  Ε: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:16},{Slot:4b,id:"minecraft:ender_pearl",count:16},{Slot:5b,id:"minecraft:ender_pearl",count:16},{Slot:6b,id:"minecraft:ender_pearl",count:16},{Slot:7b,id:"minecraft:ender_pearl",count:12}]}'
+  Ζ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:16},{Slot:4b,id:"minecraft:ender_pearl",count:16},{Slot:5b,id:"minecraft:ender_pearl",count:16},{Slot:6b,id:"minecraft:ender_pearl",count:16},{Slot:7b,id:"minecraft:ender_pearl",count:16},{Slot:8b,id:"minecraft:ender_pearl",count:6}]}'
+  Η: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:16},{Slot:1b,id:"minecraft:ender_pearl",count:16},{Slot:2b,id:"minecraft:ender_pearl",count:16},{Slot:3b,id:"minecraft:ender_pearl",count:16},{Slot:4b,id:"minecraft:ender_pearl",count:16},{Slot:5b,id:"minecraft:ender_pearl",count:16},{Slot:6b,id:"minecraft:ender_pearl",count:16},{Slot:7b,id:"minecraft:ender_pearl",count:16},{Slot:8b,id:"minecraft:ender_pearl",count:16}]}'
+  Θ: 'dispenser[facing=up]{Items:[]}'
+  Ι: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1}]}'
+  Κ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:1b,id:"minecraft:diamond_sword",count:1}]}'
+  Λ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:1b,id:"minecraft:diamond_sword",count:1},{Slot:2b,id:"minecraft:diamond_sword",count:1}]}'
+  Μ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:1b,id:"minecraft:diamond_sword",count:1},{Slot:2b,id:"minecraft:diamond_sword",count:1},{Slot:3b,id:"minecraft:diamond_sword",count:1}]}'
+  Ν: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:1b,id:"minecraft:diamond_sword",count:1},{Slot:2b,id:"minecraft:diamond_sword",count:1},{Slot:3b,id:"minecraft:diamond_sword",count:1},{Slot:4b,id:"minecraft:diamond_sword",count:1}]}'
+  Ξ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:1b,id:"minecraft:diamond_sword",count:1},{Slot:2b,id:"minecraft:diamond_sword",count:1},{Slot:3b,id:"minecraft:diamond_sword",count:1},{Slot:4b,id:"minecraft:diamond_sword",count:1},{Slot:5b,id:"minecraft:diamond_sword",count:1}]}'
+  Ο: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:1b,id:"minecraft:diamond_sword",count:1},{Slot:2b,id:"minecraft:diamond_sword",count:1},{Slot:3b,id:"minecraft:diamond_sword",count:1},{Slot:4b,id:"minecraft:diamond_sword",count:1},{Slot:5b,id:"minecraft:diamond_sword",count:1},{Slot:6b,id:"minecraft:diamond_sword",count:1}]}'
+  Π: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:1b,id:"minecraft:diamond_sword",count:1},{Slot:2b,id:"minecraft:diamond_sword",count:1},{Slot:3b,id:"minecraft:diamond_sword",count:1},{Slot:4b,id:"minecraft:diamond_sword",count:1},{Slot:5b,id:"minecraft:diamond_sword",count:1},{Slot:6b,id:"minecraft:diamond_sword",count:1},{Slot:7b,id:"minecraft:diamond_sword",count:1}]}'
+  Ρ: 'dispenser[facing=up]{Items:[{Slot:0b,id:"minecraft:diamond_sword",count:1},{Slot:1b,id:"minecraft:diamond_sword",count:1},{Slot:2b,id:"minecraft:diamond_sword",count:1},{Slot:3b,id:"minecraft:diamond_sword",count:1},{Slot:4b,id:"minecraft:diamond_sword",count:1},{Slot:5b,id:"minecraft:diamond_sword",count:1},{Slot:6b,id:"minecraft:diamond_sword",count:1},{Slot:7b,id:"minecraft:diamond_sword",count:1},{Slot:8b,id:"minecraft:diamond_sword",count:1}]}'
+layers:
+  0: |
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+    ============
+  1: |
+    αc-.ρc-.Θc-.
+    ............
+    βc-.ςc-.....
+    ............
+    γc-.σc-.Ιc-.
+    ............
+    δc-.τc-.....
+    ............
+    εc-.υc-.Κc-.
+    ............
+    ζc-.φc-.Λc-.
+    ............
+    ηc-.χc-.....
+    ............
+    θc-.ψc-.Μc-.
+    ............
+    ιc-.ωc-.Νc-.
+    ............
+    κc-.Αc-.....
+    ............
+    λc-.Βc-.Ξc-.
+    ............
+    μc-.Γc-.Οc-.
+    ............
+    νc-.Δc-.....
+    ............
+    ξc-.Εc-.Πc-.
+    ............
+    οc-.Ζc-.....
+    ............
+    πc-.Ηc-.Ρc-.
+    ............
+tests:
+- name: placed fills give every reachable strength
+  steps:
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=0]
+  - check: if block ~2 ~1 ~2 redstone_wire[power=1]
+  - check: if block ~2 ~1 ~4 redstone_wire[power=2]
+  - check: if block ~2 ~1 ~6 redstone_wire[power=3]
+  - check: if block ~2 ~1 ~8 redstone_wire[power=4]
+  - check: if block ~2 ~1 ~10 redstone_wire[power=5]
+  - check: if block ~2 ~1 ~12 redstone_wire[power=6]
+  - check: if block ~2 ~1 ~14 redstone_wire[power=7]
+  - check: if block ~2 ~1 ~16 redstone_wire[power=8]
+  - check: if block ~2 ~1 ~18 redstone_wire[power=9]
+  - check: if block ~2 ~1 ~20 redstone_wire[power=10]
+  - check: if block ~2 ~1 ~22 redstone_wire[power=11]
+  - check: if block ~2 ~1 ~24 redstone_wire[power=12]
+  - check: if block ~2 ~1 ~26 redstone_wire[power=13]
+  - check: if block ~2 ~1 ~28 redstone_wire[power=14]
+  - check: if block ~2 ~1 ~30 redstone_wire[power=15]
+  - check: if block ~6 ~1 ~0 redstone_wire[power=0]
+  - check: if block ~6 ~1 ~2 redstone_wire[power=1]
+  - check: if block ~6 ~1 ~4 redstone_wire[power=2]
+  - check: if block ~6 ~1 ~6 redstone_wire[power=3]
+  - check: if block ~6 ~1 ~8 redstone_wire[power=4]
+  - check: if block ~6 ~1 ~10 redstone_wire[power=5]
+  - check: if block ~6 ~1 ~12 redstone_wire[power=6]
+  - check: if block ~6 ~1 ~14 redstone_wire[power=7]
+  - check: if block ~6 ~1 ~16 redstone_wire[power=8]
+  - check: if block ~6 ~1 ~18 redstone_wire[power=9]
+  - check: if block ~6 ~1 ~20 redstone_wire[power=10]
+  - check: if block ~6 ~1 ~22 redstone_wire[power=11]
+  - check: if block ~6 ~1 ~24 redstone_wire[power=12]
+  - check: if block ~6 ~1 ~26 redstone_wire[power=13]
+  - check: if block ~6 ~1 ~28 redstone_wire[power=14]
+  - check: if block ~6 ~1 ~30 redstone_wire[power=15]
+  - check: if block ~10 ~1 ~0 redstone_wire[power=0]
+  - check: if block ~10 ~1 ~4 redstone_wire[power=2]
+  - check: if block ~10 ~1 ~8 redstone_wire[power=4]
+  - check: if block ~10 ~1 ~10 redstone_wire[power=5]
+  - check: if block ~10 ~1 ~14 redstone_wire[power=7]
+  - check: if block ~10 ~1 ~16 redstone_wire[power=8]
+  - check: if block ~10 ~1 ~20 redstone_wire[power=10]
+  - check: if block ~10 ~1 ~22 redstone_wire[power=11]
+  - check: if block ~10 ~1 ~26 redstone_wire[power=13]
+  - check: if block ~10 ~1 ~30 redstone_wire[power=15]
+- name: data merge steps one container up and down
+  steps:
+  - wait: 4
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:1}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=1]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:42}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=2]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:19}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=3]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:60}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=4]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:37}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=5]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:14}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=6]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:55}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=7]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:32}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=8]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:10}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=9]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:51}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=10]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:28}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=11]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:5}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=12]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:46}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=13]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:64},{Slot:8b,id:"minecraft:redstone",count:23}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=14]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:64},{Slot:8b,id:"minecraft:redstone",count:64}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=15]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:64},{Slot:8b,id:"minecraft:redstone",count:23}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=14]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:46}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=13]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:5}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=12]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:28}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=11]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:51}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=10]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:10}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=9]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:32}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=8]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:55}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=7]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:14}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=6]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:37}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=5]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:60}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=4]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:19}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=3]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:42}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=2]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[{Slot:0b,id:"minecraft:redstone",count:1}]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=1]
+  - run: 'data merge block ~0 ~1 ~0 {Items:[]}'
+  - wait: 4
+  - check: if block ~2 ~1 ~0 redstone_wire[power=0]

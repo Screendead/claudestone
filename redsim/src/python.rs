@@ -59,6 +59,21 @@ impl Sim {
         Ok(())
     }
 
+    /// `item replace block <pos> container.<slot> with <item> <count>`.
+    fn item_replace(&mut self, p: (i32, i32, i32), slot: usize, item: &str, count: i32) -> PyResult<()> {
+        crate::blocks::inventory::item_replace(&mut self.level, pos(p), slot, item, count).map_err(PyValueError::new_err)
+    }
+
+    /// Whether a block dropped an item entity (none exist otherwise: what would spawn one is refused).
+    fn items_dropped(&self) -> bool {
+        self.level.items_dropped
+    }
+
+    /// The block_drops gamerule (the differential harness turns it off).
+    fn set_block_drops(&mut self, on: bool) {
+        self.level.block_drops = on;
+    }
+
     /// `clone p p p replace force` of one block onto itself.
     fn clone_self(&mut self, p: (i32, i32, i32)) -> bool {
         clone_self(&mut self.level, pos(p))

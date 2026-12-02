@@ -1,0 +1,154 @@
+name: container_dropper_into_containers
+description: A dropper moves one item a pulse into the container it faces (the slot is chosen at random, so each holds one stack); a shulker box refuses a shulker box, a full chest refuses all, and a furnace below takes it into its input slot.
+traits: [analog, container_based, comparator_based, pistonless, entityless, silent]
+palette:
+  '.': air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  d: {input: d}
+  e: {input: e}
+  f: {input: f}
+  A: 'dropper[facing=east]{Items:[{Slot:4b,id:"minecraft:redstone",count:4}]}'
+  B: 'dropper[facing=east]{Items:[{Slot:0b,id:"minecraft:ender_pearl",count:3}]}'
+  D: 'dropper[facing=east]{Items:[{Slot:8b,id:"minecraft:white_shulker_box",count:1}]}'
+  E: 'dropper[facing=east]{Items:[{Slot:2b,id:"minecraft:redstone",count:2}]}'
+  F: 'dropper[facing=down]{Items:[{Slot:1b,id:"minecraft:redstone",count:3}]}'
+  C: chest[facing=west]
+  H: hopper[facing=down]
+  X: white_shulker_box[facing=up]
+  Y: 'chest[facing=west]{Items:[{Slot:0b,id:"minecraft:redstone",count:64},{Slot:1b,id:"minecraft:redstone",count:64},{Slot:2b,id:"minecraft:redstone",count:64},{Slot:3b,id:"minecraft:redstone",count:64},{Slot:4b,id:"minecraft:redstone",count:64},{Slot:5b,id:"minecraft:redstone",count:64},{Slot:6b,id:"minecraft:redstone",count:64},{Slot:7b,id:"minecraft:redstone",count:64},{Slot:8b,id:"minecraft:redstone",count:64},{Slot:9b,id:"minecraft:redstone",count:64},{Slot:10b,id:"minecraft:redstone",count:64},{Slot:11b,id:"minecraft:redstone",count:64},{Slot:12b,id:"minecraft:redstone",count:64},{Slot:13b,id:"minecraft:redstone",count:64},{Slot:14b,id:"minecraft:redstone",count:64},{Slot:15b,id:"minecraft:redstone",count:64},{Slot:16b,id:"minecraft:redstone",count:64},{Slot:17b,id:"minecraft:redstone",count:64},{Slot:18b,id:"minecraft:redstone",count:64},{Slot:19b,id:"minecraft:redstone",count:64},{Slot:20b,id:"minecraft:redstone",count:64},{Slot:21b,id:"minecraft:redstone",count:64},{Slot:22b,id:"minecraft:redstone",count:64},{Slot:23b,id:"minecraft:redstone",count:64},{Slot:24b,id:"minecraft:redstone",count:64},{Slot:25b,id:"minecraft:redstone",count:64},{Slot:26b,id:"minecraft:redstone",count:64}]}'
+  U: furnace[facing=north]
+  c: comparator[facing=west]
+  k: comparator[facing=east]
+  '1': {name: chest, block: redstone_wire}
+  '2': {name: hopper, block: redstone_wire}
+  '3': {name: box, block: redstone_wire}
+  '4': {name: full, block: redstone_wire}
+  '5': {name: furnace, block: redstone_wire}
+  '6': {name: dropbox, block: redstone_wire}
+  '7': {name: dropfull, block: redstone_wire}
+layers:
+  0: |
+    =======
+    .......
+    =======
+    .......
+    =======
+    .......
+    =======
+    .......
+    =======
+  1: |
+    ..aACc1
+    .......
+    ..bBHc2
+    .......
+    .6kDXc3
+    .......
+    .7kEYc4
+    .......
+    ....Uc5
+  2: |
+    .......
+    .......
+    .......
+    .......
+    ...d...
+    .......
+    ...e...
+    .......
+    ....F..
+  3: |
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    .......
+    ....f..
+tests:
+- name: into a chest, one a pulse
+  steps:
+  - drive: {a: 1}
+  - wait: 2
+  - drive: {a: 0}
+  - wait: 8
+  - drive: {a: 1}
+  - wait: 2
+  - drive: {a: 0}
+  - wait: 8
+  - drive: {a: 1}
+  - wait: 2
+  - drive: {a: 0}
+  - wait: 8
+  - drive: {a: 1}
+  - wait: 2
+  - drive: {a: 0}
+  - wait: 8
+  - drive: {a: 1}
+  - wait: 2
+  - drive: {a: 0}
+  - wait: 8
+  - expect_items: {cell: [4, 1, 0], item: redstone, count: 4}
+  - expect_items: {cell: [3, 1, 0], count: 0}
+  - level: {chest: 1}
+- name: into a hopper, which keeps them
+  steps:
+  - drive: {b: 1}
+  - wait: 2
+  - drive: {b: 0}
+  - wait: 8
+  - drive: {b: 1}
+  - wait: 2
+  - drive: {b: 0}
+  - wait: 8
+  - drive: {b: 1}
+  - wait: 2
+  - drive: {b: 0}
+  - wait: 8
+  - expect_items: {cell: [4, 1, 2], item: ender_pearl, count: 3}
+  - level: {hopper: 1}
+- name: a shulker box refuses a shulker box
+  steps:
+  - drive: {d: 1}
+  - wait: 2
+  - drive: {d: 0}
+  - wait: 8
+  - drive: {d: 1}
+  - wait: 2
+  - drive: {d: 0}
+  - wait: 8
+  - expect_items: {cell: [3, 1, 4], count: 1}
+  - expect_items: {cell: [4, 1, 4], count: 0}
+  - level: {box: 0, dropbox: 2}
+- name: a full chest refuses
+  steps:
+  - drive: {e: 1}
+  - wait: 2
+  - drive: {e: 0}
+  - wait: 8
+  - drive: {e: 1}
+  - wait: 2
+  - drive: {e: 0}
+  - wait: 8
+  - expect_items: {cell: [3, 1, 6], count: 2}
+  - level: {full: 15, dropfull: 1}
+- name: a furnace below takes it from the top
+  steps:
+  - drive: {f: 1}
+  - wait: 2
+  - drive: {f: 0}
+  - wait: 8
+  - drive: {f: 1}
+  - wait: 2
+  - drive: {f: 0}
+  - wait: 8
+  - drive: {f: 1}
+  - wait: 2
+  - drive: {f: 0}
+  - wait: 8
+  - expect_items: {cell: [4, 1, 8], item: redstone, slot: 0, count: 3}
+  - level: {furnace: 1}

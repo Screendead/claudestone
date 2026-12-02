@@ -222,7 +222,7 @@ fn move_blocks(level: &mut Level, piston_pos: BlockPos, direction: Direction, ex
     let push_direction = if extending { direction } else { direction.opposite() };
     for &p in to_destroy.iter().rev() {
         let s = level.get_block_state(p);
-        level.items_dropped = true; // dropResources
+        level.items_dropped |= level.block_drops; // dropResources
         level.set_block_flags(p, BlockState::AIR, 18);
         to_update.push(s);
     }

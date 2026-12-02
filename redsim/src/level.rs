@@ -130,6 +130,8 @@ pub struct Level {
     pub cause: Option<Box<crate::cause::CauseLog>>,
     /// Some block dropped item entities, which a hopper could pick up (not modelled).
     pub items_dropped: bool,
+    /// The block_drops gamerule (Block.popResource drops nothing without it).
+    pub block_drops: bool,
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -175,6 +177,7 @@ impl Level {
             torch_toggles: Vec::new(),
             cause: None,
             items_dropped: false,
+            block_drops: true,
         }
     }
 
@@ -424,7 +427,7 @@ impl Level {
         if state.is_air() {
             return false;
         }
-        self.items_dropped |= drop;
+        self.items_dropped |= drop && self.block_drops;
         self.set_block(pos, BlockState::AIR, 3, update_limit)
     }
 

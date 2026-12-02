@@ -14,7 +14,7 @@ from pathlib import Path
 from simrig import SimRig, Unsupported
 
 from redstone import fileformat, library, spec as spec_module  # noqa: E402
-from redstone.plots import MAIN, plot_for  # noqa: E402
+from redstone.plots import MAIN, PLOTS, plot_for  # noqa: E402
 from redstone.harness import BUTTON_TICKS  # noqa: E402,F401
 
 import os
@@ -87,7 +87,8 @@ def main(names):
     for name in names:
         path = library.path_of(name)
         s = fileformat.load(path)
-        plot = plot_for(path) or MAIN  # as the harness builds it: the folder's plot, else main
+        # As the harness builds it: $REDSTONE_PLOT, else the folder's plot, else main.
+        plot = PLOTS[os.environ["REDSTONE_PLOT"]] if "REDSTONE_PLOT" in os.environ else plot_for(path) or MAIN
         for t in s.tests:
             rig = SimRig(plot.origin, plot.size, plot.name)
             real_trace, real_time = server_trace(name, t["name"])

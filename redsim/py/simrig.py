@@ -184,6 +184,17 @@ class SimRig:
                 raise Unsupported(f"command not modelled: {command}")
             n = self.sim.clone(rel(1), rel(4), rel(7), masked, mode, strict)
             return (n is not None), f"Successfully cloned {n} block(s)" if n else "No blocks were cloned"
+        if t[:3] == ["item", "replace", "block"] and t[6].startswith("container.") and t[7] == "with" and len(t) <= 10:
+            if "{" in t[8] or "[" in t[8]:
+                raise Unsupported(f"command not modelled: {command}")
+            x, y, z = rel(3)
+            try:
+                self.sim.item_replace((x, y, z), int(t[6].split(".")[1]), t[8], int(t[9]) if len(t) == 10 else 1)
+            except ValueError as e:
+                if str(e) == "not a container":
+                    return False, f"Target position {x}, {y}, {z} is not a container"
+                raise Unsupported(str(e)) from None
+            return True, f"Replaced a slot at {x}, {y}, {z}"
         if t[0] == "data" and t[2] == "block" and not (t[1] == "get" and t[6:] == ["progress"]):
             return self._data(rel(3), t[1], " ".join(t[6:]), command)
         if t[:2] == ["data", "get"] and t[2] == "block" and t[6:] == ["progress"]:
@@ -192,6 +203,19 @@ class SimRig:
             if v is None:
                 return False, "The target block is not a block entity"
             return True, f"{x}, {y}, {z} has the following block data: {v!r}f"
+        if t[0] == "positioned" and len(t) > 5 and t[4] in ("if", "unless") and t[5] == "entity":
+            t = t[4:]  # only an item selector follows, which needs no position
+        if t[0] in ("if", "unless") and t[1] == "entity" and re.search(r"\btype=(minecraft:)?item\b", t[2]):
+            # No item entity exists unless a block dropped one: whatever else would spawn one is refused.
+            if self.sim.items_dropped():
+                raise Unsupported(f"command not modelled: {command}")
+            if t[0] == "if":
+                return False, "Test failed"
+            if len(t) == 3:
+                return True, "Test passed"
+            if t[3] == "run":
+                return self._local(" ".join(t[4:]))
+            raise Unsupported(f"command not modelled: {command}")
         if t[0] in ("if", "unless"):
             # A chain of `if|unless block <x y z> <predicate>` clauses, optionally then `run ...`.
             i = 0
@@ -301,7 +325,13 @@ class SimRig:
         if data is None:
             if parse_state(block)[0].removeprefix("minecraft:") == "moving_piston":
                 return False
-            raise Unsupported(f"block entity data of {block} is not modelled")
+            tag = self._be(pos)  # BlockPredicateArgument: compareNbt against the entity's data
+            if tag is None:
+                return False
+            try:
+                return nbtpath.subset(nbtpath.parse(nbt), tag)
+            except (nbtpath.PathError, AssertionError, IndexError) as e:
+                raise Unsupported(f"NBT not modelled: {nbt}: {e}") from None
         moved, default, facing, extending, source, progress = data
         name, props = parse_state(moved)
         name = "minecraft:" + name.removeprefix("minecraft:")
@@ -335,6 +365,9 @@ class SimRig:
 
     def level(self, pos) -> int:
         state = self.build.blocks.get(pos, "")
+        if state and parse_state(state)[0].removeprefix("minecraft:") == "comparator":
+            tag = self._be(self._at(pos))  # Rig.level: data get block ... OutputSignal
+            return 0 if tag is None else tag.get("OutputSignal", ("i", 0))[1]
         sig = signal(state) if state else None
         if not sig or sig[1] != "analog":
             raise Unsupported(f"level of {state or 'air'} is not modelled")
