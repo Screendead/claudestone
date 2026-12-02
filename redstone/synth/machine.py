@@ -230,8 +230,9 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
         L = Lay(new, flat)
         out = dict(new)
         u1 = {}
+        nself_norm = {p: [(x + (0,))[:5] for x in v if x[0] is not False] for p, v in nself.items()}
         for p in P:
-            cands = [(x + (0,))[:5] for x in nself.get(p, ()) if x[0] is not False]
+            cands = list(nself_norm.get(p, ()))
             for d in range(4):
                 for x in nem.get(nb(p, opp(d)), ()):
                     if x[0] is not False:
@@ -249,18 +250,20 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             for stage in {k[0] for k in by}:
                 along = [Or(*[x[0] for x in cands if x[1] == stage and x[2] is not None and x[3] == d]) for d in range(4)]
                 forbid("update-geometry", p, And(relevant, MoreThanOne(along)))
-            earlier, pairs, stages = False, [], []
+            earlier, pairs, stages, sels = False, [], [], []
             for k in sorted(by):
                 here = False
                 for (lit, stage, dist, d, sub) in by[k]:
-                    pairs.append((And(lit, Not(earlier), Not(here)), code(stage, d, 0, dist, sub)))
+                    sel = And(lit, Not(earlier), Not(here))
+                    pairs.append((sel, code(stage, d, 0, dist, sub)))
+                    sels.append((stage, sub, d, sel, dist, p if (lit, stage, dist, d, sub) in nself_norm.get(p, ()) else nb(p, opp(d))))
                     here = Or(here, lit)
                 stages.append((k[0], And(here, Not(earlier))))
                 earlier = Or(earlier, here)
-            u1[p] = (earlier, bv_pick(pairs, CB), stages)
+            u1[p] = (earlier, bv_pick(pairs, CB), stages, sels)
         # Note blocks and trapdoors follow their power when updated.
         tog = {}
-        for p, (anyu, _, _) in u1.items():
+        for p, (anyu, _, _, _) in u1.items():
             nt = L.any(p, ("NB", "TD"))
             if nt is False:
                 continue
@@ -295,35 +298,48 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             d, b = L.ins(nb(q, D_))
             forbid("instrument-deep", q, And(isn, deep, Or(Xor(out[q].get("iD", False), d), Xor(out[q].get("iB", False), b))))
         # Observers see a change in the cell they face: the first one in the action's order.
+        seen = {}
+
+        def first_change(w):
+            """(any, shape change first, instrument first, power first, code without the watcher's side)."""
+            if w not in seen:
+                entries = [(stage, 0, lit, code(stage, 0, 0, dist, SHAPES)) for (lit, stage, dist) in sem.get(w, ()) if lit is not False]
+                entries += [(stage, 1, lit, ich[w][1]) for stage, lit in ich[w][2]] if w in ich else []
+                if tog.get(w, False) is not False:
+                    entries += [(stage, 2, And(tog[w], sel), u1[w][1]) for stage, sel in u1[w][2]]
+                entries = sorted([e for e in entries if e[2] is not False], key=lambda e: e[:2])
+                for stage in {e[0] for e in entries}:
+                    here = [Or(*[e[2] for e in entries if e[0] == stage and e[1] == k]) for k in (0, 1, 2)]
+                    forbid("watch-order", w, MoreThanOne([Or(here[0], here[1]), here[2]]))
+                    forbid("watch-order", w, MoreThanOne([e[2] for e in entries if e[0] == stage and e[1] < 2]))
+                earlier, pairs, kinds = False, [], [False, False, False]
+                for (_, k, lit, b_) in entries:
+                    sel = And(lit, Not(earlier))
+                    pairs.append((sel, b_))
+                    kinds[k] = Or(kinds[k], sel)
+                    earlier = Or(earlier, lit)
+                seen[w] = (earlier, kinds, bv_pick(pairs, CB))
+            return seen[w]
+
         for y in P:
             c = out[y]
+            picks = []
             for f in range(4):
                 ky = c.get("O" + DN[f], False)
                 if ky is False:
                     continue
-                w, dw = nb(y, f), opp(f)
-                entries = [(stage, 0, lit, code(stage, dw, 0, dist, SHAPES)) for (lit, stage, dist) in sem.get(w, ()) if lit is not False]
-                if w in ich:
-                    entries += [(stage, 0, lit, with_c2(ich[w][1], 9 + dw)) for stage, lit in ich[w][2]]
-                if tog.get(w, False) is not False:
-                    entries += [(stage, 1, And(tog[w], sel), with_c2(u1[w][1], 5 + dw)) for stage, sel in u1[w][2]]
-                entries = sorted([e for e in entries if e[2] is not False], key=lambda e: e[:2])
-                if not entries:
-                    continue
-                for stage in {e[0] for e in entries}:
-                    kinds = [Or(*[e[2] for e in entries if e[0] == stage and e[1] == k]) for k in (0, 1)]
-                    forbid("watch-order", y, And(ky, kinds[0], kinds[1]))
-                    forbid("watch-order", y, And(ky, MoreThanOne([e[2] for e in entries if e[0] == stage and e[1] == 0])))
-                earlier, pairs = False, []
-                for (_, _, lit, b_) in entries:
-                    pairs.append((And(lit, Not(earlier)), b_))
-                    earlier = Or(earlier, lit)
+                dw = opp(f)
+                anyc, (shape, instr, power), base = first_change(nb(y, f))
                 # Between ticks nothing is drained yet, and the tick falls due one tick sooner.
-                s = And(ky, earlier, Not(c.get("on", False)), Not(c.get("d1", False)), Not(c.get("d0", False)) if between else True)
-                if s is False:
+                s_ = And(ky, anyc, Not(c.get("on", False)), Not(c.get("d1", False)), Not(c.get("d0", False)) if between else True)
+                if s_ is False:
                     continue
+                c2 = [Or(And(instr, x), And(power, z)) for x, z in zip(bv(9 + dw, C2), bv(5 + dw, C2))]
+                side = [Or(x, And(shape, z)) for x, z in zip(base[C2:C2 + DIRB], bv(dw, DIRB))]
+                picks.append((s_, c2 + side + base[C2 + DIRB:]))
+            if picks:
                 c = dict(c)
-                schedule(c, s, key(bv_pick(pairs, CB), slot, tphase), 1 if between else 2)
+                schedule(c, Or(*[x[0] for x in picks]), key(bv_pick(picks, CB), slot, tphase), 1 if between else 2)
                 out[y] = c
         # Pistons and repeaters check their power when updated.
         for p in P:
@@ -332,21 +348,28 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             isrep = any(c.get(k, False) is not False for k in DIODES)
             if not (ispist or isrep):
                 continue
-            a1, b1, _ = u1.get(p, (False, None, None))
-            allc = [(a1, b1)] if a1 is not False else []
+            # Its updates in the action's order: its own, and those a note block beside it
+            # sends when it toggles. (stage, sub, side, lit, code, the cell whose update it is)
+            ups = [(stage, sub, d, sel, code(stage, d, 0, dist, sub), src) for (stage, sub, d, sel, dist, src) in u1.get(p, (0, 0, 0, ()))[3]]
             for d in range(4):
                 m = nb(p, opp(d))
                 t = And(tog.get(m, False), L.b(m, "NB"))
                 if t is not False:
-                    allc.append((t, with_c2(u1[m][1], 1 + d)))
-            if not allc:
+                    ups += [(stage, sub, dm, And(t, sel), code(stage, dm, 1 + d, dist, sub), src) for (stage, sub, dm, sel, dist, src) in u1[m][3]]
+            ups = sorted([u for u in ups if u[3] is not False], key=lambda u: u[:3])
+            if not ups:
                 continue
-            anyu = Or(*[x[0] for x in allc])
+            anyu = Or(*[u[3] for u in ups])
+            for k in {u[:2] for u in ups}:
+                # Two cells of a pushed line updating in one stage are ordered along the line.
+                forbid("check-order", p, MoreThanOne([Or(*[u[3] for u in ups if u[:2] == k and u[5] == src]) for src in {u[5] for u in ups if u[:2] == k}]))
 
             def first_code():
-                # The first of its updates acts; codes order as the bits read as a number.
-                least, _, _ = select_min([(i, lit, b_) for i, (lit, b_) in enumerate(allc)])
-                return bv_pick([(least[i], allc[i][1]) for i in least], CB)
+                earlier, pairs = False, []
+                for u in ups:
+                    pairs.append((And(u[3], Not(earlier)), u[4]))
+                    earlier = Or(earlier, u[3])
+                return bv_pick(pairs, CB)
 
             for f in range(4) if isrep else ():
                 rf, cf = L.rep(p, f), c.get("C" + DN[f], False)
@@ -696,7 +719,7 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
             for d in range(4):
                 for s in "01":
                     hd = And(a, c.get("mHD" + s, False), c.get("md" + DN[d], False))
-                    n[f"H{DN[d]}{s}"] = hd
+                    n[f"H{DN[d]}{s}"] = Or(n.get(f"H{DN[d]}{s}", False), hd)
                     base = nb(p, opp(d))
                     forbid("B-head", p, And(hd, Not(And(L.b(base, f"P{DN[d]}{s}"), L.b(base, "ext")))))
             isobs = Or(*[c.get("mO" + d, False) for d in DN])
@@ -706,9 +729,9 @@ def step(cells, ext, ring=(), slots=(10, 10, 10), pre=(), flat=False):
                 emit(nem, nb(p, opp(d)), (And(lit_, c.get("mO" + DN[d], False)), 0, None, 1))
             tick = And(a, isobs, Not(c.get("mon", False)))
             if tick is not False:
-                n["d1"] = tick
+                n["d1"] = Or(n.get("d1", False), tick)
                 for nm, bit in zip(TK + DC, key(code(0), j, T_B) + bv(2, 4)):
-                    n[nm] = And(tick, bit)
+                    n[nm] = Ite(tick, bit, n.get(nm, False))
             new[p] = {k: v for k, v in n.items() if v is not False}
             emit(nself, p, (And(a, Or(*[c.get("m" + k, False) for k in PIST])), 0, None, 0))
             emit(nem, p, (And(a, Not(lit_)), 1, None))

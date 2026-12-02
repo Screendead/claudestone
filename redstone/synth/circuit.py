@@ -33,6 +33,13 @@ class Circuit:
         self.clauses.append((v,) + tuple(-x for x in key))
         return v
 
+    def evaluate(self, inputs):
+        """Every variable's value given the input variables' ({var: bool}): gates are made in order."""
+        val = dict(inputs)
+        for key, v in self._and.items():
+            val[v] = all(val[x] if x > 0 else not val[-x] for x in key)
+        return val
+
     def require(self, x):
         if x is True:
             return

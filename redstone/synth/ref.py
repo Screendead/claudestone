@@ -406,3 +406,59 @@ def compare_test(spec, test, margin=2):
             state["verdict"] = ("refused", f"{type(e).__name__}: {str(e)[:100]}")
     v = state["verdict"] or ("admitted", None)
     return v[0], v[1], state["ticks"]
+
+
+LIVE = (("t_", ("d1",)), ("dc", ("d1",)), ("t0_", ("d0",)), ("e_", ("eX", "e1", "e2")), ("mk", ("MV",)), ("i", ("NB",)))
+
+
+def meaningful(cell, bit):
+    """Whether a state bit is read: a key only while its tick or event is pending, and so on."""
+    for prefix, flags in LIVE:
+        if bit.startswith(prefix) and (prefix != "i" or bit in ("iH", "iD", "iB")):
+            return any(cell.get(f, False) for f in flags)
+    return True
+
+
+def symbolic_check(case, free, alternatives, slots=(6, 6, 6), machine=plane):
+    """The machine with variables against itself with bools: `free` cells take one variable per kind
+    (their own and `alternatives`), the circuit is evaluated at the case's own design, and every
+    meaningful state bit and forbid of every tick must agree. Returns None or the first difference."""
+    from . import circuit
+    w, h = case["w"], case["h"]
+    conc = {(x, y): {case["cells"].get((x, y), "AIR"): True} for x in range(w) for y in range(h)}
+    ring = [p for p in conc if p[0] in (0, w - 1) or p[1] in (0, h - 1)]
+    ext = ext_ticks(case)
+
+    def run(design):
+        st, out = machine.initial(design), []
+        for t in range(1, case["ticks"] + 1):
+            st, F = machine.step(st, {p: True for p in ext.get(t, [])}, ring, slots=slots)
+            out.append((st, F))
+        return out
+
+    circuit.use(circuit.Circuit())
+    a = run(conc)
+    c = circuit.use(circuit.Circuit())
+    sym, assign = dict(conc), {}
+    for p in free:
+        own = case["cells"].get(p, "AIR")
+        sym[p] = {k: c.var() for k in [own] + [k for k in alternatives if k != own]}
+        assign.update({v: k == own for k, v in sym[p].items()})
+    b = run(sym)
+    val = c.evaluate(assign)
+
+    def ev(x):
+        return x if isinstance(x, bool) else (val[x] if x > 0 else not val[-x])
+
+    for t, ((sa, fa), (sb, fb)) in enumerate(zip(a, b), 1):
+        for p in sa:
+            got = {k: ev(v) for k, v in sb[p].items()}
+            for k in sorted(set(sa[p]) | set(got)):
+                if sa[p].get(k, False) != got.get(k, False) and (meaningful(sa[p], k) or meaningful(got, k)):
+                    return t, p, k, sa[p].get(k, False), got.get(k, False)
+        fa_, fb_ = sorted((n, str(p)) for n, p, l in fa if l is True), sorted({(n, str(p)) for n, p, l in fb if ev(l)})
+        if fa_ != fb_:
+            return t, "forbids", fa_[:3], fb_[:3]
+        if fa_:
+            return None
+    return None

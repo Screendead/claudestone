@@ -3,6 +3,7 @@
     python -m scripts.synth admit --random N [--seed S] [--profile P] [--size 8] [--ticks 60]   # random walls
     python -m scripts.synth admit --spec PATH...        # one-plane door specs, two cycles
     python -m scripts.synth admit --mechanics NAME...   # library/mechanics specs, test by test
+    python -m scripts.synth symbolic --random N [--seed S] [--profile P]   # the machine with variables against itself with bools
     python -m scripts.synth size W H TICKS [--slots 3,3,3]   # variables and clauses per tick of a free W x H box
 
 `admit` runs the machine with every cell pinned against redsim, every cell on every tick: a case is
@@ -73,6 +74,27 @@ def admit_mechanics(args):
     return ok
 
 
+def symbolic(args):
+    import random
+    bad = 0
+    for i in range(args.random):
+        seed = args.seed * 100003 + i
+        case = ref.random_case(seed, 5, 5, 20, margin=2, profile=args.profile)
+        rng = random.Random(seed)
+        frames = [fr for _, fr, _ in ref.run_machine(case) if fr]
+        active = sorted({p for a, b in zip(frames, frames[1:]) for p in a if a[p] != b[p] and case["cells"].get(p, "AIR") not in ("OS", "AIR")})
+        cells = active or sorted(p for p, k in case["cells"].items() if k != "OS")
+        free = rng.sample(cells, min(3, len(cells)))
+        alts = rng.sample([k for k in plane.DESIGN_KINDS if k not in ("OS", "AIR")], 2) + ["AIR"]
+        diff = ref.symbolic_check(case, free, alts)
+        if diff:
+            bad += 1
+            print(f"case {seed}: free {free} over {alts}: differs at tick {diff[0]}: {diff[1:]}")
+            print(show(case))
+    print(f"{args.random} cases, {bad} where variables and bools disagree")
+    return bad == 0
+
+
 def size(args):
     c = circuit.use(circuit.Circuit())
     w, h = args.w + 2, args.h + 2
@@ -100,6 +122,10 @@ def main():
     a.add_argument("--ticks", type=int, default=60)
     a.add_argument("--show", type=int, default=1)
     a.add_argument("--profile", default="mixed", choices=sorted(ref.PROFILES))
+    y = sub.add_parser("symbolic")
+    y.add_argument("--random", type=int, default=20)
+    y.add_argument("--seed", type=int, default=1)
+    y.add_argument("--profile", default="pistons", choices=sorted(ref.PROFILES))
     z = sub.add_parser("size")
     z.add_argument("w", type=int)
     z.add_argument("h", type=int)
@@ -108,6 +134,8 @@ def main():
     args = ap.parse_args()
     if args.cmd == "size":
         ok = size(args)
+    elif args.cmd == "symbolic":
+        ok = symbolic(args)
     else:
         ok = (not args.random or admit_random(args)) & admit_specs(args) & admit_mechanics(args)
     raise SystemExit(0 if ok else 1)
