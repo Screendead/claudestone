@@ -21,8 +21,9 @@ STORE = f"{NS}:f"
 # Blocks a case can come to hold without placing them.
 DERIVED = ("piston_head", "moving_piston")
 # Blocks that make fluids, and what fluids can leave in a cell.
-FLUID_SOURCES = ("water", "lava", "dispenser", "mangrove_roots")
-FLUID_DERIVED = ("water", "lava", "obsidian", "cobblestone", "stone", "powder_snow")
+FLUID_SOURCES = ("water", "lava", "dispenser", "mangrove_roots", "bubble_column")
+FLUID_DERIVED = ("water", "lava", "obsidian", "cobblestone", "stone", "powder_snow", "bubble_column", "wet_sponge",
+                 "white_concrete")
 # Decoders that also copy the block entity: its NBT is part of the cell's value.
 BLOCK_ENTITIES = ("moving_piston", "comparator")
 # The air slab a shell slab is compared with lies this far above it, in the same chunks.

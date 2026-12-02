@@ -47,6 +47,9 @@ pub enum Kind {
     Liquid,
     /// Cauldrons: plain blocks with a comparator output (liquid.rs).
     Cauldron,
+    BubbleColumn,
+    Sponge,
+    ConcretePowder,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -112,7 +115,21 @@ pub fn kinds() -> &'static Kinds {
         kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
         kind[b("water").0 as usize] = Kind::Liquid;
         kind[b("lava").0 as usize] = Kind::Liquid;
+        kind[b("bubble_column").0 as usize] = Kind::BubbleColumn;
+        kind[b("sponge").0 as usize] = Kind::Sponge;
+        for n in ["wet_sponge", "soul_sand", "magma_block"] {
+            kind[b(n).0 as usize] = Kind::Plain; // bubble columns come from the water above them (liquid.rs)
+        }
         kind[b("powder_snow").0 as usize] = Kind::Plain; // its behaviour is all entities, but for pickupBlock (liquid.rs)
+        for x in 0..crate::state::BLOCK_COUNT {
+            let name = Block(x as u16).name();
+            if name.ends_with("_concrete_powder") {
+                kind[x] = Kind::ConcretePowder;
+            }
+            if name.ends_with("_chain") || name.ends_with("copper_grate") {
+                kind[x] = Kind::Plain; // ChainBlock and WaterloggedTransparentBlock: waterlogging only (liquid.rs)
+            }
+        }
         for n in ["cauldron", "water_cauldron", "lava_cauldron", "powder_snow_cauldron"] {
             kind[b(n).0 as usize] = Kind::Cauldron;
         }
@@ -228,16 +245,19 @@ pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, blo
         Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
         Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
         Kind::Liquid => liquid::liquid_on_place(level, state, pos),
+        Kind::Sponge => liquid::sponge_try_absorb(level, pos),
         _ => {}
     }
 }
 
 pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_pos: BlockPos, neighbor_state: BlockState) -> BlockState {
-    if liquid::waterlogged_ported(state) {
+    if crate::fluid::water_tick_first(state) {
         liquid::schedule_if_waterlogged(level, state, pos);
     }
     match kind(state) {
         Kind::Liquid => liquid::liquid_update_shape(level, state, pos, d, neighbor_state),
+        Kind::BubbleColumn => liquid::bubble_column_update_shape(level, state, pos, d, neighbor_state),
+        Kind::ConcretePowder => liquid::powder_update_shape(level, state, pos),
         Kind::RedstoneWire => wire::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
         Kind::PistonHead => piston::head_update_shape(level, state, pos, d),
         Kind::Diode => repeater::update_shape(level, state, pos, d, neighbor_state),
@@ -259,6 +279,8 @@ pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockS
         Kind::Composter => container::composter_on_place(level, state, pos),
         Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
         Kind::Liquid => liquid::liquid_on_place(level, state, pos),
+        Kind::Sponge if !old.is(state.block()) => liquid::sponge_try_absorb(level, pos),
+        Kind::ConcretePowder => liquid::powder_on_place(level, state, pos),
         _ => {}
     }
 }
@@ -291,6 +313,9 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Dispenser => container::dispenser_tick(level, state, pos),
         Kind::Composter => container::composter_tick(level, state, pos),
         Kind::Liquid => liquid::liquid_tick(level, state, pos),
+        Kind::BubbleColumn => liquid::bubble_column_tick(level, state, pos),
+        Kind::ConcretePowder => liquid::powder_tick(level, state, pos),
+        Kind::Sponge => {}
         Kind::Cauldron => unimplemented!("a cauldron's tick (pointed dripstone filling it)"),
         Kind::CopperBulb | Kind::Roots => {}
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}

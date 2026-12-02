@@ -24,7 +24,8 @@ SOLIDS = {"full": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian", 
                    "oak_log", "oak_leaves[persistent=true]", "slime_block", "honey_block"],
           "basic": ["stone", "cobblestone", "smooth_stone", "glass", "obsidian"],
           "fluids": ["stone", "cobblestone", "smooth_stone", "glass", "redstone_lamp", "slime_block", "honey_block",
-                     "stone_slab[type=bottom]", "stone_slab[type=top]", "oak_leaves[persistent=true]"]}
+                     "stone_slab[type=bottom]", "stone_slab[type=top]", "oak_leaves[persistent=true]", "soul_sand",
+                     "magma_block", "white_concrete_powder", "waxed_copper_grate[waterlogged=true]"]}
 PAYLOADS = {"full": ["stone", "slime_block", "honey_block", "redstone_block", "observer", "glass", "target", "note_block",
                      "obsidian", "redstone_lamp", "oak_leaves[persistent=true]"],
             "basic": ["stone", "cobblestone", "redstone_block", "glass", "obsidian"],
@@ -127,8 +128,9 @@ class Plane:
                 block = self.rng.choice(["cauldron", "lava_cauldron", f"water_cauldron[level={self.rng.randint(1, 3)}]",
                                          f"powder_snow_cauldron[level={self.rng.randint(1, 3)}]"])
             elif r < 0.9:
-                block = self.rng.choice(["mangrove_roots[waterlogged=true]", "powder_snow",
-                                         "oak_leaves[persistent=true,waterlogged=true]"])
+                block = self.rng.choice(["mangrove_roots[waterlogged=true]", "powder_snow", "sponge", "white_concrete_powder",
+                                         "oak_leaves[persistent=true,waterlogged=true]", f"iron_chain[axis={self.rng.choice('xyz')},waterlogged=true]",
+                                         "bubble_column[drag=false]", "heavy_core[waterlogged=true]"])
             else:
                 item = self.rng.choice(BUCKETS)
                 block = (f"dispenser[facing={self.rng.choice([*along, 'up', 'down'])}]"

@@ -129,13 +129,15 @@ public class Oracle {
      *  canPlaceLiquid for water/flowing_water/lava/flowing_lava, BucketPickup, dynamic shape,
      *  offset function; collision shape is Shapes.block(), is Shapes.empty(); then per Direction
      *  (D,U,N,S,W,E) the face slice that Shapes.mergedFaceOccludes takes of the collision shape,
-     *  as 1024 bits (32x32 cells, hex), or "-" for none. Faces off the 1/32 grid fail. */
+     *  as 1024 bits (32x32 cells, hex), or "-" for none; then the collision shape's boxes in
+     *  1/32 units (x0,y0,z0,x1,y1,z1;...), or "-"; then the class that declares the block's
+     *  updateShape. Anything off the 1/32 grid fails. */
     static void fluids(String out) throws IOException {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
         var empty = EmptyBlockGetter.INSTANCE;
         try (PrintWriter w = new PrintWriter(new BufferedWriter(new FileWriter(out), 1 << 20))) {
-            w.println("# id\tfluid\tamount\tfalling\tlegacy\tsolid\treplaceable\trepl_water\trepl_lava\tliquid\tignited_by_lava\tcontainer\tplace_water\tplace_flowing_water\tplace_lava\tplace_flowing_lava\tpickup\tdynamic\toffset\tcol_block\tcol_empty\tfaces(D,U,N,S,W,E)");
+            w.println("# id\tfluid\tamount\tfalling\tlegacy\tsolid\treplaceable\trepl_water\trepl_lava\tliquid\tignited_by_lava\tcontainer\tplace_water\tplace_flowing_water\tplace_lava\tplace_flowing_lava\tpickup\tdynamic\toffset\tcol_block\tcol_empty\tfaces(D,U,N,S,W,E)\tboxes\tupdate_shape_class");
             for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
                 BlockState s = Block.BLOCK_STATE_REGISTRY.byId(id);
                 FluidState f = s.getFluidState();
@@ -149,10 +151,20 @@ public class Oracle {
                 VoxelShape c = s.getCollisionShape(empty, BlockPos.ZERO);
                 StringBuilder faces = new StringBuilder();
                 for (Direction d : Direction.values()) faces.append('\t').append(face(c, d, id));
+                StringBuilder boxes = new StringBuilder();
+                for (AABB box : c.toAabbs()) {
+                    if (boxes.length() > 0) boxes.append(';');
+                    double[] v = {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ};
+                    for (int i = 0; i < 6; i++) {
+                        double g = v[i] * 32;
+                        if (Math.abs(g - Math.rint(g)) > 1e-6) throw new IllegalStateException("state " + id + " box off the 1/32 grid: " + box);
+                        boxes.append(i > 0 ? "," : "").append((int) Math.rint(g));
+                    }
+                }
                 w.println(id + "\t" + fluid + "\t" + f.getAmount() + "\t" + b(falling) + "\t" + legacy + "\t" + b(s.isSolid()) + "\t"
                     + b(s.canBeReplaced()) + "\t" + b(s.canBeReplaced(Fluids.WATER)) + "\t" + b(s.canBeReplaced(Fluids.LAVA)) + "\t"
                     + b(s.liquid()) + "\t" + b(s.ignitedByLava()) + "\t" + b(container) + place + "\t" + b(s.getBlock() instanceof BucketPickup) + "\t"
-                    + b(s.getBlock().hasDynamicShape()) + "\t" + b(s.hasOffsetFunction()) + "\t" + b(c == Shapes.block()) + "\t" + b(c == Shapes.empty()) + faces);
+                    + b(s.getBlock().hasDynamicShape()) + "\t" + b(s.hasOffsetFunction()) + "\t" + b(c == Shapes.block()) + "\t" + b(c == Shapes.empty()) + faces + "\t" + (boxes.length() > 0 ? boxes : "-") + "\t" + declaring(s.getBlock().getClass(), "updateShape"));
             }
         }
     }
@@ -192,5 +204,13 @@ public class Oracle {
         StringBuilder h = new StringBuilder();
         for (long x : bits) h.append(String.format("%016x", x));
         return h.toString();
+    }
+
+    /** The simple name of the nearest class from `c` up that declares a method `name`. */
+    static String declaring(Class<?> c, String name) {
+        for (; c != null; c = c.getSuperclass())
+            for (var m : c.getDeclaredMethods())
+                if (m.getName().equals(name)) return c.getSimpleName();
+        return "-";
     }
 }

@@ -246,33 +246,131 @@ pub fn enables_bubble_column_drag_down(state: BlockState) -> bool {
 pub fn enables_bubble_column_push_up(state: BlockState) -> bool {
     tag(state, 2)
 }
-
-/// The collision shape's face slice toward `d`, as Shapes.mergedFaceOccludes takes it.
-fn face(state: BlockState, d: Direction) -> &'static [u64; 16] {
-    let set = g::FACE_SETS[g::FACE_SET[state.0 as usize] as usize];
-    &g::FACE_MASKS[set[d.data3d() as usize] as usize]
+/// Its block's updateShape starts by scheduling a water tick when waterlogged (FLUID_TAGS bit 3).
+pub fn water_tick_first(state: BlockState) -> bool {
+    tag(state, 3)
 }
 
-/// The collision shape read with no block entity and no offset is the one the level gives.
-fn check_static_shape(state: BlockState) {
-    if dynamic_shape(state) || (has_offset(state) && !collision_is_empty(state)) {
+/// A collision shape as getCollisionShape(level, pos) gives it: a state's own (from the tables), or
+/// a moving piston's, built from its block entity.
+enum Shape {
+    State(BlockState),
+    Boxes(Vec<[i16; 6]>),
+}
+
+impl Shape {
+    fn is_block(&self) -> bool {
+        // Shapes.or and VoxelShape.move never give the Shapes.block() instance back; a full cube
+        // of boxes is still full on every face, so it occludes the same.
+        matches!(self, Shape::State(s) if collision_is_block(*s))
+    }
+    fn is_empty(&self) -> bool {
+        match self {
+            Shape::State(s) => collision_is_empty(*s),
+            Shape::Boxes(b) => b.is_empty(),
+        }
+    }
+    /// The slice Shapes.mergedFaceOccludes takes toward `d`: the boxes that reach that face,
+    /// projected onto it, if the shape reaches it at all (1/32 cells, bit u*32+v).
+    fn face(&self, d: Direction) -> [u64; 16] {
+        let boxes = match self {
+            Shape::State(s) => {
+                let set = g::FACE_SETS[g::FACE_SET[s.0 as usize] as usize];
+                return g::FACE_MASKS[set[d.data3d() as usize] as usize];
+            }
+            Shape::Boxes(b) => b,
+        };
+        let (axis, positive) = match d {
+            Direction::Down => (1, false),
+            Direction::Up => (1, true),
+            Direction::North => (2, false),
+            Direction::South => (2, true),
+            Direction::West => (0, false),
+            Direction::East => (0, true),
+        };
+        let (u, v) = match axis {
+            0 => (1, 2),
+            1 => (0, 2),
+            _ => (0, 1),
+        };
+        let mut out = [0u64; 16];
+        let edge = if positive { boxes.iter().map(|b| b[3 + axis]).max() } else { boxes.iter().map(|b| b[axis]).min() };
+        if edge != Some(if positive { 32 } else { 0 }) {
+            return out;
+        }
+        for b in boxes.iter().filter(|b| if positive { b[3 + axis] == 32 } else { b[axis] == 0 }) {
+            for i in b[u].max(0)..b[3 + u].min(32) {
+                for j in b[v].max(0)..b[3 + v].min(32) {
+                    let k = (i * 32 + j) as usize;
+                    out[k >> 6] |= 1 << (k & 63);
+                }
+            }
+        }
+        out
+    }
+}
+
+fn boxes_of(state: BlockState) -> &'static [[i16; 6]] {
+    g::SHAPES[g::SHAPE[state.0 as usize] as usize]
+}
+
+/// BlockState.getCollisionShape(level, pos). Of the blocks with a dynamic shape, powder snow and
+/// scaffolding depend only on the collision context (empty here) and the moving piston is
+/// ported; the rest read the level.
+fn collision_shape(level: &Level, pos: BlockPos, state: BlockState) -> Shape {
+    let k = crate::blocks::kinds();
+    if state.is(k.moving_piston) {
+        return moving_piston_shape(level, pos);
+    }
+    let name = state.block().name();
+    if (dynamic_shape(state) && name != "powder_snow" && name != "scaffolding") || (has_offset(state) && !collision_is_empty(state)) {
         unimplemented!("fluid next to {}: its collision shape depends on the level", state.to_string_full());
     }
+    Shape::State(state)
 }
 
-/// FlowingFluid.canPassThroughWall.
-pub fn can_pass_through_wall(d: Direction, source: BlockState, target: BlockState) -> bool {
-    check_static_shape(target);
-    check_static_shape(source);
-    if collision_is_block(target) || collision_is_block(source) {
+/// PistonMovingBlockEntity.getCollisionShape (no entity is moving, so NOCLIP is unset).
+fn moving_piston_shape(level: &Level, pos: BlockPos) -> Shape {
+    let k = crate::blocks::kinds();
+    let Some(d) = level.block_entities.get(&pos).map(|&id| &level.be_arena[id]).filter(|be| !be.removed).and_then(|be| be.piston) else {
+        return Shape::Boxes(Vec::new());
+    };
+    let base = d.moved_state.is(k.piston) || d.moved_state.is(k.sticky_piston);
+    let mut boxes: Vec<[i16; 6]> = if !d.extending && d.source && base {
+        boxes_of(d.moved_state.set_bool("extended", true)).to_vec()
+    } else {
+        Vec::new()
+    };
+    let state = if d.source {
+        k.piston_head.default_state().set("facing", d.direction.name()).set_bool("short", d.extending != (1.0 - d.progress < 0.25))
+    } else {
+        d.moved_state
+    };
+    let extended = if d.extending { d.progress - 1.0 } else { 1.0 - d.progress };
+    let units = extended * 32.0;
+    assert!(units.fract() == 0.0, "a moving piston at progress {}", d.progress);
+    let (sx, sy, sz) = d.direction.step();
+    let off = [sx as i16 * units as i16, sy as i16 * units as i16, sz as i16 * units as i16];
+    boxes.extend(boxes_of(state).iter().map(|b| [b[0] + off[0], b[1] + off[1], b[2] + off[2], b[3] + off[0], b[4] + off[1], b[5] + off[2]]));
+    Shape::Boxes(boxes)
+}
+
+/// FlowingFluid.canPassThroughWall, from `source_pos` toward its neighbour on side `d`.
+pub fn can_pass_through_wall(level: &Level, d: Direction, source_pos: BlockPos, source: BlockState, target: BlockState) -> bool {
+    let target_shape = collision_shape(level, source_pos.relative(d), target);
+    if target_shape.is_block() {
         return false;
     }
-    if collision_is_empty(source) && collision_is_empty(target) {
+    let source_shape = collision_shape(level, source_pos, source);
+    if source_shape.is_block() {
+        return false;
+    }
+    if source_shape.is_empty() && target_shape.is_empty() {
         return true;
     }
     // !Shapes.mergedFaceOccludes: the two slices together do not cover the face.
-    let (a, b) = (face(source, d), face(target, d.opposite()));
-    !a.iter().zip(b).all(|(x, y)| x | y == u64::MAX)
+    let (a, b) = (source_shape.face(d), target_shape.face(d.opposite()));
+    !a.iter().zip(b.iter()).all(|(x, y)| x | y == u64::MAX)
 }
 
 /// FlowingFluid.canHoldAnyFluid.
@@ -294,20 +392,21 @@ fn is_source_of(f: Family, fs: FluidState) -> bool {
 }
 
 /// FlowingFluid.canMaybePassThrough.
-fn can_maybe_pass_through(f: Family, source_state: BlockState, d: Direction, test_state: BlockState, test_fluid: FluidState) -> bool {
-    !is_source_of(f, test_fluid) && can_hold_any_fluid(test_state) && can_pass_through_wall(d, source_state, test_state)
+fn can_maybe_pass_through(level: &Level, f: Family, source_pos: BlockPos, source_state: BlockState, d: Direction, test_state: BlockState, test_fluid: FluidState) -> bool {
+    !is_source_of(f, test_fluid) && can_hold_any_fluid(test_state) && can_pass_through_wall(level, d, source_pos, source_state, test_state)
 }
 
-fn can_pass_through(f: Family, fluid: Fluid, source_state: BlockState, d: Direction, test_state: BlockState, test_fluid: FluidState) -> bool {
-    can_maybe_pass_through(f, source_state, d, test_state, test_fluid) && can_hold_specific_fluid(test_state, fluid)
+#[allow(clippy::too_many_arguments)]
+fn can_pass_through(level: &Level, f: Family, fluid: Fluid, source_pos: BlockPos, source_state: BlockState, d: Direction, test_state: BlockState, test_fluid: FluidState) -> bool {
+    can_maybe_pass_through(level, f, source_pos, source_state, d, test_state, test_fluid) && can_hold_specific_fluid(test_state, fluid)
 }
 
 /// FlowingFluid.isWaterHole.
-fn is_water_hole(f: Family, top_state: BlockState, bottom_state: BlockState) -> bool {
-    if !can_pass_through_wall(Direction::Down, top_state, bottom_state) {
-        return false;
-    }
-    FluidState::of(bottom_state).fluid.family() == Some(f) || can_hold_fluid(bottom_state, f.flowing())
+fn is_water_hole(level: &Level, f: Family, top_pos: BlockPos, top_state: BlockState, bottom_state: BlockState) -> bool {
+    // Read in the other order from the game's: both are pure, and the shape is the only part that
+    // can be refused, so it is read only when it decides.
+    (FluidState::of(bottom_state).fluid.family() == Some(f) || can_hold_fluid(bottom_state, f.flowing()))
+        && can_pass_through_wall(level, Direction::Down, top_pos, top_state, bottom_state)
 }
 
 /// FlowingFluid.getNewLiquid.
@@ -318,7 +417,7 @@ pub fn get_new_liquid(level: &Level, f: Family, pos: BlockPos, state: BlockState
         let rp = pos.relative(d);
         let bs = level.get_block_state(rp);
         let fs = FluidState::of(bs);
-        if fs.fluid.family() == Some(f) && can_pass_through_wall(d, state, bs) {
+        if fs.fluid.family() == Some(f) && can_pass_through_wall(level, d, pos, state, bs) {
             if fs.is_source() {
                 sources += 1;
             }
@@ -334,7 +433,7 @@ pub fn get_new_liquid(level: &Level, f: Family, pos: BlockPos, state: BlockState
     let above_pos = pos.above();
     let above = level.get_block_state(above_pos);
     let above_fluid = FluidState::of(above);
-    if !above_fluid.is_empty() && above_fluid.fluid.family() == Some(f) && can_pass_through_wall(Direction::Up, state, above) {
+    if !above_fluid.is_empty() && above_fluid.fluid.family() == Some(f) && can_pass_through_wall(level, Direction::Up, pos, state, above) {
         return FluidState::flowing(f, 8, true);
     }
     let amount = highest - f.drop_off();
@@ -352,7 +451,7 @@ fn get_slope_distance(level: &Level, f: Family, pos: BlockPos, pass: i32, from: 
         let test_pos = pos.relative(d);
         let test_state = level.get_block_state(test_pos);
         let test_fluid = FluidState::of(test_state);
-        if can_pass_through(f, f.flowing(), state, d, test_state, test_fluid) {
+        if can_pass_through(level, f, f.flowing(), pos, state, d, test_state, test_fluid) {
             if is_hole(level, f, test_pos, test_state) {
                 return pass;
             }
@@ -369,7 +468,7 @@ fn get_slope_distance(level: &Level, f: Family, pos: BlockPos, pass: i32, from: 
 
 /// SpreadContext.isHole.
 fn is_hole(level: &Level, f: Family, pos: BlockPos, state: BlockState) -> bool {
-    is_water_hole(f, state, level.get_block_state(pos.below()))
+    is_water_hole(level, f, pos, state, level.get_block_state(pos.below()))
 }
 
 /// FlowingFluid.getSpread: candidates in Plane.HORIZONTAL order, the result an EnumMap, so
@@ -381,7 +480,7 @@ fn get_spread(level: &Level, f: Family, pos: BlockPos, state: BlockState) -> Vec
         let test_pos = pos.relative(d);
         let test_state = level.get_block_state(test_pos);
         let test_fluid = FluidState::of(test_state);
-        if can_maybe_pass_through(f, state, d, test_state, test_fluid) {
+        if can_maybe_pass_through(level, f, pos, state, d, test_state, test_fluid) {
             let new_fluid = get_new_liquid(level, f, test_pos, test_state);
             if can_hold_specific_fluid(test_state, new_fluid.fluid) {
                 let distance = if is_hole(level, f, test_pos, test_state) {
@@ -416,7 +515,7 @@ fn spread(level: &mut Level, f: Family, pos: BlockPos, state: BlockState, fs: Fl
     let below_pos = pos.below();
     let below = level.get_block_state(below_pos);
     let below_fluid = FluidState::of(below);
-    if can_maybe_pass_through(f, state, Direction::Down, below, below_fluid) {
+    if can_maybe_pass_through(level, f, pos, state, Direction::Down, below, below_fluid) {
         let new_below = get_new_liquid(level, f, below_pos, below);
         if below_fluid.can_be_replaced_with(level, below_pos, new_below.fluid, Direction::Down) && can_hold_specific_fluid(below, new_below.fluid) {
             spread_to(level, f, below_pos, below, Direction::Down, new_below);
@@ -426,7 +525,7 @@ fn spread(level: &mut Level, f: Family, pos: BlockPos, state: BlockState, fs: Fl
             return;
         }
     }
-    if fs.is_source() || !is_water_hole(f, state, below) {
+    if fs.is_source() || !is_water_hole(level, f, pos, state, below) {
         spread_to_sides(level, f, pos, fs, state);
     }
 }
@@ -489,4 +588,33 @@ pub fn tick(level: &mut Level, pos: BlockPos, mut state: BlockState, mut fs: Flu
         }
     }
     spread(level, f, pos, state, fs);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The face slices computed from a state's boxes are the ones the JVM computed from its shape.
+    #[test]
+    fn faces_from_boxes_match_the_tables() {
+        for id in 0..crate::state::STATE_COUNT as u16 {
+            let s = BlockState(id);
+            let boxes = Shape::Boxes(boxes_of(s).to_vec());
+            for d in Direction::VALUES {
+                assert_eq!(boxes.face(d), Shape::State(s).face(d), "{} {:?}", s.to_string_full(), d);
+            }
+            assert_eq!(boxes.is_empty(), collision_is_empty(s), "{}", s.to_string_full());
+        }
+    }
+
+    #[test]
+    fn legacy_blocks_round_trip() {
+        for id in 0..crate::state::STATE_COUNT as u16 {
+            let fs = FluidState::of(BlockState(id));
+            // A falling source (a copper grate's water) comes back as a still one: getLegacyLevel drops it.
+            if !fs.is_empty() && !(fs.is_source() && fs.falling) {
+                assert_eq!(FluidState::of(fs.create_legacy_block()), fs, "{}", BlockState(id).to_string_full());
+            }
+        }
+    }
 }
