@@ -2,7 +2,7 @@
 
     python -m scripts.grade <spec> [--test NAME] [--json]
 
-Reads the door_cycle result from traces/<spec>/<test>.json (run `scripts.try <spec>` first)
+Reads the door_cycle result from traces/<spec>/<test>.json, else traces/.game/ (run `scripts.try <spec>` first)
 and the spec's blocks, and prints the categories the door qualifies for (section 2.1), the
 figures each criterion ranks by (section 4), the less restrictive categories it implies, and
 every point where the rules leave the answer open. It judges only what the measurement and the
@@ -144,7 +144,7 @@ def main(argv=None) -> int:
     if not spec.door:
         sys.exit(f"{a.spec} has no door: section")
     names = [a.test] if a.test else [t["name"] for t in spec.tests if "door_cycle" in t]
-    found = [(n, TRACE_DIR / spec.name / f"{n}.json") for n in names]
+    found = [(n, d / spec.name / f"{n}.json") for n in names for d in (TRACE_DIR, TRACE_DIR / ".game")]
     found = [(n, p) for n, p in found if p.exists()]
     if not found:
         sys.exit(f"no door_cycle trace for {a.spec}; run python -m scripts.try {a.spec} first")
