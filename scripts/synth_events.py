@@ -2,6 +2,7 @@
 
   refill SPEC --k K [--seed S]   k of a known door's mechanism cells emptied and solved for again.
   solve --box WxH --at X,Y [--door WxH] [--open T --close T]   a door from nothing in that box.
+      --skeleton pins the side-on pistons by rule; --wiring keeps pistons out of every other cell.
   check DESIGN [--game]   a design solve printed, on the machine, redsim and the in-memory game.
   admit SPEC... [--slack N] [--pin] [--lmax N]   a known door with every cell pinned: the model's one
       run against the plane machine's, entry for entry and tick for tick. --pin fixes the
@@ -135,6 +136,21 @@ def cmd_refill(a):
     return 0
 
 
+def side_on(W, H, doorway):
+    """The side-on skeleton for a doorway two cells wide: each doorway cell's block is worked along
+    its row by a sticky piston two cells out on its own side, the cell between left empty (where
+    the block parks)."""
+    dx, dy, dw, dh = doorway
+    if dw != 2:
+        raise SystemExit("the side-on skeleton is for doorways two cells wide")
+    if dx - 2 < 1 or dx + 3 > W:
+        raise SystemExit("no room for the side-on skeleton in this box")
+    pins = {}
+    for y in range(dy, dy + dh):
+        pins.update({(dx - 2, y): "PE1", (dx - 1, y): "AIR", (dx + 3, y): "PW1", (dx + 2, y): "AIR"})
+    return pins
+
+
 def cmd_solve(a):
     """A door from nothing: every cell of a W x H box free but the doorway's, the input cell free."""
     W, H = a.box
@@ -146,7 +162,10 @@ def cmd_solve(a):
     for item in a.pin or ():
         xy, k = item.split("=")
         pins[tuple(int(v) for v in xy.split(","))] = k
-    allowed = {p: ("QZ",) if p in cells else (pins[p],) if p in pins else ALPHABET + (("OS",) if p in osc else ()) for p in box}
+    free = tuple(k for k in ALPHABET if not (a.wiring and k in events.PK))
+    if a.skeleton:
+        pins.update(side_on(W, H, doorway))
+    allowed = {p: ("QZ",) if p in cells else (pins[p],) if p in pins else free + (("OS",) if p in osc else ()) for p in box}
     K = {p: a.entries for p in box}
     rise, fall = 2, 2 + a.open + 2
     t0 = time.time()
@@ -245,6 +264,8 @@ def main():
     v.add_argument("--name")
     v.add_argument("--no-check", action="store_true", help="print the design only (a desktop run has no redsim)")
     v.add_argument("--no-presolve", action="store_true")
+    v.add_argument("--wiring", action="store_true", help="free cells are never pistons (pin the pistons)")
+    v.add_argument("--skeleton", action="store_true", help="pin the side-on pistons and their parking cells")
     k = sub.add_parser("check")
     k.add_argument("design", help="solve's design JSON, or a file holding it")
     k.add_argument("--game", action="store_true")

@@ -215,3 +215,32 @@ Note blocks are placed with their settled instruments in all three (as placed in
 re-reads them: 2, 4 and 2 instrument changes, which this encoding refuses). The 3x3 rows show the encoding's weak
 point: ranks inside a tick are free integers, so a pinned design is not settled by propagation as a tick machine's
 is, and a cell that blocks pass through (25 entries) is compared with every entry near it.
+
+### Solving on it
+
+Every answer is run on the plane machine and redsim over three cycles, and on the in-memory game where marked
+(`scripts.try --game` on the spec `door.write_spec` writes: `toggles` and `door_cycle`).
+
+Refills of the routed 2x2 (`python -m scripts.synth_events refill SPEC --k K`): k of its 17 mechanism cells emptied
+over 18 kinds (air, stone, obsidian, redstone block, note block, trapdoor, 4 observers, 8 pistons), air cells kept
+air, the same door constraints and the original's times.
+
+| k | Model | Result |
+|---|---|---|
+| 4 (18^4 = 1.0e5), two draws | 0.28 M booleans | 15 s and 16 s on one worker; one cell differs from the original (stone for a note block); passes the game |
+| 8 (18^8 = 1.1e10) | 0.34 M booleans | 19 s on four workers |
+| 8, the doorway's cells held to the original's changes tick for tick (`--doorway-trace`, the probe's test) | | 17 s on one worker; three cells differ |
+| 17, every mechanism cell (18^17 = 2.2e21) | 0.79 M booleans | 83 s on four workers: a different door, one block fewer, with a plain piston facing up |
+
+What it costs. A free cell carries every role, and every entry is compared with every entry that could touch it:
+
+| Instance | Booleans | Clauses | Linear | Peak memory, one worker |
+|---|---|---|---|---|
+| routed 2x2, every cell pinned | 0.07 M | 0.24 M | 0.04 M | under 1 GB |
+| 7x4 box, every cell free, 6 entries a cell | 1.26 M | 5.0 M | 0.29 M | 4.8 GB |
+| 8x4 box, every cell free, 6 entries a cell | 1.52 M | 6.0 M | 0.36 M | 5.5 GB; 4.2 GB with AND gates given to CP-SAT as gates; 6.7 GB with presolve |
+| `door_3x3_plane`, every cell pinned | 1.11 M | 4.2 M | 0.37 M | |
+| `door_3x3_plane`, 8 cells free | 1.74 M | 6.5 M | 0.49 M | fits a 7 GB container on one worker |
+
+Each extra CP-SAT worker adds about 1.5 GB at the 8x4 size, so the desktop's 7 GB containers hold one or two
+workers: two 8x4 runs there with 6 and 2 workers were killed for memory within minutes.
