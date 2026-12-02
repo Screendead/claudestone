@@ -20,7 +20,7 @@ from redstone.oracle.diff import Unsupported  # noqa: E402
 from redstone.oracle.driver import GAMERULES, canon  # noqa: E402
 from redstone.plots import SURFACE  # noqa: E402
 
-AIR = ("air", None)
+AIR = ("air", ())
 _GAME = None
 _LOADED: set = set()  # chunks forceloaded
 
@@ -36,7 +36,9 @@ def game():
 
 
 def view(state: str, be) -> tuple:
-    return (state, be)
+    """(block, sorted properties), the block entity's text as one more property."""
+    name, props = states.split(state)
+    return (name, tuple(sorted(props.items())) + ((("@block_entity", be),) if be is not None else ()))
 
 
 def job(case: dict, entities: bool = False) -> dict:
@@ -74,11 +76,10 @@ def frames(case: dict, entities: bool = False) -> tuple[list[list[tuple]], dict]
     views = []
     for entry in reply["palette"]:
         state, _, nbt = entry.partition("\0")
-        state = states.join(*states.split(state))
         if states.split(state)[0] not in known:
-            views.append(("?", None))
+            views.append(view("?", None))
             continue
-        views.append((state, canon(snbt.parse(nbt)[0]) if nbt else None))
+        views.append(view(state, canon(snbt.parse(nbt)[0]) if nbt else None))
     now = list(reply["first"])
     out = [[views[c] for c in now]]
     changes = reply["changes"]

@@ -17,6 +17,11 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if sys.path and Path(sys.path[0]).resolve() == HERE:
+    # Run as a script: game/ itself must not shadow the game package, and another checkout's
+    # redstone (PYTHONPATH) must come before this one's.
+    sys.path.pop(0)
+    sys.path.append(str(HERE.parent))
 
 from redstone.oracle import diff, generate  # noqa: E402
 
@@ -60,7 +65,6 @@ def traces(profile: str, seed: int, count: int, sats: list[str] | None, per: int
 
 
 def judge(cases: list[dict], found: list[dict]) -> dict:
-    sys.path.insert(0, str(HERE.parent))
     from game import subject
     began = time.time()
     verdicts = {i: diff.judge(c, t, subject) for i, (c, t) in enumerate(zip(cases, found))}
@@ -96,5 +100,4 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(HERE.parent))
     sys.exit(main(sys.argv[1:]))

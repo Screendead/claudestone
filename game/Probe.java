@@ -95,7 +95,7 @@ final class Probe {
         for (int i = 0; i < cmds.size(); i++) {
             Cmd c = cmds.get(i);
             String s = sub.getOrDefault(i, c.state);
-            g.must("setblock " + at(c.p) + " " + s + (c.strict ? " strict" : ""));
+            g.command("setblock " + at(c.p) + " " + s + (c.strict ? " strict" : ""));  // fails harmlessly on a cell that already holds it
         }
         for (int t = 0; t < settle; t++) g.turn();
         ServerLevel l = g.overworld();
@@ -106,7 +106,7 @@ final class Probe {
         long h = 1469598103934665603L;
         for (int cy = 0; cy < cycles; cy++)
             for (int on = 1; on >= 0; on--) {
-                g.must("setblock " + at(input) + " " + (on == 1 ? "redstone_block" : "air"));
+                g.command("setblock " + at(input) + " " + (on == 1 ? "redstone_block" : "air"));
                 for (int t = 0; t < half; t++) {
                     g.turn();
                     Block[] row = new Block[watch.size()];
