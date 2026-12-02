@@ -1,0 +1,32 @@
+name: honey_block_does_not_conduct
+description: 'A repeater pointing into a honey block does not power the sticky piston on its far side; with stone in its place the piston fires (control).'
+traits: []
+palette:
+  .: air
+  '=': obsidian
+  a: {input: a}
+  r: repeater[facing=west,delay=1]
+  H: honey_block
+  S: stone
+  h: {name: p_honey, block: 'sticky_piston[facing=up]'}
+  s: {name: p_stone, block: 'sticky_piston[facing=up]'}
+layers:
+  0: |
+    .===.
+    .....
+    .===.
+  1: |
+    arHh.
+    .....
+    arSs.
+tests:
+- name: honey stays dark
+  settle: 10
+  steps:
+  - expect: {p_honey: 0, p_stone: 0}
+  - drive: {a: 1}
+  - wait: 6
+  - expect: {p_honey: 0, p_stone: 1}
+  - drive: {a: 0}
+  - wait: 6
+  - expect: {p_honey: 0, p_stone: 0}

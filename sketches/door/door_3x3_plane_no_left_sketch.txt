@@ -1,0 +1,19 @@
+name: door_3x3_plane_no_left_sketch
+description: door_3x3_plane without its left column. The bottom-left rim piston is fed from below; the two above it have to be fed from the top-left corner, which only the door's own motion reaches. The six cells there are holes.
+doorway: 3,4,3,3
+input: 2,0
+waits: 100,100
+max_open: 80
+max_close: 80
+max_volume: 72
+holes: ?=air,observer[facing=up],observer[facing=down],observer[facing=east],observer[facing=west],note_block,stone
+
+.???T>>>v
+.???....v
+.E.QQQ.XN
+.E.QQQ.Xv
+.E.QQQ.XN
+.vE..>v>v
+.vvKU.v^v
+.v<vU>>Dv
+.>I<<<<N<

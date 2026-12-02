@@ -1,0 +1,22 @@
+name: why_dust_repeater
+description: Known-answer case for scripts.why and scripts.duty. Three dust carry the input to a repeater (delay 1) that lights a lamp two ticks later.
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  '-': redstone_wire
+  '>': repeater[facing=west]
+  L: {output: out, block: redstone_lamp}
+layers:
+  0: |
+    .=====
+  1: |
+    a--->L
+tests:
+- name: lights
+  steps:
+  - drive: {a: 1}
+  - wait: 1
+  - check: unless block ~5 ~1 ~0 redstone_lamp[lit=true]
+  - wait: 1
+  - check: if block ~5 ~1 ~0 redstone_lamp[lit=true]

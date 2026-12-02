@@ -20,6 +20,15 @@ python -m scripts.retest <plot> [--failed] [-k word]   # every spec of a plot (m
 python -m scripts.try <spec> --trace   # every cell on every tick; on failure prints the table
 python -m scripts.look trace <spec> "<test>" [--cells a,out] [--from T --to T] [--levels]
 python -m scripts.look world <plot> [--y N]   # the live blocks as layers, after a run
+python -m scripts.render <spec> [--layers] [--iso] [--y A-B]   # PNGs to Read: a top-down grid per layer
+                                       # (axes in the spec's x/z, arrows = signal flow or facing, legend)
+                                       # and an isometric view; renders/<spec>/, offline, under a second
+python -m scripts.render <spec> --frames "<test>" [--sim] [--iso] [--ticks A:B]   # GIF + contact sheet of key
+                                       # ticks: dust strength, lit parts, changed cells in orange; --sim runs
+                                       # redsim (moving pistons; the only source for door_cycle), else a trace
+python -m scripts.render <spec> --front [--z A-B] [--frames ...]   # a vertical build (a door): one picture per z slice, up at the top
+python -m scripts.render <spec> --colour duty --duty jobs.json   # blocks coloured by jobs ({"x,y,z": n})
+python -m scripts.render --side-by-side <specA> <specB>   # two builds at one scale
 ```
 
 `try` builds in your family's plot (it prints `plot: <name>`; folders such as nand or
@@ -40,6 +49,101 @@ the showroom entry name you as the one testing.
 Run a CPU-heavy offline search (pysat, brute force) on the desktop, not the laptop:
 `python -m scripts.remote_run <dir> --jobs N -- python3 script.py`. Its container has python3,
 pyyaml and python-sat; anything else goes in a `requirements.txt` in `<dir>`.
+
+## Why, and who does what
+
+Two offline tools run a test on the simulator (`redsim/`, the same 26.3 rules; seconds, no
+server) with its causal log on: for every state change, the change, update, scheduled tick,
+block event or piston move it came from, back to the harness command that started it.
+
+```sh
+python -m scripts.why <spec> [<test>] "why is out on at t32"     # a cell name or x,y,z, and tN
+python -m scripts.why <spec> <test> --cell out --tick 32        # the same, structured
+python -m scripts.why <spec> <test> --cell piston --why-not     # why it did not change
+python -m scripts.why <spec> <test> --first-diff <other spec>   # where two builds first act differently
+python -m scripts.duty <spec> [--test T] [--json FILE|-] [--all]   # each block's jobs over the tests the simulator runs (fixtures and a door's hallway walls left out)
+```
+
+`why` prints a cause chain like a call stack, the asked change first, with what powers the cell
+(direct, `strong` or `weak` through a block, `qc`, dust) and each link (neighbour update, update
+through a block, scheduled tick with its delay and when it was queued, a piston's block event,
+a moving block landing, carried by glue from a slime or honey block). Runs of dust are one line;
+`--depth N` or `--full` shows more than 8 changes, `--list` every change of the cell. Ticks are
+the trace's: steps start after the settle (20 ticks unless the test sets one).
+
+```
+$ python -m scripts.why tests/why/why_dust_repeater.redstone.yaml lights "why is out lit at t22"
+why_dust_repeater::lights (passed), redstone_lamp @5,1,0 at t22: redstone_lamp[lit=true]
+  redstone_lamp @5,1,0 (out) lit=true at t22
+         powered by repeater @4,1,0 (direct, 15)
+         via neighbour update
+    <- repeater @4,1,0 powered=true at t22
+         via scheduled tick (queued t20, delay 2) <- neighbour update
+    <- dust x3 @3,1,0 .. @1,1,0 power 13..15 at t20
+         via neighbour update
+    <- redstone_block @0,1,0 (input a) air -> redstone_block at t20
+    <- harness: drive 0 1 0 on (input a) at t20
+```
+
+`--why-not` says whether the cell was ever powered and by what, whether an update reached it
+after (a block powered only by quasi-connectivity that hears no update is a BUD), and every
+refused piston move with the block in the way (`blocked: immovable`, `blocked: push limit 12`).
+`--first-diff` runs both specs on the same test name and shows, for the first tick where a cell
+changes differently, the chain on each side.
+
+`duty` counts each design block's jobs (fixtures left out): powers X, conducts (dust, or a solid
+block signal goes through), qc, supports X, moved, carried by glue, carries, triggers observer,
+observes, stops a piston, delays, inverts, moves (a piston), output. The table lists the fewest
+jobs first: a block with one job is a merge candidate (could a neighbour do it as well as its
+own?), one with none did nothing the tests saw. `--json` gives the same per block, in spec
+coordinates, for a render to colour by.
+
+Both refuse a spec the simulator does not model (levers, buttons, entities, `door_cycle` tests,
+`wave` steps, a few blocks) and say why; a door spec's steps tests can be asked, its
+`door_cycle` test not yet. A chain through a clock or observer pulse shows its ticks as
+"scheduled tick <- scheduled tick" links without the block's own on/off changes in between. The chain is what made the cell re-check, which is not always everything
+holding it; the power line shows what holds it.
+
+## The pattern book: one block, several jobs
+
+`docs/PATTERNS.md` lists the merges that make a build compact, each proven by a minimal
+`library/mechanics/idiom_*` spec: a shoved line of unlike blocks that re-programs every reader
+beside it, a travelling row of observers as a wireless pulse, a powered piston locked by the
+blocks another piston moves, a pushed block as a switch contact, one fed block firing three
+pistons, a piston that times the next stage itself, a pusher shoved between its own strokes, a
+dispenser as wire and delay, a rail line over a piston. Read it before choosing an
+architecture, and again when `scripts.duty` shows one-job blocks.
+
+```sh
+python -m scripts.patterns                      # every idiom: principle, what it merges, its spec
+python -m scripts.patterns <name>               # one entry: example, cause chain, needs, failure modes
+python -m scripts.patterns --for <spec>         # the spec's one-job blocks and the idioms that give each a second job
+python -m scripts.patterns --score <spec>...    # jobs per block, job kinds per block, share with 2+, idle share, fill
+python -m scripts.patterns --check              # each entry's key block still does what the book says (redsim)
+```
+
+```
+$ python -m scripts.patterns --for door16_shuttle_band
+door16_shuttle_band: 22 blocks, 1.41 job kinds per block, 41% with 2 or more, 23% idle, fill 10%
+
+4 block(s) that only 'moved': quartz_block @5,1,3, quartz_block @5,2,3, quartz_block @6,1,3, quartz_block @6,2,3
+  stroke_column: payload of the stroke + power source for two pistons (one direct, one by quasi-connectivity) + position signal for a comparator.
+  travelling_observer_row: payload of the stroke + pulse source for two consumers + (for the row) the bus that would have joined them.
+  blocked_piston_interlock: door block (payload of another piston) + lock of this piston; the constant power needs no switching.
+  pushed_block_closes_wire: payload of a piston + conductor + AND gate.
+
+2 block(s) that only 'moves': sticky_piston @3,1,5, sticky_piston @3,2,5
+  piston_reports_itself: mover + timing element + start signal of the next stage (and its stop signal).
+  piston_serves_two_rows: mover + payload.
+...
+5 idle block(s) (no job in these tests): remove them, or give them one
+```
+
+"Job kinds" are `scripts.duty`'s jobs with targets ignored, so fan-out does not count as
+merging. A new idiom is an entry in `docs/PATTERNS.md` in the same shape (the `**Spec:**` line
+names the spec, the key block and the job kinds `--check` must find on it; `**Second job
+for:**` lists the one-job kinds it absorbs) plus its `idiom_<name>` spec, proven with
+`REDSTONE_SERVER=<satellite> REDSTONE_PLOT=mechanics_N python -m scripts.try idiom_<name>`.
 
 ## File
 
@@ -194,6 +298,134 @@ tests:
   cell. Block-entity NBT goes in the state:
   `'hopper[facing=down]{Items:[{id:"minecraft:redstone",count:1}]}'`.
 
+## Sketches: holes the search fills
+
+When you know the architecture but not every block, write the spec as usual and leave the
+cells you are unsure of as holes. `scripts.fill` tries every fill of them against the spec's
+own tests and tells you which ones work, which states each hole ever takes in a working fill,
+and where the rest fail. Keep sketches in `sketches/<family>/` (laid out like `library/`, so
+the plot is the same); `try` refuses a spec that still has holes.
+
+```yaml
+palette:
+  t: {hole: torch}             # every t cell belongs to hole `torch`
+  s: {hole: block}
+holes:
+  torch: {states: [air, '@torch', '@dust']}          # states, groups, [prop=*] wildcards
+  block: {states: [air, '@solid', glass], same: true} # same: one state for all its cells
+  feed:  {states: ['repeater[facing=*,delay=1]', '@dust'], cost: {'@dust': 0.5}}
+```
+
+Without `same`, each cell of a hole is its own unknown over the hole's states. A `grow` hole adds region cells
+(below). `cost` weighs
+states for `--minimise blocks` (default: air 0, anything else 1; `default:` changes the rest).
+Groups (`redstone/holes.py` GROUPS): `@air @solid @glass @dust @air_or_dust @air_or_solid
+@repeater @repeater1 @comparator @diode @torch @observer @piston @sticky_piston
+@redstone_block @sticky @wiring @any`, and one per pattern-book idiom that is a single-cell
+choice: `@stroke_column` (solid, redstone block, composter), `@pulse_row` (solid or observer),
+`@reporter` (air or observer), `@line_stop` (air, solid, obsidian);
+`sketches/mechanics/idiom_stroke_column_sketch` uses the first. `@solid` is stone, standing for any full conductive
+block; name a block outright when it must be that block (slime, obsidian). A hole can't be a
+named cell, an input or in a door's doorway. States redsim does not simulate are left out,
+and the run says so.
+
+```sh
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--grow-all] [--write [PATH]]
+python -m scripts.fill <spec> --score     # how far a concrete spec gets through the same checks
+```
+
+It prints the space (the product of the alphabets), the best `--max` fills as your layers with
+the holes filled in, per hole the states seen in passing fills, and the commonest first
+failures of the rest. For example, `sketches/and/and_torch_flat_sketch` (and_torch_flat with
+both torches, the blocks they hang on and the block under the middle dust blanked):
+
+```
+and_torch_flat_sketch: 5 unknowns, 2,352 fills (7 x 7 x 4 x 4 x 3), simulated at the and plot's origin
+tried 2,352 of 2,352 fills in 0.6 s (redsim screen, then spec.run on SimRig, 6 processes): 1 pass every simulated test
+#1  blocks 5  volume 24
+  y=0     y=1
+  .=...   a-S).
+  ...So   ...m.
+  .=...   b-S).
+  torch (3,1,0) = ) redstone_wall_torch[facing=east]
+  ...
+first failures of the other 2,351:
+     1,737  logic: row 1 (a=0 b=0) wants out=0
+       588  logic: row 3 (a=1 b=1) wants out=1
+```
+
+When nothing passes it prints the 3 fills that held the most of the screen's checks (`--near N`
+for more, or for some beside passing fills; `--near 0` for none), each with its score and the
+first check it failed:
+
+```
+score 0.889: 128 of 144 checks hold; first failure: toggles: check if block ~3 ~6 ~1 air (tick 120)
+```
+
+The score is the share of the screen's checks (truth-table outputs, expect, level, wave and
+block checks, a door's doorway cells) that hold with every test run to its end, so a fill that
+fails early but recovers scores above one that breaks for good. It is a partial credit to anneal
+on: `python -m scripts.fill <spec> --score` prints it for a concrete spec (exit 0 only at 1.000),
+and `scripts.fill_screen.score(spec, vs, plot, fills)` gives it to a tool for a batch of fills
+(about 4,000 a second). Chart a near miss with `scripts.timing` and ask `scripts.why` about the
+piston that misbehaves: a fill that passes one cycle and fails the next shows what the
+architecture is missing.
+
+### Growing holes: cells the search may add
+
+When the architecture needs a block you can't place yet (a relay cell that changes once per
+stroke, say), give a hole `grow: N` and a `region`. The search may then turn up to N air cells
+of the region into the hole's non-air states, besides the hole's own cells (a growing hole
+needs none):
+
+```yaml
+holes:
+  relay: {states: [air, '@observer', note_block, stone], grow: 2,
+          region: {box: [[1, 1, 1], [8, 9, 1]]}}     # or region: [[x, y, z], ...]
+```
+
+Region cells already taken (blocks, other holes, reserved cells, inputs, the doorway) are left
+out. Fills come by the number of added cells: every fill with none, then one, then two; the
+first count with a passing fill ends the search (`--grow-all` goes on), and within a count the
+cheapest come first, so the ranking is by total cost, added cells included. The header gives
+the space (it grows as C(cells, k) x states^k, so keep N and the region small: 19 cells, 6
+states and N = 4 is 5.2 million fills) and a line per count:
+
+```
+  0 added cells: 1 fills, 0 pass
+  1 added cell: 114 fills, 0 pass
+```
+
+Keep the region inside the box you want: the screen does not check `max_volume`.
+
+Read it like this. "Proved empty" means every fill was run and none passes, so the holes
+can't be filled from those alphabets: widen an alphabet, add a hole or change the
+architecture. "Searched N, found none" means `--budget` stopped it first (fills are tried
+cheapest first, so a cheap answer turns up early). A hole whose passing fills all agree is
+settled. If one row dominates the failures, that is the row your architecture fails.
+
+How it decides. Every fill runs on redsim (exact for the ported blocks: dust, torches, diodes,
+observers, pistons, slime, honey, solids) at your plot's origin. Small spaces run each fill
+through `spec.run` on SimRig, as a server test would. From 20,000 fills on (or `--engine
+screen`), the Rust screen (`redsim/src/bin/fill.rs`, about 100,000 fills a second on six
+threads) first runs every fill on each test's fixed schedule and drops it at the first check
+it fails: a truth-table row's outputs once settled, an expect, level or wave step, or a
+`check: if block ~x ~y ~z <block>` step. Only the
+fills it passes go through `spec.run`. Tests SimRig can't run (`door_cycle`, levers, entities)
+are named in the output. A door's `door_cycle` is screened only. The doorway must be all air
+once the input rises and shut again once it falls, both within a loose bound on `max_open` and
+`max_close` (reading R: 2 ticks for the repeater plus 2 spare), and still so 40 or more ticks
+later. A door's fills stay candidates until `try` passes them, and a door sketch with no
+survivors is never reported as proved empty. If the screen would take more than a minute,
+the space goes to the desktop through `remote_run` (one process per CPU), but only when the
+desktop answers and has search CPUs free. Otherwise it runs here and says so. `--remote`
+waits for CPUs and `--local` never asks.
+
+`--write` saves the best fill as a concrete spec beside the sketch (`<name>_filled`, or the path
+you give), with your palette, layers and tests, and prints the `try` command that proves it
+on a satellite. A sketch outside `library/` needs `REDSTONE_SPEC_PATH`, and `--write` prints
+that too. Move the result into `library/` once it passes.
+
 ## Doors
 
 Piston doors live in `library/door/`, which builds in the `bigdoor` plot (112x64x112, room
@@ -214,6 +446,8 @@ tests:
   door_cycle: {cycles: 2, max_open: 6, max_close: 6, tier: FULL, max_volume: 108}
 ```
 
+- A door aimed at a record is judged by the rules in `docs/rules/` (`door-rules.md` in full,
+  `door-rules-for-dummies.md` in brief): read them first and cite their sections.
 - The build is placed with the input off, in `initial` (default `closed`); each change of
   the input toggles the door. The input is Squid's repeater input: the harness places the
   redstone block behind the fixture repeater, and **tick 0 is the first tick at whose end
@@ -255,10 +489,220 @@ tests:
   in their settled states (as a build read from a world is). `door_cycle` fails first if the
   door does not stand in its `initial` state after settling. The packaged `place` function
   and the showroom use the same pass.
+- A door in one plane can be drawn as text: `python -m tools.plane_door PICTURE.txt` writes the spec
+  (hallway walls, fixture repeater behind the input observer, a steps test the simulator can run
+  and the `door_cycle`), and a `holes:` header line makes it a sketch. `library/door/door_3x3_plane`
+  is drawn from `sketches/door/door_3x3_plane.txt`. Give every door spec such a steps test (input
+  on, wait, `check` the doorway cells are air; off, wait, check the door blocks): `why`, `duty` and
+  `patterns` run it, and they cannot run `door_cycle`.
+- Settle the motion before the wiring. `sketches/door/door_3x3_motion` is a layout with no wiring,
+  driven by `scripts.timing --schedule`; `python -m scripts.pulses` finds its pulse order and gaps
+  (below; `door_3x3_words.py` and `door_3x3_gaps.py` beside it are the hand-written first version).
 - Scale: the per-tick hallway probe and the piston-line pass for LegDen's 10x10 (8,616
   blocks, 1,684 pistons) are 35,000 commands and take about 20 ms a tick; each rest scan
   takes about 0.2 s. Data packs share a satellite's 1 GB heap: a 44 MB pack (an older
   whole-region pass) ran it out of memory at `reload`.
+
+## Timing charts and firing schedules
+
+`python -m scripts.timing <spec> [--test T]` runs the spec in redsim (the exact 26.3 port, no
+server) and prints, one column per tick, every piston that fires, each named cell's signal
+and, for a spec with a `door:` section, the doorway. A door spec's `door_cycle` is driven by the
+tool itself (input on, wait until still, input off); any other test runs through `spec.run`.
+Ticks count from the end of the load, and the schedule uses the same ticks. A row is a cell
+where a piston fired, so a piston that another piston moves shows up on each cell it fires
+from (`~` while it is pushed). Long runs print their first four bursts of motion and list the
+rest; `--from/--to` picks a window, `--all` adds pistons that never fire, `--png FILE` draws it.
+
+- `--extract FILE.json`: the run's firing schedule, `{"events": [{"tick", "piston": [x, y, z],
+  "fire": "extend"|"retract"}]}` in the order the server ran them. Only events that moved
+  their piston are listed (an event the server cancels is not).
+- `--edit "x,y,z: 26->28; x,y,z: 40->none; x,y,z: +extend 50"` or `--schedule FILE.json`:
+  replays the build with every piston scripted. Pistons ignore power and fire only at the
+  schedule's ticks, in its order; everything else (wiring, moving blocks) runs as before. An
+  event at a piston still moving waits for it to land during that tick and is queued then, as
+  power queues a landing piston's event from its placement check: a piston that a short
+  retraction lands mid-tick fires in that same tick; one that lands at the end of the tick
+  fires the next tick (the chart shows the tick it really fired). A
+  moved event goes last in its new tick, or k-th with `28#k`. Whether a retraction is short (spits
+  its block) is decided as checkIfExtend decides it, when the event is queued. The
+  replay prints the new chart, when the doorway is clear and closed (and any cell never
+  cleared), events that could not fire, and the first tick and cells where the world
+  differs from the original run. An unedited schedule replays to the same world on every
+  tick. Use it to settle a firing order before designing the wiring that produces it.
+- `--trace`: the last server trace's door moves (`door_cycle` tests only), each moved
+  hallway block's start and landing, ticks from the repeater's flip.
+
+Limits: the specs redsim can load (no droppers, hoppers, levers, buttons or entities; the tool
+then says why and falls back to the trace); a door with a lever input. "Clear" means every
+doorway cell is air, so it reads like H1, not R.
+
+```
+$ python -m scripts.timing door_2x2_flush_harness_check --edit "3,1,1: 26->28" --from 20 --to 30
+door_2x2_flush_harness_check / cycle: replay of 8 scripted events
+== ticks 20..30
+         2    |    3
+         01234567890
+  3,1,1  ########R<.
+  3,2,1  ######R<...
+  8,1,1  ######R<...
+  8,2,1  ######R<...
+    rep  __111111111
+doorway  ######11...
+doorway: clear from tick 28, not closed at the end
+events: 26:R@8,2,1  26:R@8,1,1  26:R@3,2,1  28:R@3,1,1
+first difference from the original run: tick 26, 3 cells; 3,1,1 moving_piston[facing=east,type=sticky] -> sticky_piston[extended=true,facing=east]; 4,1,1 moving_piston[facing=east,type=normal] -> piston_head[facing=east,short=false,type=sticky]; 5,1,1 air -> smooth_quartz
+```
+
+## Firing orders
+
+`python -m scripts.pulses <spec> [--toggle]` finds which pistons of a door to fire, in what
+order and how far apart, so the doorway goes from closed to open and back to exactly the start.
+The spec is a motion layout with a `door:` section and a `door_cycle` test (pistons and door
+blocks; wiring may stay, since scripted pistons ignore power). It is the step before the wiring:
+settle the order here, then design the wiring that produces it.
+
+- An op fires the piston standing at a cell: `P2@x,y,z` is a 2 gt pulse (extend, retract 2 gt
+  later: a sticky piston leaves a pushed block out, or fetches the block two in front), `E@`
+  extends and holds, `R@` retracts. A piston another one moved is named by the cell it fires
+  from. `--width 1,2,3` tries other pulse lengths; `--no-holds` / `--no-pulses` narrow the ops.
+- The order search runs on rest-to-rest moves: each op is run on redsim from a world at rest
+  until it is at rest again and memoised, so the model is the game's own pistons, not a hand
+  model. Pistons whose moves within `--group-depth` (2) ops of the start share no cell are
+  searched apart and fired in parallel; the groups' plans are then run together once more, and
+  if they interfere, or a group has no plan, every piston is searched as one group.
+- Without `--toggle` it finds the shortest opening train and the shortest train back; with
+  `--toggle` one train that does both, the same pulses opening and closing (an op that finds no
+  piston, or a blocked one, does nothing that time). The search is breadth-first and exhaustive
+  up to `--max-ops` (10) ops a group, so "no train of up to N ops exists" is a fact about
+  one-op-at-a-time trains of those op kinds; a group that hits `--max-states` says it stopped.
+- Gaps: each op waits g ticks after the last earlier op of its train it shares cells with
+  (ops that share none fire together). All g start equal (the smallest of 3, 4, 6, 8, 12 that
+  works) and are lowered one at a time while redsim still opens, clears and closes the door and
+  brings the moved cells back: best found, not exhaustive. `--top K` fits K orders a group.
+- Prints each group's shortest train, the best schedule, its chart (as `scripts.timing`) and
+  when the doorway is clear and closed, counted from each train's first event. `--json FILE`
+  writes the schedule (`scripts.timing <spec> --schedule FILE` replays it to the same ticks);
+  `--png FILE` draws the chart.
+
+Limits: each op of the order search starts from rest, so overlapping moves (a piston fired
+before the last move has landed) appear only as the gap fitting finds them; a pulse on an
+extended piston (off, then on) is not an op; specs redsim cannot load; comparators lose their
+stored output between moves. Large doors (door16) blow up the state count: use `--max-states`
+and expect "not exhaustive".
+
+```
+$ python -m scripts.pulses sketches/door/door_3x3_motion.redstone.yaml --toggle --no-holds
+door_3x3_motion: toggle (one train opens and closes); ops: 2 gt pulses; up to 10 ops a group, one op at a time, each run to rest
+10 pistons in 7 groups that move apart (within 2 ops of the start); 1181 moves run on redsim, 1.4 s
+  [0,3,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [0,4,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [0,5,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [1,2,1 3,0,1 3,1,1 3,7,1]: 142 states; shortest one train that opens and closes: 7 ops
+  [6,3,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [6,4,1]: 2 states; shortest one train that opens and closes: 1 ops
+  [6,5,1]: 2 states; shortest one train that opens and closes: 1 ops
+  best [0,3,1]: P2@0,3,1
+  best [0,4,1]: P2@0,4,1
+  best [0,5,1]: P2@0,5,1
+  best [1,2,1 3,0,1 3,1,1 3,7,1]: P2@3,1,1 P2@1,2,1 P2@3,0,1 P2@3,2,1 P2@3,0,1 P2@3,1,1 P2@3,7,1
+  best [6,3,1]: P2@6,3,1
+  best [6,4,1]: P2@6,4,1
+  best [6,5,1]: P2@6,5,1
+gaps fitted on redsim for 1 order in 0.4 s (descent: best found, not exhaustive)
+opening train from tick 24: +0 P2@0,3,1 | +0 P2@0,4,1 | +0 P2@0,5,1 | +0 P2@3,1,1  +3 P2@1,2,1  +6 P2@3,0,1  +9 P2@3,2,1  +12 P2@3,0,1  +16 P2@3,1,1  +16 P2@3,7,1 | +0 P2@6,3,1 | +0 P2@6,4,1 | +0 P2@6,5,1
+closing train: the same, from tick 62
+doorway: clear from tick 42 (18 gt after the opening train starts), closed from tick 80 (18 gt after the closing train starts)
+== ticks 23..82
+           |    3    |    4    |    5    |    6    |    7    |    8  
+         345678901234567890123456789012345678901234567890123456789012
+  0,3,1  .E>R<..................................E>r<.................
+  0,4,1  .E>R<..................................E>r<.................
+  0,5,1  .E>R<..................................E>r<.................
+  1,2,1  ....E>R<..................................E>r<..............
+  3,0,1  .......E>r<..E>R<............................E>r<..E>R<.....
+  3,1,1  .E>R<..~~    ~~~~.ER<..................E>r<..~~    ~~~~.ER<.
+  3,2,1            E>R<.   ~~~                  ~~ ~~ ~~.E>r<.   ~   
+  3,7,1  .................E>R<..................................E>r<.
+  6,3,1  .E>R<..................................E>r<.................
+  6,4,1  .E>R<..................................E>r<.................
+  6,5,1  .E>R<..................................E>r<.................
+    rep  111111111111111111111111111111111111111111111111111111111111
+doorway  ###2222222332222222....................777777888998888899###
+doorway: clear at ticks 42..61, closed at ticks 23..25 80..82
+E extend fires  R retract fires  r short retract (spits)  > extending  < retracting  # extended  . retracted  ~ pushed by another piston  (blank) no piston here  doorway: . clear, # closed, n cells occupied  signals: _ off, 1-9 a-f level
+```
+
+## Wiring a schedule
+
+`python -m scripts.route <spec> --schedule F.json` wires a door's pistons to a firing schedule:
+the step after `scripts.pulses`. The spec holds the fixed parts only (pistons, door blocks,
+hallway, input fixture); `--strip <wired spec>` writes one from a finished door, and
+`--seeded` keeps whatever wiring the spec already has and routes the rest, so you can draw the
+hard part by hand and leave the long lines to it.
+
+```sh
+python -m scripts.route <spec> --schedule F.json [--grow N | --region x,y,z:x,y,z] [--seconds S] [--jobs N] [--write [PATH]]
+python -m scripts.route --strip <wired spec> [--write PATH]     # pistons, door, hallway and fixture only
+python -m scripts.route --check <wired spec> --schedule F.json  # does its wiring keep the schedule?
+```
+
+- The schedule: `scripts.timing --extract`'s events (door_cycle ticks), `scripts.pulses --json`
+  (its trains start `--lead` ticks after each input edge, default 4), or pulses relative to
+  each input edge, `{"pulses": [{"piston": [x, y, z], "at": [6, 18], "length": 2}]}`. Observer
+  wiring fires the same train on both edges, so it serves toggle schedules; a target in one
+  operation only is named and left, and so is an extend on an odd tick that no landing explains
+  (everything it places delays by an even number of ticks). `scripts.pulses` fits gaps without
+  the wiring's delays: for the 3x3 it gives odd gaps and fires all six rim pistons at the
+  train's start, which no wiring reaches that soon, so `door_3x3_plane.schedule.json` (even gaps,
+  rims staggered along their lines) is the one that routes.
+- The region: the doorway's plane, the fixed parts' box grown by `--grow` (1), minus every cell
+  the schedule's replay ever fills, the hallway and the cell two in front of each sticky face.
+- How: the schedule is replayed with the pistons scripted, which gives the targets (each
+  extend and retract, in ticks from its input edge) and the motion. An abstract tick model of
+  observers (2 gt, one pulse per change), note blocks (powered at once, strongly powered by an
+  observer, so they power the pistons beside them), iron trapdoors (watchable, conduct
+  nothing), repeaters and quasi-connectivity on the cell above a piston, with pushes blocked by
+  extended pistons, predicts every piston event the wiring causes. Each target is routed by an
+  A* over (cell, tick) from the input or any element already placed, or merged into a note block,
+  trapdoor or dangling observer whose downstream reaches it at the right tick; a piston that
+  fires again later is routed through such a merge point, with its later pulses at once. Each
+  whole routing is run on redsim unscripted; restarts put failed targets first until
+  `--seconds`, one seed a job, and the fewest cells that redsim passes wins.
+- Prints each target's tick against the target in both operations, the wiring's cells by kind
+  and the mechanism's box (pistons, wiring and every cell the motion passes; the door rules'
+  volume for a door in one plane), the plane as a picture, and for a target it could not serve
+  a lower bound on when anything it places could reach it and `scripts.why --why-not` on the
+  routing. `--write` saves the spec (`max_volume` set to its box) and prints the `try` command.
+
+```
+$ python -m scripts.route sketches/door/door_2x2_plane.redstone.yaml --schedule sketches/door/door_2x2_plane.pulses.json --jobs 1
+door_2x2_plane: 8 targets (4 extends) over 2 operations, 36 free cells in x 0..7, y 1..6, z 1..1
+routed in 0.6 s; redsim, unscripted, ticks from each input edge:
+  target            want  got (open, close)
+  extend 1,3,1        +8  +8 +8
+  ...
+  retract 6,4,1      +10  +10 +10
+wiring: 14 cells (7 obs, 4 note, 3 trap); mechanism box 8x4x1 = 32 (x 0..7, y 1..4, z 1..1)
+  y4  NE.QQ.XN
+  y3  vE.QQ.Xv
+  y2  v......D
+  y1  D>I<ND<N
+8 of 8 targets on time
+```
+
+`sketches/door/door_3x3_plane_stripped` is `door_3x3_plane` with its 39 cells of wiring taken
+out; routed from scratch against `door_3x3_plane.schedule.json` (4 jobs, `--seconds 150`; the
+default is 60) it came back as
+`door_3x3_plane_routed`: 39 cells (30 observers, 7 note blocks, 2 trapdoors), box 9x9x1 = 81,
+every target on its tick, and on a server it opens in 34 and closes in 32 with volume 81, as the
+hand-wired door does. Of four seeds all four passed, with 39 or 40 cells.
+
+Limits: wiring in one plane is what it has been tried on (`--region` allows more); no dust, so
+nothing carries a change faster than an observer, note block and trapdoor (three cells per
+2 gt); no torches, so no inverted holds, and one train for both edges; the model knows
+pushes, landings and blocked pushes from the replay, not new motion the wiring would cause;
+a strict-placed note block's instrument is left at its default.
 
 ## How a truth table is measured
 
@@ -303,6 +747,10 @@ show it in the game, wrap a test's steps in `light_checks: {max: 0}`.
 `silent` is about normal operation; the fizz of a torch burning out doesn't count. Sizes
 and `one_wide` leave out driver cells, so they assume inputs arrive from outside the
 footprint; when an input cell sits inside it, say so in the description.
+
+## Journal
+
+Before starting a design, run `python -m scripts.journal search "<target or idea>"` so a failed idea is not retried blind. After every attempt, pass or fail, add an entry: `python -m scripts.journal add --target T --idea "..." --result pass|fail|partial --why "..." [--spec path] [--tags a,b]`. `list --target T` and `show ID` read it back. The journal database, set by `$REDSTONE_JOURNAL`, stays out of the repo.
 
 ## Principles
 

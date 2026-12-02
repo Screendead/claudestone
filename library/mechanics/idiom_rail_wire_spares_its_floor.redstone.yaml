@@ -1,0 +1,44 @@
+name: idiom_rail_wire_spares_its_floor
+description: 'An activator rail between two observers carries a pulse over a block without powering it, so a piston under that block can sit right below the line; dust in the same cells powers the block and fires the piston.'
+traits: [observer_based, piston_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  O: observer[facing=west]
+  A: activator_rail[shape=east_west]
+  Q: {name: far, block: 'piston[facing=east]'}
+  V: {name: under, block: 'piston[facing=south]'}
+  K: stone
+layers:
+  0: |
+    ...V....
+    ...K....
+    ........
+  1: |
+    ..==....
+    ........
+    ........
+  2: |
+    aOAAOQK.
+    ........
+    ........
+update_pass: strict
+tests:
+- name: the pulse crosses on rails and the piston under the floor stays still
+  steps:
+  - drive: {a: 1}
+  - wait: 12
+  - check: if block ~7 ~2 ~0 stone
+  - check: if block ~3 ~0 ~1 stone
+  - check: if block ~3 ~0 ~0 piston[extended=false]
+- name: dust in the same cells fires the piston under the floor (control)
+  steps:
+  - run: setblock ~2 ~2 ~0 redstone_wire
+  - run: setblock ~3 ~2 ~0 redstone_wire
+  - wait: 4
+  - check: if block ~3 ~0 ~1 stone
+  - drive: {a: 1}
+  - wait: 12
+  - check: if block ~7 ~2 ~0 stone
+  - check: if block ~3 ~0 ~2 stone

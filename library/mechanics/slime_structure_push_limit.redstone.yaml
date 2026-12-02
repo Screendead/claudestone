@@ -1,0 +1,70 @@
+name: slime_structure_push_limit
+description: 'Blocks glued to a slime block count toward the 12-block push limit with the line they lead: a slime with a 3-stone line and two 4-stone side branches (12) moves; one more stone in the line (13) and nothing moves, the piston stays retracted. Control: with stone in place of the slime the side rows are not glued and the 5-block line moves alone.'
+traits: [piston_based, flat, entityless]
+palette:
+  .: air
+  '#': obsidian
+  a: {input: a}
+  b: {input: b}
+  c: {input: c}
+  P: {name: pa, block: 'piston[facing=east]'}
+  Q: {name: pb, block: 'piston[facing=east]'}
+  X: {name: pc, block: 'piston[facing=east]'}
+  L: slime_block
+  S: stone
+layers:
+  0: |
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+  1: |
+    ..SSSS..
+    aPLSSS..
+    ..SSSS..
+    ........
+    ..SSSS..
+    bQLSSSS.
+    ..SSSS..
+    ........
+    ..SSSS..
+    cXSSSSS.
+    ..SSSS..
+tests:
+- name: twelve with both branches move
+  steps:
+  - drive: {a: 1}
+  - wait: 4
+  - expect: {pa: 1}
+  - check: if block ~3 ~1 ~1 slime_block
+  - check: if block ~2 ~1 ~0 air
+  - check: if block ~6 ~1 ~0 stone
+  - check: if block ~6 ~1 ~1 stone
+  - check: if block ~2 ~1 ~2 air
+  - check: if block ~6 ~1 ~2 stone
+- name: thirteen with both branches stay
+  steps:
+  - drive: {b: 1}
+  - wait: 4
+  - expect: {pb: 0}
+  - check: if block ~2 ~1 ~5 slime_block
+  - check: if block ~6 ~1 ~5 stone
+  - check: if block ~7 ~1 ~5 air
+  - check: if block ~2 ~1 ~4 stone
+  - check: if block ~2 ~1 ~6 stone
+- name: stone in place of the slime moves the line alone (control)
+  steps:
+  - drive: {c: 1}
+  - wait: 4
+  - expect: {pc: 1}
+  - check: if block ~7 ~1 ~9 stone
+  - check: if block ~2 ~1 ~8 stone
+  - check: if block ~6 ~1 ~8 air
+  - check: if block ~2 ~1 ~10 stone

@@ -31,16 +31,40 @@ python -m scripts.package two_digit_adder   # dist/<name>/ + .zip data pack
 python -m scripts.plots                  # redraw plot borders and labels in the world
 python -m scripts.lint [<spec>]          # offline checks, whole library by default
 python -m scripts.try <spec> [--test NAME]... [--trace]   # lint + run on a satellite
+REDSTONE_SPEC_PATH=<dir> python -m scripts.try <spec>   # also find specs in <dir> (laid out like library/, plot from the folder name, not in INDEX.md)
 python -m scripts.look {trace <spec> <test> [--cells a,b] [--from T --to T] [--levels],world <plot> [--y N]}   # read a trace or the live blocks
+python -m scripts.why <spec> [<test>] {"<question>",--cell x,y,z|name [--tick T] [--why-not],--first-diff <spec>}   # cause chain on redsim
+python -m scripts.duty <spec> [--test T] [--json FILE|-]   # each block's jobs (powers, conducts, supports, moved, ...); one-job blocks
+python -m tools.plane_door PICTURE.txt > <spec>.redstone.yaml   # a one-plane door spec (or sketch with holes) from a text picture of the plane
+python -m scripts.patterns [<name> | --for <spec> | --score <spec>... | --check]   # the pattern book (docs/PATTERNS.md): multi-duty idioms, and which fit a spec's one-job blocks
+python -m scripts.why_check --sat dsatN <spec>...   # redsim's causal log against the microscope's update order
+python -m scripts.timing <spec> [--test T] [--png F] [--extract F.json | --edit "x,y,z: 26->28; ..." | --schedule F.json | --trace]   # tick chart of piston firings; replay an edited firing schedule (redsim)
+python -m scripts.pulses <spec> [--toggle] [--max-ops N] [--width 2] [--no-holds] [--json F.json]   # a door's piston firing order (exhaustive to N ops) and shortest gaps (redsim)
+python -m scripts.route <spec> --schedule F.json [--grow N] [--seconds S] [--jobs N] [--seeded] [--write [PATH]]   # wire a door's pistons to a firing schedule (observer lines, note blocks, trapdoors, repeaters), proven on redsim; --strip/--check
+python -m scripts.render <spec> [--layers] [--iso] [--front] [--frames <test> [--sim]] [--colour duty --duty FILE] [--side-by-side A B]   # PNG/GIF pictures of a build for a vision model (renders/, offline)
+python -m scripts.journal {add,search,list,show}   # design notebook: ideas tried and why they failed (database set by $REDSTONE_JOURNAL)
 python -m scripts.servers {start,stop,status} [laptop|docker|all]   # satellites
 python -m redstone.docker_sats {start,stop,status} [dsatN]...   # Docker satellites only
 python -m scripts.satellite_image        # rebuild the Docker satellite image on the desktop
 python -m scripts.remote_run <dir> [--jobs N] [--gpus] -- <cmd> [args]...   # a CPU-heavy search, on the desktop
 python -m scripts.remote_keep -- <cmd> [args]...   # rerun a resumable desktop job after each desktop drop
-python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--resume CMD] -- <cmd>...   # a detached desktop job
+python -m scripts.jobs start <name> <dir> [--jobs N] [--gpus] [--memory SIZE] [--resume CMD] -- <cmd>...   # a detached desktop job
 python -m scripts.jobs {status [<name>],stop <name>,log <name> [-n N]}
 python -m scripts.status                 # jobs, search CPUs, servers, plots, RAM and plan usage on one screen
 python -m scripts.blockdata              # regenerate redstone/blocks.json after a server upgrade
+python -m scripts.oracle calibrate [C1 ...] [--sats dsat1,dsat2]   # the differential harness's calibration runs, into oracle/results/
+python -m scripts.oracle seeded [--sats ...] [--budget S]   # seeded-fault test: the old simulator against the server on oracle/directed/
+python -m scripts.oracle fuzz --seed N --count N [--profile full|basic|inputs|actuators] [--subject MODULE] [--shrink N]   # random planar cases, packed
+(cd redsim/py && python oracle_fuzz.py --seed N --count N [--profile inputs|actuators] --sats dsatN [--rejudge])   # redsim against the server on those cases, every cell every tick
+python -m scripts.oracle directed        # rewrite oracle/directed/ and oracle/controls/ from their sources
+python -m redstone.oracle.microscope {build,start dsatN}   # the read-only Java agent: build its jar, start a dsat's server with it
+python -m scripts.oracle microscope --sats dsatA,dsatB [--count N]   # the agent's gate: dsatA with it against dsatB without
+python -m scripts.fill <sketch> [--max N] [--minimise blocks|volume] [--budget B] [--near N] [--grow-all] [--write [PATH]]   # fill a sketch's holes (grow: N adds up to N cells in a region): every fill against its tests (redsim), best first, else the nearest misses with a score; docs/AUTHORING.md
+python -m scripts.fill <spec> --score     # share of the screen's checks a concrete spec holds (partial credit to anneal on)
+python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
+redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
+python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
+python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: candidates to the first hit, distinct hits, extrapolation
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)
 python -m scripts.watch {off,on} [player]...  # opt players out of / back into being watched (in game: /trigger watch_off, /trigger watch_on)
 python -m scripts.watch poses [--seconds N]   # read-only: each watch camera's steps, reversals, jerk
@@ -66,8 +90,9 @@ entityless, flat, one_wide, instant, tileable/stackable from `tile` tests, ...) 
 against the blocks, fixtures excluded, by `tests/test_traits.py`; the rest are the
 designer's claim. `docs/AUTHORING.md` is the
 self-contained brief for designing a variant; keep it in step with the format and tools.
+`docs/PATTERNS.md` is the pattern book: idioms where one block does several jobs, each proven by a `library/mechanics/idiom_*` spec (`scripts.patterns`).
 `docs/MECHANICS.md` catalogues verified 26.3 mechanics, each proven by a spec in
-`library/mechanics/`. `docs/WINS.md` banks true wins, where we beat the community best against rebuilt `ref_<author>_<design>` specs.
+`library/mechanics/`. `docs/rules/` holds the community record ruleset (full rules and the plain summary); every record attempt is designed and judged against it. `docs/WINS.md` banks true wins, where we beat the community best against rebuilt `ref_<author>_<design>` specs.
 `githooks/pre-commit` (enabled by `git config core.hooksPath githooks`) runs `scripts.lint` on
 staged library specs and fails if regenerating `library/INDEX.md` (`python -m scripts.index --tracked`, committed and staged specs only)
 changes it, so stage the regenerated index with the spec.
@@ -106,7 +131,8 @@ satellite if one ran it). Every other plot on main is a showroom (`redstone/show
 called from conftest teardown with plain commands, no main lock): each variant ever tested
 there stands in its own slot under a `text_display` label (tags `showroom`, `<plot>`,
 `sr_<spec>`; green/red/yellow for passed/failed/not fully run). `ref_*` specs stand only in
-`references`, labelled `<folder>: <spec>`, and nothing else does; a redraw drops misplaced
+`references`, labelled `<folder>: <spec>`, and nothing else does; specs from `$REDSTONE_SPEC_PATH`
+(outside `library/`, possibly private) never stand on main; a redraw drops misplaced
 entries and those whose file is gone. Slots, sizes and results
 are in `server/showroom/<plot>.json`, errors in `server/showroom.log`;
 `python -m scripts.showroom rebuild [<plot>]` redraws from those files and the library.
@@ -214,8 +240,8 @@ there is pip-installed once per content (`rr-pip-*`), output streams back live, 
 code is the command's, and new or changed files are copied back into the dir. `--jobs N`
 gives the container N CPUs and N GB; all runs together hold at most `REDSTONE_SEARCH_CPUS`
 (default 12) of the desktop VM's 14 CPUs, via slot locks in `server/remote_run/`; `--gpus` adds
-`docker --gpus all` (the desktop's RTX 3090, 24 GB; not slot-counted, and keep `--memory` at 4g
-or less, since the VM has ~12.5 GB). Ctrl-C,
+`docker --gpus all` (the desktop's RTX 3090, 24 GB). A GPU run holds the single GPU lock instead of search
+CPU slots, so it never waits behind CPU searches; it takes at most 2 CPUs and 4 GB (default 4g), since the VM has ~12.5 GB. Ctrl-C,
 SIGTERM or a killed process stops the container (its stdin closes); an unreachable desktop
 is an error, never a local run.
 `scripts.remote_keep` runs a local command (usually a script that rebuilds its resume state from
@@ -304,12 +330,43 @@ trace → `package` data pack.
   function over every cell is too big for a 1 GB satellite to parse), occupancy flags on each
   piston's line every tick, fired pistons' head cells, and entities. With a `lever` input tick
   0 is the first tick after the click. A move starting in the tick another lands in the same
-  cell shows as progress 0, 0.5, 0, 0.5 and counts as two movements. A moving
+  cell shows as progress 0, 0.5, 0, 0.5 and counts as two movements; so does 0, 0, 0.5 of two blocks, a sticky
+  piston's half-out head placed early as the block it pulls in from beyond takes the cell (not a 0-tick pull). A moving
   piston's `blockState` is a bare id when the block is in its default state, else
   `{Name, Properties}`. Broken bounds are collected failures; per-tick changes go under `door`
   in the trace.
 - `redstone/remote.py`: runs a spec test in a Docker satellite's container (`serve`) and
   drives it from the laptop (`RemoteRig`); see the Docker satellite paragraphs above.
+- `redstone/oracle/`: the differential harness, which compares a simulator (a subject) with the real server
+  cell by cell, tick by tick, on Docker satellites only (`docs/ORACLE.md`). A case is JSON: blocks at a fixed
+  absolute origin (never moved: dust order depends on position), `strict` or update-pass placement, setblock
+  inputs by tick, and a box of captured cells, down to the surface at most. `pack.py` writes one data pack per job (namespace `o`, storage
+  `o:f`): a `#minecraft:tick` function, gated on game time, appends every box cell's state code (`states.py`,
+  from `blocks.json`) and block-entity NBT to storage on every tick of a `tick sprint`, sets the inputs, and
+  trips a wire when a block enters the shell around a box (under a box on the surface the shell is ground,
+  compared with the ground 16 down); decoders are shared by all cells. `driver.py` runs
+  the job in the container (`client.py` sends it as `remote.py` sends a test, holding the dsat's rig.lock),
+  reads the frames every 25 ticks (a save and the storage's file for many, `data get` for few), and at
+  checkpoints reads pending scheduled ticks from the region files (`region.py`; a chunk is touched first, or
+  its file keeps old delays). `generate.py` makes seeded planar cases in both wall orientations and their
+  slots; `diff.py` finds the first cell that differs and its signature (the bucket); `shrink.py` is batched
+  delta debugging at the case's own coordinates, after a first cut judged by the subject alone; a candidate
+  of which the server dropped blocks as it placed them (a dust with no floor) is judged again without them;
+  `cases.py` turns a spec test of drive, wait and `run: setblock` steps into a case. A job sweeps everything
+  its cases can reach (their boxes grown by 13 cells, air from the surface up, the ground copied back from 16
+  down) when it starts, when it ends and after a run that tripped a wire. It disables and deletes its pack
+  and restores the gamerules it set (`random_tick_speed 0`, `block_drops false`, a raised
+  `max_command_sequence_length`) and the tick rate when it ends. `microscope.py` and `tools/microscope/` are
+  the microscope, a Java agent that adds calls to its probe in seven methods (`Agent.HOOKS`) and, while
+  `/srv/microscope/on` exists, writes the block ticks pending at the end of every tick to
+  `/srv/microscope/ticks.jsonl` (a run with `microscope: true` carries them at each checkpoint) and, while
+  `/srv/microscope/log` exists, every scheduled tick, block event, neighbour update and shape update in the
+  order the server makes them to `/srv/microscope/events.log` (`microscope: "events"` returns them by level
+  tick, `"check"` only the two lists checked against each other). It is built
+  on the laptop against `server/versions/` and `server/libraries/` into `server/microscope/`, and `start`
+  replaces a dsat's container with one that loads it (no AOT cache then, so about 10 s to boot). It is never
+  the judge and no test loads it: stop that dsat when done, since pytest takes any running one. `scripts/door2/subject.py` is the old Python simulator as a
+  subject; `oracle/` holds the directed and control cases, shrunk cases and results.
 - `redstone/rcon.py`: the server writes every RCON client's output into one shared buffer
   (`DedicatedServer.runCommand`), so two clients' commands at once get each other's replies.
   `Rcon.cmd` takes `server/rcon.<port>.lock` for each command, across processes. Anything
@@ -336,6 +393,38 @@ trace → `package` data pack.
 - `scripts/generate.py`: every generated library entry, including the full
   `two_digit_adder`. Edit generators here, then regenerate; don't hand-edit generated YAML.
   Hand-written specs (e.g. `latch`, basic gates) live only in `library/`.
+- `redstone/holes.py`, `scripts/fill.py`, `scripts/fill_screen.py`: sketches. A spec's `holes:`
+  cells take every state of their alphabets; `scripts.fill` runs the fills through `spec.run` on
+  SimRig, after the Rust screen (`redsim/src/bin/fill.rs`, the probe's machinery on the tests'
+  fixed schedules) for large spaces, and ranks the passing ones by cost. Sketches live in
+  `sketches/`, laid out like `library/`.
+- `scripts/probe/`: the search-size probe. A case is a door spec with some cells marked as
+  slots; the Rust searcher (`redsim/src/bin/probe.rs`) empties k random slots per draw and runs
+  every assignment from the alphabet (or a budget of them) in a random order, building as SimRig
+  does and failing a candidate at the first tick its doorway's blocks differ from the original
+  door's; a panic in the simulator counts as refused, never as a miss. On the desktop it runs as
+  one single-threaded process per CPU (`--shard`; musl's allocator serialises threads), cross-built
+  with `cargo build --release --bin probe --target x86_64-unknown-linux-musl` (linker `rust-lld`,
+  set in `redsim/.cargo/`). `check` reruns hits on a dsat and compares every cell of the build's box on every
+  tick with SimRig; `fit` merges shards and fits the curve.
+- `redsim/`: a Rust port of the 26.3 server's tick logic (Java `HashMap` order, the collecting
+  neighbour updater, scheduled ticks, block events, setblock/clone, and the blocks ported so
+  far), exact by test against the server, never by assumption. `redsim/py/simrig.py` is a `Rig`
+  that `spec.run` drives unchanged; it refuses blocks and steps not ported yet. Its README says
+  what is ported and how to rebuild; `redsim/check.sh` runs its tests (the pre-commit hook does,
+  when redsim code is staged). The decompile it was read from is never committed.
+- `gpu/`: GPU kernels for the 3090, each with a CPU twin compiled from the same C header (NVRTC
+  through CuPy on the GPU, zig cc on the desktop's CPUs, cc on the laptop); the twin is the
+  acceptance test and every result is compared by `cmp`. `g1.h` is G1, the schedule evaluator:
+  pistons, slime and honey on a plane, flat or a wall along x or z (`g1.py`'s `PLANES`; the
+  kernel and twins take a `door` or `wall` profile), tick by tick, driven by redstone blocks set
+  under or behind the pistons, or by a firing schedule of piston events (`g1_fire_run`); anything
+  it does not follow sets a flag and ends the run, never a guess (on a wall, a piston under a live
+  driver is quasi-powered and flagged).
+  `g1.py` runs the twin from Python and is G1 as a differential-harness subject;
+  `g1_authority.py` runs its random layouts on a Docker satellite through the harness
+  (`redstone/oracle`) and compares every cell of every tick. `make_twin.sh` stages `twin/`
+  and `gpurun/` for `scripts.remote_run`; `RESULTS.md` holds the measurements and run lines.
 
 ## Orientation traps
 

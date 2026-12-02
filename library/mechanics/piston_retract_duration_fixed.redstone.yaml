@@ -1,0 +1,98 @@
+name: piston_retract_duration_fixed
+description: 'A retracting piston''s base is a moving_piston for exactly 2 gt (the event tick R and R+1) and real at R+2, however the retraction comes: a held sticky piston pulling its block, a 1 gt pulse that spits the block, an in-tick 0-tick that pulls a block from 2 cells away, and a plain piston. Control: an extension never turns the base into a moving_piston.'
+traits: [piston_based, flat, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  e: {input: e}
+  c: {input: c}
+  d: {input: d}
+  r: {block: 'repeater[facing=north]', fixture: true}
+  k: {block: 'comparator[facing=west]', fixture: true}
+  P: sticky_piston[facing=east]
+  N: piston[facing=east]
+  S: stone
+  Z: piston[facing=east]
+  B: stone
+  Q: sticky_piston[facing=east]
+  K: stone
+layers:
+  0: |
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+    =======
+  1: |
+    aPS....
+    .......
+    eNS....
+    ...c...
+    ...r...
+    dkZB...
+    ...Q.K.
+tests:
+- name: held sticky piston, base moving R and R+1
+  steps:
+  - drive: {a: 1}
+  - wait: 4
+  - check: if block ~3 ~1 ~0 stone
+  - drive: {a: 0}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 moving_piston
+  - wait: 1
+  - check: if block ~1 ~1 ~0 moving_piston
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - check: if block ~2 ~1 ~0 stone
+- name: 1 gt pulse spit, base moving R and R+1
+  steps:
+  - drive: {a: 1}
+  - wait: 1
+  - drive: {a: 0}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 moving_piston
+  - check: if block ~3 ~1 ~0 stone
+  - wait: 1
+  - check: if block ~1 ~1 ~0 moving_piston
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=false]
+  - check: if block ~3 ~1 ~0 stone
+- name: in-tick 0-tick pull, base moving R and R+1
+  steps:
+  - drive: {c: 1, d: 1}
+  - wait: 1
+  - check: if block ~3 ~1 ~6 sticky_piston[extended=false]
+  - wait: 1
+  - check: if block ~3 ~1 ~6 moving_piston
+  - check: if block ~5 ~1 ~6 air
+  - wait: 1
+  - check: if block ~3 ~1 ~6 moving_piston
+  - wait: 1
+  - check: if block ~3 ~1 ~6 sticky_piston[extended=false]
+  - check: if block ~4 ~1 ~6 stone
+- name: plain piston, base moving R and R+1
+  steps:
+  - drive: {e: 1}
+  - wait: 4
+  - drive: {e: 0}
+  - wait: 1
+  - check: if block ~1 ~1 ~2 moving_piston
+  - check: if block ~2 ~1 ~2 air
+  - wait: 1
+  - check: if block ~1 ~1 ~2 moving_piston
+  - wait: 1
+  - check: if block ~1 ~1 ~2 piston[extended=false]
+  - check: if block ~3 ~1 ~2 stone
+- name: an extension leaves the base real (control)
+  steps:
+  - drive: {a: 1}
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]
+  - wait: 1
+  - check: if block ~1 ~1 ~0 sticky_piston[extended=true]

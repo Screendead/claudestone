@@ -2,9 +2,11 @@
 
 Every entry below is proven by a passing spec in `library/mechanics/<spec>.redstone.yaml`, run tick by tick on a real 26.3 server. Re-prove one with `python -m scripts.try <spec>`. Each entry carries a verdict: **confirmed** (the claim held), **differs** (the claim was partly wrong; the entry states what really happens) or **refuted** (the claim was wrong; the entry states what really happens).
 
+Combinations of these where one block does several jobs are in `docs/PATTERNS.md`, proven by the `idiom_*` specs here.
+
 Conventions: `gt` is a game tick; `+N` means N gt after the stimulus. "Strong" power is hard power from a block driven by a repeater, torch, etc.; "weak" power is what dust or a comparator gives a block it points into. Statements marked "inferred" or "not tested" in an entry were not proven; treat them as leads only. Unless an entry says otherwise, measurements were made by command-placed blocks, so player-only interactions (right-click, shearing, page turns) are usually not covered.
 
-Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; then Build ideas.
+Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; 16 Power sources and player inputs, set by command; 17 Doors, gates, bells, heads and other actuators; then Build ideas.
 
 ---
 
@@ -69,6 +71,11 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 **Behaviour:** Dust at exactly 10 points into stone; a comparator (facing north) reads that stone with a chest behind it. The chest's reading replaces the stone's power even when lower: empty chest gives 0 (before and after powering), 1 stick gives 1, no chest gives 10. With a repeater hard-powering the stone to 15 and 1 item in the chest, output is 15; dust at 15 into the stone with an empty chest also gives 15, so the chest is ignored at 15 from either source.
 **Use:** A container sensor can share its block with a signal line at 1-14 and still read correctly, no isolating gap needed. Power the block to 15 to override. Warning: a weak line into a sensor block is hidden whenever a container sits behind it.
 
+
+### dust_powered_by_strong_block_above
+**Verdict:** confirmed
+**Behaviour:** A repeater points into a stone block that sits directly above a dust in the middle of a line (the dust runs east-west under it). The dust under the block reads 15 and the next dust 14 within 4 gt of the input; both read 0 6 gt after the input falls. Truth table passes with max_delay 4.
+**Use:** Feed a dust line from above in its middle with no gap in the line: a repeater into the block over the dust strong-powers the block, and the dust under it takes the full 15.
 ---
 
 ## 3. Comparators
@@ -111,6 +118,16 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 **Verdict:** confirmed
 **Behaviour:** `redstone_experiments` is disabled on the main world and all satellites, so the legacy locational update order applies. A symmetric dust fork feeds two normal pistons pushing blocks into a shared cell; only the first block event succeeds. At the plot's z+0 row the right-hand piston (seen from the input) wins in all 4 rotations; an identical copy at z+12, x+0 picks the left-hand piston. Deterministic across ~15 runs, so the winner depends on position, not design. Rotation did not change the winner here. Control: a delay-1 repeater on one branch and delay-2 on the other makes the 1-tick side win at 0 and 180 degrees. "Dust updates blocks it cannot power" was not tested.
 **Use:** Library rule: no shipped build may depend on which of two same-tick dust-fed components acts first, because the winner changes when the build is moved. Break ties with repeaters of different delays. The spec also guards the default: if Mojang makes the experimental order default, it fails.
+
+### neighbor_update_order_directional
+**Verdict:** confirmed
+**Behaviour:** A redstone block is placed beside two normal pistons whose heads aim at one shared cell (one piston on each of two sides of the block, at right angles). Both are powered in the same instant; the piston whose neighbour update comes first queues its block event first, takes the cell, and the other's push is blocked, so it stays retracted.
+- The order is by direction from the placed block: west before east before north before south, as the 4 rotations show (and the head-on pistons in `head_on_pistons_same_tick`). Down and up, which come between east and north in the game's order, were not raced here.
+- Built in 4 rotations, the winner follows that order: west beats north (0 degrees), east beats north (90), east beats south (180), west beats south (270).
+- Copies of the 0 and 90 degree builds moved elsewhere in the plot pick the same winners, so position plays no part.
+
+Control: the losing piston powered 1 gt earlier by its own block wins.
+**Use:** Unlike dust (`dust_update_order_locational`), one block's neighbour updates are ordered by direction, so a same-tick race decided this way survives moving the build but not rotating it. A rotated copy of such a build needs its tie re-checked.
 
 ---
 
@@ -170,6 +187,71 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 **Behaviour:** A note block on `waxed_copper_block` loads with instrument=trumpet. Changing the block below re-tunes it on the same tick: waxed_exposed_copper -> trumpet_exposed, waxed_weathered_copper -> trumpet_weathered, oxidized_copper -> trumpet_oxidized, copper_block -> trumpet. Each change fires the watching observer (off +0..+1, on +2..+3, off +4). Control: stone -> cobblestone under a note block keeps basedrum and gives no pulse. Waxed and unwaxed behave the same. Driven by setblock, not real random-tick oxidation. The id is `waxed_copper_block`, not `waxed_copper`.
 **Use:** A note block on copper reads the copper's oxidation stage with no redstone: an observer on it pulses when the stage below changes (oxidation or scraping; waxing does not change the id). Adds four trumpet timbres to note-block ROMs, selected by the block below.
 
+
+### observer_pulse_torch_comparator_priority
+**Verdict:** confirmed
+**Behaviour:** Three observers watch three blocks changed by `setblock` in the same tick, and each gives a 2 gt pulse into a stone or a comparator's back. Over the 12 ticks after the change:
+- a wall torch on the stone stays lit;
+- a subtract comparator, its output into dust, keeps the dust lit;
+- the same comparator with its output into a delay-1 repeater drops its output dust to 0 for exactly 2 gt, at +6 and +7.
+
+The inferred mechanism, which the result agrees with: the torch and the dust-facing comparator schedule normal-priority ticks queued after the observer's own turn-off. A comparator facing a diode schedules a higher priority and runs first.
+**Use:** A 2 gt observer pulse is too short for a torch or for a comparator feeding dust. A comparator that outputs into a repeater catches it. When an observer pulse must invert or subtract, face the comparator into a diode.
+
+### observer_pulse_spits_sticky_piston
+**Verdict:** confirmed
+**Behaviour:** The input drives a delay-1 repeater into a note block. An observer watches the note block, and its output faces a sticky piston pushing a stone. With the input on at t:
+- the observer and the piston are on at +4 and +5, with the stone's cell and the cell beyond it moving_piston;
+- at +6 the observer is off, the base is moving_piston, the face cell is air and the stone is already real 2 cells ahead;
+- the base is retracted at +8, and the stone stays 2 cells ahead.
+
+So the observer's 2 gt in-tick pulse spits the block, exactly as a command-driven 2 gt pulse does (sticky_piston_short_pulse_drops_block). When the input falls, the observer's second pulse pulls the stone back to the face cell within 12 gt. The event is the observer's on tick E, and the spit comes at E+2. Control: the same pulse through a delay-2 repeater reaches the piston as 4 gt. The piston extends at +8, and the stone ends back in its starting cell. The spec loads with `update_pass: strict`. Under the normal pass both observers fired during placement, and the stone was spat before the test began. [inferred: cloning the floor under the note block briefly changes its instrument]
+**Use:** An observer facing straight into a sticky piston is a block toggler: each change it sees moves the block between the face cell and the cell beyond, so the input's rising edge spits it out and the falling edge brings it back. A delay-2 or longer repeater between them makes every pulse a plain push and pull.
+
+### observer_sees_piston_start_and_land
+**Verdict:** confirmed
+**Behaviour:** A repeater drives a normal piston that pushes one stone, so the event E is the repeater's on tick. One observer watches the destination cell; another sits above the stone's starting cell, facing down.
+- Both cells are moving_piston at E and E+1.
+- Both observers are on at exactly E+2 and E+3, off from E+4, and quiet for the next 10 gt.
+- The landing at E+2 (head real in the origin, stone real at the destination) comes while the observers are already on, so it gives no second pulse.
+- On retraction (R is the repeater's off tick) the origin cell is air at R and its observer pulses at R+2..R+3. The destination observer stays quiet.
+
+Control: with obsidian behind the stone the push is blocked. The piston stays retracted and no observer fires in 10 gt.
+**Use:** An observer on either end of a push gives one clean 2 gt pulse at E+2, which is the landing tick. So "the push began" and "the block arrived" read the same, and nothing double-fires a watcher. A normal piston's retraction is seen only at the origin.
+
+### leaves_distance_observer_wire
+**Verdict:** differs
+**Behaviour:** The claim was that leaves change `distance` one per tick when a log changes, with observers pulsing, and that persistent leaves stay silent. The layout is a row of six `oak_leaves[persistent=true,distance=7]` with an observer above each, facing down.
+- A log set at one end at t makes leaf k distance k at t+k, one leaf per game tick. Observer k is on at +k+2 and +k+3.
+- Removing the log counts the leaves back up to 7 in a ripple:
+  - observer 1 pulses at +3..+4 and again at +7..+8;
+  - observer 2 pulses at +4..+5 and again at +8..+9;
+  - observers 3 to 6 pulse once each, at +5..+6 up to +8..+9.
+  - Every leaf ends at distance 7.
+- Control: stone set there instead of a log changes no leaf and fires no observer.
+
+So persistent leaves are not silent: `persistent` stops decay, not distance updates.
+**Use:** A leaf wire. A row of persistent leaves carries a log's arrival at 1 gt per block with no redstone, readable by an observer at any leaf. A piston moving a log next to the row should start it too (not tested). The falling edge is messier: the first leaves fire twice. Use persistent leaves, because under random ticks the others decay.
+### observer_vacated_cells_order_locational
+**Verdict:** confirmed
+**Behaviour:** A normal piston pushes a slime block with a stone glued on its north and south sides. The two cells the stones leave become air, and each is watched by an observer whose output fires a piston; the two pistons aim at one shared cell. The push event is at +1 after the drive, both observers are on at +3 and +4, and only one of the two pistons extends.
+- The vacated cells are updated in the iteration order of a hash map keyed by their positions, not by direction, so the winner depends on where the build stands.
+- At the plot's z+2 the north watcher's piston wins; an identical copy at z+8 is won by the south one.
+- Both outcomes were predicted offline from the positions' hash values before the run, and the server matched in `mechanics_7` and `mechanics_8`. For `main` the same prediction holds at z+2 and z+8 but was not run there.
+- A separate probe in `mechanics_7` with copies at z+4, z+10, z+14, z+22 and z+26 matched the prediction (south, south, north, north, south) at all five; at z+4, z+10, z+22 and z+26 the prediction for `main` is the other way round.
+
+Control: with the north stone missing only the south watcher fires and its piston wins.
+**Use:** Observers on the cells a push vacates fire in an order that changes when the build moves. Never let a build depend on which of two such observers acts first; give one a repeater's delay.
+
+### observer_piston_clock
+**Verdict:** confirmed
+**Behaviour:** An observer watches a normal piston's head cell, and its output is wired back into the piston. A 1 gt start pulse (drive, then removed a tick later) extends the piston once.
+- With dust alone, the observer's 2 gt pulse arrives while the base is still retracting and is lost: the loop dies after one stroke.
+- Through a repeater it runs on from the one pulse. Measured over 40 gt: a 2 gt repeater gives strokes alternately 5 and 4 gt apart (period 9, extended 2 then 1 gt); 4 gt gives period 14 with 8 gt extended; 6 gt gives period 14 with 6 gt extended; 8 gt gives period 18 with 8 gt extended.
+
+Control: with the wire cut the piston strokes once.
+**Use:** A one-observer clock needs the loop delay to outlast the piston's 2 gt retraction, or it stalls. The 2 gt version gives an uneven 9 gt period; the 4 and 6 gt versions give a 14 gt period with different duty.
+
 ---
 
 ## 7. Pistons
@@ -178,6 +260,11 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 **Verdict:** confirmed
 **Behaviour:** Sticky piston facing east, stone in front, driven N gt. With N=1 or 2 the stone is left at +2, +1 is air, base ends retracted (N=2: t+1 base extended and +1/+2 moving_piston; one tick after power off the stone is already a real block at +2, the retract finalised instantly; base is moving_piston 2 gt, retracted 3 gt after unpowering). With N=3 or 4 the stone is pulled back (t+3 piston_head at +1, stone at +2; then moving_piston, stone at +1 2 gt later). Threshold is exactly between 2 and 3 gt. Correction to the claim: the next 2 gt pulse does retrieve the block (from +2 back to +1), and a third pushes it out again.
 **Use:** A pulse-length discriminator from one sticky piston (<= 2 gt leaves the block out, >= 3 gt brings it back). Also a one-piston T flip-flop or block toggler: each 1-2 gt pulse moves the block between +1 and +2, so its position is the stored bit (for example a redstone block powering one of two lines).
+
+### sticky_piston_one_tick_pulse_fetches_block
+**Verdict:** confirmed
+**Behaviour:** Sticky piston facing east, +1 empty, stone at +2, driven 1 gt. At t+1 the base is extended=true and +1 is a moving_piston holding the piston_head (extending, source, progress 0.0). One tick after power off the head is gone: +1 is a moving_piston holding the stone (not extending, progress 0.0), +2 is air and the base is a retracting moving_piston. Then progress 0.5, and at +3 after power off the stone rests at +1 with the base retracted. The retract event places the half-out head early and pulls from +2 in the same tick, so one cell shows progress 0.0, 0.0, 0.5 for two different blocks. A 2 gt pulse does the same. A stone at +3 is not reached.
+**Use:** A sticky piston grabs a block from one cell away without ever resting extended: the pull starts 1 gt after the arm sets out, against 3 gt for the shortest pulse that lets the arm land (sticky_piston_short_pulse_drops_block). A block parked at +2 by a short pulse (sticky_piston_short_pulse_drops_block) comes back this way. Timing code that reads moving_piston progress must take a second 0.0 of another block as the first move cut short.
 
 ### piston_same_tick_pulse_ignored
 **Verdict:** confirmed
@@ -213,6 +300,11 @@ Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads;
 **Verdict:** differs
 **Behaviour:** Glazed terracotta beside a slime block stays put while the slime moves +1; a stone control moves with the slime. Honey beside slime also stays put. A sticky piston pushes glazed terracotta to +2 and leaves it on retraction; stone is pulled back. Heavy core does NOT behave this way (claimed push-only): a sticky piston pulls it back to +1 and a slime block carries it along (moved to +2 beside the slime).
 **Use:** Glazed terracotta, or a honey/slime boundary, separates two slime/honey structures, or a structure and a fixed wall, with no air gap, saving a block in flying machines, doors and sequencers. Heavy core cannot be used for this.
+
+### honey_block_does_not_conduct
+**Verdict:** confirmed
+**Behaviour:** A delay-1 repeater points into a honey block with an upward sticky piston on the honey's far side; with the input on for 6 gt the piston stays retracted. The control, stone in the honey's place, extends its piston within 6 gt, and both are retracted 6 gt after the input falls.
+**Use:** A honey block (or a rod of them) can pass a powered repeater's face without powering anything beyond it, so a honey rod can carry a block past driver repeaters. `extender_up4_rod` carries its block on a 4-block honey rod beside 13 driver repeaters.
 
 ### pull_origin_air_at_event
 **Verdict:** confirmed
@@ -293,6 +385,119 @@ With F on, the gate is removed without updating either piston, and both stay ret
 - Updating S first (a block set beside it) makes S fire. T, updated by S's base, finds an extended piston in its line and stays retracted, even after its own update.
 **Use:** In a stacked column of two pistons, T's quasi-connectivity reads every side input of S. Once their shared line clears, whichever is updated first fires. A door that powers the upper piston from the side must make sure the lower one is not updated first, or it shoves the upper piston and its line.
 
+
+### trapdoor_power_and_push_probe
+**Verdict:** confirmed
+**Behaviour:** Oak trapdoor tests:
+- **Powered by a repeater.** An oak trapdoor fed by a delay-1 repeater is open=true at +2, the repeater's own tick, and closes in the repeater's tick when the input falls. An observer on it pulses at +4..+5 on each edge. A piston on the trapdoor's far side never extends, so the trapdoor passes no power.
+- **Pushed onto a powered cell.** A sticky piston (event +1) pushes a closed trapdoor onto a cell beside a redstone block. The cell is moving_piston at +1 and +2, and at the landing (+3, E+2) the trapdoor is open=true and powered=true.
+- **Control.** Landed on an unpowered cell, it is open=false, powered=false at +3 and still closed 10 gt later.
+**Use:** A trapdoor responds in the tick it is powered, with no delay of its own. It is a 2 gt observer flag on each edge, and it can sit between a repeater and a piston without firing the piston. A trapdoor that a door moves onto a powered cell opens as it lands.
+
+### piston_zero_tick_chain_three_stages
+**Verdict:** confirmed
+**Behaviour:** This is piston_zero_tick_chain_same_tick with one more stage. A piston V beside Y is armed by a redstone block set two cells above it (QC), so it is powered but not updated. V faces a redstone block D with the output dust beside D. Both inputs go on at t:
+- At +2, Q 0-ticks and pulls K, Y extends into K's old cell, and V extends. D's cell and the next one are moving_piston, and the output dust reads 0 in that same tick.
+- At +4 D is real one cell further on, and the dust is still 0.
+
+Control: with V unarmed, Y extends at +2 but V does not move, and the dust stays 15 through +6. [inferred, as in piston_moved_source_zero_tick_depower: Y's base update is what wakes V]
+**Use:** Piston stages chained through vacated cells and base updates all fire in one game tick, so each extra stage costs 0 gt after the 2 gt generator. Moving a redstone block away from an output turns that output off in the event tick.
+
+### piston_retract_deaf_until_landed
+**Verdict:** confirmed
+**Behaviour:** A sticky piston is held extended by a redstone block and pulls a stone. Its power is removed at t:
+- At +1 and +2 the base is moving_piston, and the stone is moving into the head cell.
+- At +3 the base is real and retracted, and the stone is real.
+- With power back at +1, +2 or +3, the piston extends at +4 in all three cases.
+- With power back at +4, it extends at +5.
+
+Control: with no power back, it stays retracted through +14.
+**Use:** A started retraction cannot be cut short. With R the retract event (+1 here, since a command-driven depower acts in the next tick), the base lands at R+2 and re-extends at R+3 at the earliest, the same as piston_landed_powered_extends_next_tick. A power return during the retraction is not lost, because the landing re-checks the piston's power.
+
+### piston_retract_cancel_same_tick
+**Verdict:** confirmed
+**Behaviour:** A sticky piston is extended, powered by a repeater behind it, with a second repeater beside it.
+- **In-tick handover.** Taking the back repeater's input away and driving the side repeater's input at the same instant turns the back repeater off and the side one on, both at +2. The piston reads extended=true on every tick from +0 to +7, and the head and the stone never move.
+- **Two commands.** Power off then on again with no tick between keeps it extended on every tick from +0 to +7.
+- **Control.** Power removed alone: the base is moving_piston at +2 and the stone is pulled back.
+
+[inferred: the repeater turning off has the higher tick priority (VERY_HIGH, against HIGH for one turning on), so the retraction is queued first, and the retract event re-checks power and is dropped. In the in-tick case it cannot be seen that the retraction was queued; the two-command case queues it for certain.]
+**Use:** One power source can hand a piston over to another in the same tick with no flicker and no movement, for example two repeaters on different timings.
+
+### piston_retract_duration_fixed
+**Verdict:** confirmed
+**Behaviour:** Four kinds of retraction were tested:
+- a sticky piston held for 4 gt and released;
+- a 1 gt pulse that spits the stone;
+- the in-tick 0-tick pull of piston_zero_tick_chain_same_tick;
+- a plain piston.
+
+In every one the base is moving_piston at the retract event R and at R+1, and real and unextended at R+2. Control: on extension the base is a real piston with extended=true at +1, +2 and +3, and never moving_piston.
+**Use:** A base always takes 2 gt to retract, and no 0-tick shortens it. A spit shortens the pushed block's trip, not the piston's. Schedule the next use of a piston from R+2.
+
+### piston_block_event_dedupe
+**Verdict:** confirmed (one push); deduplication itself not shown
+**Behaviour:** A normal piston with two stones in front is fed by a repeater behind it and a repeater beside it.
+- With both inputs on at the same instant, both repeaters and the piston are on from +2. At +7 the head is in the first cell, the stones are one cell on, and the cell beyond them is air.
+- With the second repeater a tick later, the end state is the same.
+- Control: with no input nothing moves.
+
+This does not tell a deduplicated block event from a second extension event that fails because its head cell holds a moving_piston. Either way there is exactly one push.
+**Use:** Several sources may feed one piston in the same tick: it extends once and moves its line one cell.
+
+### moving_piston_dark_nonconductor
+**Verdict:** confirmed
+**Behaviour:** A repeater-driven normal piston pushes a redstone block one cell; E is the push event (+2 after the drive). Dust beside the block's origin reads 15 until E-1 and 0 from E, the tick the block becomes moving_piston. Dust beside the destination reads 0 at E and E+1 and 15 from E+2, the landing tick.
+
+Control: a pushed stone leaves the destination dust at 0.
+**Use:** A moving redstone block powers nothing for 2 gt. A power carrier's effect at its new cell starts at the landing, E+2.
+
+### slime_structure_push_limit
+**Verdict:** confirmed
+**Behaviour:** Glued blocks count toward the 12-block push limit together with the lines they lead.
+- A slime block with a 3-stone line ahead and two 4-stone side branches (12 blocks) moves.
+- One more stone in the line (13) and nothing moves; the piston stays retracted.
+
+Control: with stone in place of the slime the side rows are not glued, and the 5-block line moves alone.
+**Use:** Count every block a slime or honey structure drags, branches included, against 12.
+
+### slime_structure_blocked_aborts
+**Verdict:** differs
+**Behaviour:** The claim tested was that a glued structure touching an immovable block, or reaching the pushing piston's own cell, aborts the move. What happens:
+- An obsidian block in front of a glued stone aborts the whole push: nothing moves and the piston stays retracted.
+- An obsidian block beside the slime is simply not glued: the slime moves and leaves it.
+- A slime chain that wraps round beside the pushing piston is carried; the piston's own cell is skipped, not treated as a block, and the piston extends.
+
+Control: the obsidian beside the slime instead of ahead of the glued stone, and the push goes ahead.
+**Use:** Only an immovable block in the path of some moving block stops a slime push. Immovable blocks beside the structure, and the piston itself, are left behind.
+
+### slime_carries_retracted_piston_only
+**Verdict:** confirmed
+**Behaviour:** A slime block carries a retracted piston beside it like any other block. An extended piston beside it, and a piston head beside it, are not glued: the slime moves without them, and they stay where they were, still extended.
+
+Control: the extended piston beside the slime stays.
+**Use:** Slime moves pistons only while they are retracted. An extended piston or its head sits in a slime structure as an anchor that the structure slides past.
+
+### head_on_pistons_same_tick
+**Verdict:** confirmed
+**Behaviour:** Two normal pistons face each other across one empty cell. Both are armed by quasi-connectivity (a redstone block placed above the middle cell, which updates neither piston), then woken by a stone placed in the middle cell.
+- The piston the stone's neighbour update reaches first wins: west before east, north before south. It pushes the stone and the other piston, which is still retracted, one cell on.
+- The other piston's queued event then finds a moving block where it stood and does nothing.
+- A copy elsewhere gives the same winner.
+- Fired 1 gt apart by their own blocks, the first one wins in the same way and pushes the stone and the other piston.
+
+Control: the stone placed without the arming wakes neither.
+**Use:** Two normal pistons facing each other across one block do not jam: the first event shoves the block and the other piston, which ends a cell further out and unextended. Sticky pistons and wider gaps were not tested.
+
+### double_extender_stage_gap_and_fetch
+**Verdict:** confirmed
+**Behaviour:** A sideways double extender: two sticky pistons in a row, then a stone. The outer piston's event E is +1 after its drive; the inner piston is powered by a block beside its extended position.
+- **Extending:** the inner piston lands at E+2 and extends at E+3 if it was powered at any time up to then; powered later, it extends 1 gt after its power. The stage gap is 3 gt at best.
+- **Retracting:** the inner piston retracts first. The outer one pulls it back only if the outer retraction comes 3 gt or more after the inner one's. Released 2 gt after, the inner piston is still moving or landing, is not pulled, and stays a cell out.
+- **Fetch:** pulled back, the inner piston leaves the stone a cell ahead of it. A pull pulse on the inner piston as short as 1 gt brings the stone back.
+
+Control: with no fetch pulse the stone stays a cell short.
+**Use:** A double extender's retraction needs the stages at least 3 gt apart, then a fetch pulse of any length. It confirms the fetch step the 4-block upward extender (`extender_up4_*`) uses.
 ---
 
 ## 8. Quasi-connectivity, crafter, copper bulb
@@ -301,6 +506,13 @@ With F on, the gate is removed without updating either piston, and both stay ret
 **Verdict:** confirmed
 **Behaviour:** Sticky piston facing east with a redstone block placed by setblock 2 above (air between): still extended=false after 6 gt. A stone setblock beside it makes it extended=true 1 gt later, sticky head in front by 4 gt. With no power the same update does nothing. With the block removed it stays extended 6+ gt, and the next neighbour update retracts it within 4 gt. A redstone block directly above extends it within 1 gt with no update. A dropper behaves the same: power 2 above leaves triggered=false and the item unfired after 8 gt; a neighbour update makes it fire within 8 gt. Dispensers and normal pistons not tested separately.
 **Use:** An observer-free BUD, and 1-bit memory held in the piston's state. A power line along the top of a row can drive pistons or droppers two below it. Avoid accidental QC, and do not rely on QC power being noticed until some neighbour update happens.
+
+### piston_head_relays_bud
+**Verdict:** confirmed
+**Behaviour:** An extended sticky piston is held only by a redstone block two above it. That block is removed with a plain setblock, which updates no neighbour of the piston, so the piston stays extended for 4 gt and more. A stone placed above its head, a cell that touches the head but not the base, retracts it: the base reads unextended 1 gt later and the head cell is air. The head passes every neighbour update it receives on to its base.
+
+Control: the same stone one cell past the head leaves the piston extended.
+**Use:** An extended piston is budded through its head as well as its base. A door's extended pistons can be woken from beside their heads, and a stray update beside a head can retract one whose power has gone.
 
 ### dropper_qc_crafter_no_qc
 **Verdict:** confirmed
@@ -346,6 +558,27 @@ With F on, the gate is removed without updating either piston, and both stay ret
 **Behaviour:** Output is last-interacted slot + 1, not a book count. Books fed one at a time by a hopper above step the reading 1..6; a chest with 6 books reads 1. A hopper inserts into the first empty slot: books in slots 0 and 2 (reading 3), the next book goes to slot 1 and reading becomes 2. Differs: (1) removing books does NOT step back. A hopper below drains slot 0 first, then 1, ..., one per 8 gt, and the reading climbs 1..6 while the shelf empties; an empty shelf keeps reading 6. (2) The claim that a hopper below which cannot take a book still interacts is refuted: shelf with books in slots 0 and 3, last_interacted_slot 0 (reading 1), under a hopper full of stone still reads 1 after 30 gt and both books stay.
 **Use:** A 6-state item-driven step counter that advances exactly 1 per book inserted by a hopper. Draining with a hopper below also advances it 1..6 at 8 gt per book, so it is not an up/down counter. State persists in the block entity and can be preset with last_interacted_slot NBT.
 
+
+### furnace_power_locks_three_hoppers
+**Verdict:** confirmed
+**Behaviour:** A repeater pointing into a furnace locks the hopper above it, the hopper beside it and the hopper below it (all enabled=false) within 4 gt, with no glitch on any of them, and they unlock when the input falls. A dropper two blocks above the furnace (on top of the upper hopper) is never triggered.
+**Use:** One repeater per furnace locks a furnace slice's input, fuel and output hoppers at once, because the strongly powered furnace powers every hopper touching it. A block two above is not reached, so a dropper can stack over the top hopper.
+
+### hopper_chain_rate_container_steps
+**Verdict:** confirmed
+**Behaviour:** A chest over two hoppers into a chest moves one item every 8 gt: once the flow is steady, 49 to 51 items arrive in 400 gt. A fresh barrel, hopper and chest read empty. `insert` into a fresh barrel and hopper is visible to `expect_items`, and a comparator reading the hopper drives dust to 1 within 4 gt and back to 0 within 4 gt of clearing it. A shulker box holding 64 cobblestone counts as one shulker_box item and no cobblestone.
+**Use:** The rate for a two-hopper line is 2.5 items a second (9000 an hour). This spec is also the live check of the harness's container steps (`insert`, `expect_items`, `throughput`).
+
+### shulker_box_loader_mechanics
+**Verdict:** confirmed
+**Behaviour:** In a box loader:
+- A comparator reads a shulker box at 14 with 1727 stone and at 15 only with 27 full stacks. With ender pearls, 14 holds until 27 x 16.
+- A sticky piston pushing a top slab down into a shulker box on a hopper breaks the box into one item that keeps its contents (slot 0 64 stone, slot 26 63 stone). If the hopper is unlocked in that tick it takes the item at once, leaves no item entity, and the slab comes back up.
+- A locked hopper leaves the item lying on it until the hopper unlocks, then takes it within 20 gt.
+- A dispenser beside the hopper places the next box facing up when a block is under the target. Over air it places the box facing the dispenser's own way.
+- Ten place, fill and break cycles put ten boxes in the hopper, none lost and no item entity left.
+- Stability: across six satellite runs in two plots, the locked-hopper test failed once. The box's item was not within 1 block of the hopper 20 gt after the break. The other tests passed every time. [inferred: a dropped item gets a random initial motion]
+**Use:** A slab-and-piston box breaker with no item entity left behind, if the collecting hopper unlocks in the break tick. The full signal (15) needs every slot full, so a comparator at 15 is a clean "box full" detector.
 ---
 
 ## 10. Comparator-readable blocks and analog sources
@@ -537,6 +770,91 @@ With F on, the gate is removed without updating either piston, and both stay ret
 
 ---
 
+## 16. Power sources and player inputs, set by command
+
+### lever_hard_powers_its_support
+**Verdict:** confirmed
+**Behaviour:** A powered lever gives 15 to every neighbour (weak: a lamp beside it lights) and hard-powers the block it hangs on: dust either side of that block reads 15 and a repeater reading it turns on 2 gt later, for a floor, wall or ceiling lever alike. A click (here the harness's setblock plus a clone of the support) updates the support's neighbours; a bare `setblock` of `lever[powered=true]` updates only the lever's own, so the lamp beside it lights but the dust beside the support stays 0 until the support is cloned onto itself. A powered lever whose support is set to air pops at once and the support's dust is 0 the next tick. A piston pushing into a powered wall lever destroys it on the tick it extends, and that alone drops the dust beside the support to 0 (a destroyed block is set with no neighbour update; the lever's own removal update reaches the support's neighbours). A piston does not take power from a lever in front of its face.
+**Use:** Levers drive the block they hang on as a strong source, so one lever behind a wall feeds dust or repeaters on any face of that block. Placing a powered lever by command is not a click: update the support too.
+
+### button_hard_powers_its_support
+**Verdict:** confirmed
+**Behaviour:** A pressed button hard-powers the block it hangs on and weakly powers its neighbours, exactly as a lever does, for stone and polished blackstone (20 gt) and wooden (oak, bamboo; 30 gt) buttons on floor, wall or ceiling. Pressed by the harness (setblock, a clone of the support, and its release set by command just before its due tick) the support's dust reads 15 through the press and 0 after the release. A pressed button whose support is set to air pops and its support's dust is 0 a tick later. The button's own release tick (ButtonBlock.tick) is not reached here: only a player's press schedules it.
+**Use:** The same strong-source geometry as a lever, as a pulse.
+
+### pressure_plate_block_side
+**Verdict:** confirmed
+**Behaviour:** With no entity on it, a plate set `powered=true` (or a weighted plate set `power=N`) by command stays so (no tick is scheduled; 40 gt later unchanged). Its signal, 15 or N, reaches every neighbour weakly (a lamp beside it; dust beside a heavy plate at power 7 reads 7, at 1 reads 1) and the block under it strongly, but the dust beside that block reads 0 until the block is cloned onto itself, then 15 (or N). A powered plate whose support is set to air pops and that dust is 0 the next tick. A plate stays on a top slab when the slab is updated; a plate set on a bottom slab is placed, and drops as soon as the slab is cloned onto itself.
+**Use:** A command-set plate is a latch of any strength 1-15 that hard-powers its floor, with no clock behind it.
+
+### target_power_set_and_landing
+**Verdict:** confirmed
+**Behaviour:** Dust beside a target bends into it (side). `setblock target[power=9]` where there was no target leaves power 0 at once and updates nothing; over a target it keeps 9, which the dust beside it carries, and 40 gt later it is still 9 (no tick clears it). A target set to power 9 and pushed one block by a piston lands with power 0, and the dust at its old and new places reads 0.
+**Use:** Only a target already in place keeps a commanded power; a moved one is cleared on landing.
+
+### lightning_rod_set_powered_pulse
+**Verdict:** confirmed
+**Behaviour:** A waxed (or oxidized, which no longer ages) lightning rod set `powered=true` by command where no rod was is powered for 8 gt, then turns off: on the 8th tick after placement it is off. While on it weakly powers its neighbours (a lamp beside it) and hard-powers the block behind it (dust beside that block 15, once that block is cloned onto itself); turning off updates that block's neighbours, so the dust drops to 0 in the same tick. Set powered over a rod, it stays powered (20 gt later still on).
+**Use:** A command-placed rod is an exact 8 gt pulse source that needs no strike.
+
+### tripwire_hook_string_states
+**Verdict:** confirmed
+**Behaviour:** Two hooks facing each other on stone, with string placed between them, are attached once the build settles (string placement makes the west hook recheck 10 gt later). With 40 strings between them they attach; with 41 they do not. Breaking an armed string by `setblock air` powers both hooks at once (each hard-powers its stone: dust beside it 15) for 10 gt, after which the hooks recheck, find the gap, and turn off and detach (the remaining string reads attached=false). A piston head pushed into a string destroys it with the same effect: 15 for 10 gt from the push, then 0. A string first set disarmed and then removed detaches the hooks with no power at all.
+**Use:** Cutting a string, by piston or command, is a 10 gt pulse from both hooks with no entity involved; a disarmed string cuts silently.
+
+---
+
+## 17. Doors, gates, bells, heads and other actuators
+
+All of these are ported in redsim and match the server frame for frame (Docker satellite, 2026-12-02).
+
+### door_halves_power_and_pop
+**Verdict:** confirmed
+**Behaviour:** Iron, waxed copper and wooden doors act alike under power, and so does a waxed oxidized copper trapdoor beside them (open in the same tick). A redstone block beside the upper half opens both halves in the same tick: the half that hears it sets itself with flag 2 (no neighbour updates), and the other half copies its whole state on the shape update. An observer beside the lower half pulses at +2..+3 on each edge. A piston pushing into the lower half destroys it, and the upper half pops on its shape update from the moving block. Removing the floor under the lower half pops both halves. A door ignores neighbour updates sent by its own block type: beside a redstone block set with `strict`, setting an oak door half next to an oak door leaves it shut, while setting stone above it opens it (powered=true, open=true).
+**Use:** A door is a two-cell observer target and a power indicator. It does not conduct. A door next to a stale power source stays stale through same-type updates, so test its state after any update pass.
+
+### fence_gate_power_and_in_wall
+**Verdict:** confirmed
+**Behaviour:** A fence gate behaves like a trapdoor under power. A delay-1 repeater opens it at +2 (the repeater's tick) and closes it the same way. An observer on it pulses at +4..+5. A piston behind it never extends, so it passes no power. Pushed by a sticky piston beside a redstone block, it opens as it lands; onto an unpowered cell it lands closed. `in_wall` is recomputed only by shape updates along the gate's own line (the axis clockwise of its facing). A gate set with in_wall=true keeps it when a block is set in front of it and loses it when a non-wall block is set beside it.
+**Use:** A pushable, non-conducting open/closed indicator for observers. Walls are not ported in redsim yet, so `in_wall=true` beside a wall is server-proven only through this rule.
+
+### bell_ring_and_support
+**Verdict:** confirmed
+**Behaviour:** A bell takes powered=true from neighbour power with flag 3 and rings on the rising edge (a block event its block entity takes). An observer beside it pulses at +2..+3 on each edge. A ceiling bell drops when the block above it goes, and also drops when a fence gate is set above it (fence gates are in `unstable_bottom_center`). A double-wall bell that loses one wall becomes a single-wall bell facing the other wall. It turns double again when the wall comes back. A piston destroys a bell it pushes. Found by the differential harness: a single-wall bell becomes double-wall when a retracting piston base (a moving block whose collision shape fills that face) appears on its free side.
+**Use:** An observer-visible power indicator that never conducts. A bell's support follows moving blocks' real collision shapes, so a piston line beside a wall bell can change its attachment.
+
+### heads_powered_and_note_instruments
+**Verdict:** differs
+**Behaviour:** Heads and skulls, floor and wall, take powered from neighbour power with flag 2, so an observer beside one pulses at +2..+3 on each edge. The dragon and piglin animation runs on the client only. A floor head on a note block sets its instrument: zombie, skeleton, creeper, dragon, wither_skeleton, piglin, or custom_head for a player head. This wins over the block below. Removing the head gives the instrument of the block below again (smooth stone basedrum, glass hat). A wall head above a note block does nothing: wall heads carry the default harp instrument, which does not work above a note block. This differs from the claim that any head sets the instrument.
+**Use:** Heads are observer-visible power indicators that pop when pushed. For a mob-sound note block, use a floor head.
+
+### big_dripleaf_power_and_stems
+**Verdict:** confirmed
+**Behaviour:** Without entities, a big dripleaf's tilt never moves on its own: a placed tilt=partial stays for 40 gt and more. Any neighbour update while it is powered sets tilt=none with flag 2 (observer +2..+3). A leaf needs a dripleaf, a stem or soil (`supports_big_dripleaf`) below it, and pops at once without one. A leaf set on a leaf turns the lower one into a stem facing the same way. A stem that loses its leaf schedules a tick and breaks 1 gt later.
+**Use:** A 1 gt delayed break (stem without leaf), and a power-reset flag that an observer can watch.
+
+### command_block_searge_chain
+**Verdict:** confirmed
+**Behaviour:** These command blocks have no commands and are read by comparators. An impulse block runs 1 gt after a rising edge and walks its chain in the same tick (comparators reading it step at +3). The built-in command `Searge` succeeds (success count 1, comparator 1) without running anything. An empty command leaves 0. A conditional chain block runs only if the block behind it has a success count above 0, and the chain carries on past one that did not run. A repeating block with `Searge` runs every tick while powered (comparator 1 at +3). An impulse block placed with `auto:1b` runs once as it is placed, so it reads 1 before any power. That holds only because the update pass's clone carries the block entity (`auto`, `conditionMet`) into the copy: redsim without that carry fails all three tests.
+**Use:** A command-free way to test chain and conditional timing. A command block's analog output wins over its power, so a comparator reads its success count only.
+
+### copper_bulb_waxed_stages
+**Verdict:** confirmed
+**Behaviour:** All four waxed copper bulbs (copper, exposed, weathered, oxidized) toggle alike. lit flips on each rising edge of neighbour power, in the tick the power arrives. A falling edge changes only powered. A comparator reads 15 from a lit bulb (at +2) and 0 from an unlit one. Only the light level differs between stages.
+**Use:** Any waxed stage serves as the T flip-flop; pick by light level.
+
+### tnt_primes_on_power
+**Verdict:** confirmed
+**Behaviour:** Unpowered TNT is a plain, pushable non-conductor: a piston moves it like stone. A redstone block set beside it primes it at once, leaving air in the same tick (with `tnt_explodes` on, a primed TNT entity takes its place). redsim ports the first case and refuses the second, because primed TNT is an entity.
+**Use:** TNT can ride a piston line unprimed. Keep power off its path.
+
+### block_entity_blocks_conduct_inert
+**Verdict:** confirmed
+**Behaviour:** Dry potent sulfur, unlit redstone ore and an uprooted creaking heart are conductors: a repeater into one lights a lamp beside it. A waxed copper grate is not a conductor. Redstone ore stays unlit under power, because only players and entities light it. A comparator reading a strongly powered creaking heart gives 0, because its analog output wins over its power. Potent sulfur and creaking hearts have block entities, so a piston cannot move them. It moves the ore and the grate.
+**Use:** Immovable conductors that need no obsidian (potent sulfur, creaking heart). A grate is a see-through non-conductor.
+
+---
+
 ## Build ideas
 
 Combinations below are assembled from the entries above. An idea marked "untested" has not been run as a whole; only its parts are proven.
@@ -562,3 +880,4 @@ Combinations below are assembled from the entries above. An idea marked "unteste
 19. **Power-free BUD and phantom-safe autocrafter arrays.** Floating sand (placed with setblock strict) falls 2 gt after any update; a quasi-connected dropper fires 4 gt after any update; crafters in the same array ignore QC, so they can sit under power lines. Relies on: falling_block_update_and_break, dropper_qc_crafter_no_qc, piston_quasi_connectivity_bud. Untested as a mixed array.
 20. **Dust-only hopper-lock and tap rows.** A dust line laid on a row of hoppers locks all of them; dot dust taps one block below; glass or top slabs under the dust keep neighbouring lamps and pistons off. Relies on: dust_powers_block_below, dust_dot_vs_cross_isolated, hopper_lock_instant_accepts_input. Untested as a bus.
 21. **In-tick slot-piston chain for fast doors.** A held pull clears a slot cell; the blocked slot piston behind it, already powered, extends in the same tick. A BUD piston woken by it then moves its observer or redstone block, so it 0-tick pulls the next block 2 cells in. That block's vacated cell wakes the next slot piston, all in one tick. Closing uses spits, and spat pistons fire in the same tick. Relies on: pull_origin_air_at_event, piston_zero_tick_chain_same_tick, piston_moved_source_zero_tick_depower, spat_piston_fires_same_tick, piston_landed_powered_extends_next_tick (moved pistons must land unpowered), piston_qc_shared_side_input (update order in stacked columns). Untested as a door.
+22. **Stacked extender with a honey rod.** Four upward sticky pistons lift a 4-block honey rod with the block on top, so every piston and wire stays below the floor; retraction is ten actions, each piston fetching its load with a pull pulse after the one below drops it. Each piston is held by two repeaters on different sides (the piston does the OR), one per input edge, and each repeater's chain is its own delay. Relies on: piston_landed_powered_extends_next_tick, pull_origin_air_at_event, sticky_piston_short_pulse_drops_block, piston_quasi_connectivity_bud, piston_qc_shared_side_input, repeater_extends_short_pulses, honey_block_does_not_conduct. Built and measured as `extender_up4_rod` (174 gt retraction, 58 gt extension).

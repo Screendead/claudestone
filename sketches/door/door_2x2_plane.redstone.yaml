@@ -1,0 +1,84 @@
+name: door_2x2_plane
+description: A 2x2 piston door in the door's own plane, layout only, four sticky pistons side-on, each resting retracted with its door block two cells out, so one 2 gt pulse pulls the block out and the next pushes it back. For scripts.route to wire (sketches/door/door_2x2_plane.pulses.json is the schedule).
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  'E': 'sticky_piston[facing=east]'
+  Q: smooth_quartz
+  'X': 'sticky_piston[facing=west]'
+  r: {name: rep, block: 'repeater[facing=south]', fixture: true}
+  s: {block: stone, fixture: true}
+  i: {input: door_in}
+layers:
+  0: |
+    ........
+    ........
+    ..s.....
+    ........
+  1: |
+    ........
+    ........
+    ..r.....
+    ..i.....
+  2: |
+    ...WW...
+    ........
+    ...WW...
+    ........
+  3: |
+    ..W..W..
+    .E.QQ.X.
+    ..W..W..
+    ........
+  4: |
+    ..W..W..
+    .E.QQ.X.
+    ..W..W..
+    ........
+  5: |
+    ...WW...
+    ........
+    ...WW...
+    ........
+  6: |
+    ........
+    ........
+    ........
+    ........
+door:
+  doorway: {origin: [3, 3, 1], width: 2, height: 2, facing: north}
+  depth: 1
+  blocks: closed
+  surface: [white_concrete]
+  input: door_in
+  repeater: rep
+tests:
+- name: toggles
+  steps:
+  - drive: {door_in: 1}
+  - wait: 60
+  - check: if block ~3 ~3 ~1 air
+  - check: if block ~4 ~3 ~1 air
+  - check: if block ~3 ~4 ~1 air
+  - check: if block ~4 ~4 ~1 air
+  - drive: {door_in: 0}
+  - wait: 60
+  - check: if block ~3 ~3 ~1 smooth_quartz
+  - check: if block ~4 ~3 ~1 smooth_quartz
+  - check: if block ~3 ~4 ~1 smooth_quartz
+  - check: if block ~4 ~4 ~1 smooth_quartz
+  - drive: {door_in: 1}
+  - wait: 60
+  - check: if block ~3 ~3 ~1 air
+  - check: if block ~4 ~3 ~1 air
+  - check: if block ~3 ~4 ~1 air
+  - check: if block ~4 ~4 ~1 air
+  - drive: {door_in: 0}
+  - wait: 60
+  - check: if block ~3 ~3 ~1 smooth_quartz
+  - check: if block ~4 ~3 ~1 smooth_quartz
+  - check: if block ~3 ~4 ~1 smooth_quartz
+  - check: if block ~4 ~4 ~1 smooth_quartz
+- name: cycle
+  door_cycle: {cycles: 3, max_open: 20, max_close: 20, max_volume: 64}

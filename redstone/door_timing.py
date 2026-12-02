@@ -10,6 +10,10 @@ O(s+1), and the real block at O(s+2). A retraction that meets a still-moving blo
 early, at O(s+1). A 0-gt move is never seen moving: the cell simply changes at O(s). The
 observed end of each movement is therefore Squid's formula end (standard s+2, pulse s+p,
 instant s), and any other progress ladder is a timing-model disagreement.
+
+The block placed early may be the piston's own head, still extending into an empty cell:
+the block pulled in from beyond takes that cell in the same tick, so O(s) shows the head at
+0.0 and O(s+1) the pulled block at 0.0.
 """
 
 from collections.abc import Callable, Iterable, Mapping
@@ -217,7 +221,8 @@ def movements(run: Run, cells: Iterable[Pos]) -> list[Movement]:
     """Every block movement seen in `cells`, with its formula-checked end tick.
 
     A run of moving_piston sightings at a cell is one movement from its origin: 0.0 then
-    0.5 then real (standard, end s+2) or 0.0 then real (cut short, end s+1). A change
+    0.5 then real (standard, end s+2) or 0.0 then real or another block's 0.0 (cut short,
+    end s+1). A change
     between two non-moving states is instant (end = t) unless it is the origin of a
     movement starting at t being vacated.
     """
@@ -234,7 +239,8 @@ def movements(run: Run, cells: Iterable[Pos]) -> list[Movement]:
             ladder = []
             while t <= run.last and (cur := _cell(run.at(t), pos).moving) is not None:
                 # 0.0 after a full ladder: the move landed and another began in the same tick.
-                if len(ladder) == 2 and cur.progress == 0.0:
+                # 0.0 after a lone 0.0 of another block: the first was cut short as the second began.
+                if cur.progress == 0.0 and (len(ladder) == 2 or len(ladder) == 1 and _moved(cur) != _moved(ladder[0])):
                     break
                 ladder.append(cur)
                 t += 1
@@ -248,7 +254,7 @@ def movements(run: Run, cells: Iterable[Pos]) -> list[Movement]:
                 raise TimingModelError(
                     f"{pos} from tick {start}: progress {seen}, "
                     "expected [0.0, 0.5] (standard) or [0.0] (cut pulse)")
-            if len({(x.moved, x.extending, x.source, x.facing) for x in ladder}) != 1:
+            if len({_moved(x) for x in ladder}) != 1:
                 raise TimingModelError(f"{pos} from tick {start}: moving block changed mid-move")
             dx, dy, dz = STEP[m.direction()]
             moves.append(Movement(pos, (pos[0] - dx, pos[1] - dy, pos[2] - dz),
@@ -416,6 +422,10 @@ def reset_search(trial: Callable[[int], bool], k_min: int, k_max: int, visible: 
             break
         k_star = k
     return ResetScan(results, k_star, None if k_star is None else k_star - visible)
+
+
+def _moved(m: Moving) -> tuple:
+    return m.moved, m.extending, m.source, m.facing
 
 
 def _solid(c: Cell) -> bool:

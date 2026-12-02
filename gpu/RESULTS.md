@@ -1,0 +1,706 @@
+# M1 GPU proof: results (2026-12-01)
+
+**Verdict: GO.** Benchmark 3 runs at **~80x** the CPU twin on 12 desktop threads, with
+bit-identical outputs on 10^6 schedules. That is well above the plan's 5x bar, so M13 (the schedule
+evaluator) may start. The bar it must then clear is its own: 3x its own 12-thread twin.
+
+Everything here was measured on the desktop today (COMPUTED). Each command line is given so the
+run can be repeated.
+
+## Machine
+- GPU: RTX 3090, 82 SMs, 24576 MiB, driver 621.40, max SM clock 2100 MHz. Software: CuPy 14.2.0,
+  NVRTC from the pip wheels, Python 3.14.4.
+- CPU: Intel i9-9900K @ 3.60 GHz, which has 8 physical cores and 16 threads. The Docker VM sees
+  16 CPUs and 13.6 GB.
+  - So "12 desktop cores" means 12 hardware threads on 8 physical cores. A 16-thread run inside
+    the 12-CPU container was slower (5.64e7/s).
+  - One desktop thread is about 0.55x of a Mac core on the BFS load (3.41e7 against 6.2e7
+    successors/s), but about the same on the replay (6.7e6 against 7.1e6 schedules/s).
+- During the runs, `docker stats` showed only dsat5 and dsat6 up, each at 0.3-2.3% CPU and about
+  1 GB of memory. They were taken before and after every timed run. No other remote_run or job
+  was running, so the slot was effectively quiet.
+
+## Benchmark 1: toolchain (pass)
+`remote_run <gpu_smoke> --jobs 1 --memory 2g --gpus -- python3 smoke.py`
+- NVRTC compiled and launched a kernel: 10^8 mask tests in 1.1 ms.
+- This is the first kernel compile and launch seen on the desktop.
+- The pathfinder warning "Cannot determine the NVRTC version" is harmless.
+
+## Benchmark 2: existing BFS kernel (pass)
+`remote_run gpu_bench --jobs 2 --memory 4g --gpus -- python3 kin_bfs_gpu.py val`, then `scale`.
+- **val:** prints `2097152 states, open at depth 9, max depth 21, 65 pistons`, exactly the C
+  reference's figures. It took 7.6 s, mostly per-depth overhead on a tiny toy.
+- **scale:**
+  - Rate: 1.25e9 successors/s, against 3.41e7 for `kin_bfs_scale.c` on one desktop thread
+    (37x). This ratio decides nothing.
+  - `--cap` is checked only after each depth, so a cap of 2e7 overshoots to 1.22e8 states at
+    depth 7.
+  - `--cap 5e8` runs out of VRAM at depth 8: it tried to allocate 14.5 GB on top of 19.4 GB
+    already held. The driver's `concatenate` + `unique` dedup needs chunking, or hash v2, before
+    larger tables will fit.
+
+## Benchmark 3: schedule replay (the deciding one)
+**Setup**
+- Code: `sched.h`, which holds the whole replay. It is shared verbatim by `sched_gpu.py` (NVRTC)
+  and `sched_twin.c` (zig cc `-O3 -march=native`, pthreads).
+- Load:
+  - one random 20-pulse schedule per thread, drawn in-header by splitmix64 from (seed, id);
+  - pulses chosen over the 224 lines of the 8x8 board;
+  - `kin_expand.h`'s move: push up to 12, spit, sticky pull;
+  - a fixed 14-block start board.
+- Output: the final board, plus an order-free checksum over all ids.
+
+**Non-vacuous:** on average 8.11 of the 20 pulses move something, and 99.99% of final boards
+differ from the start.
+
+**Bit-identical:**
+
+| Check | Result |
+|---|---|
+| 10^6 final boards, GPU against twin | sha256 `0ca777b4…bac7b` on both files; `cmp` reports identical |
+| Plain-Python replay of the first 5,000 schedules (`sched_ref.py`) | agrees with both files |
+| Checksums at 1e6, 2e8 and 2e9 schedules | GPU and twin agree: `9c16c7d70828897c`, `98d5a382630d5cdd`, `9bc4446e8c810a1a` |
+
+**Rates (schedules/s):**
+
+| Run | Rate |
+|---|---|
+| GPU, shared-memory line table, 1e10 schedules, 3 reps | 5.19e9, 5.18e9, 5.26e9 wall (kernel-only 5.26-5.33e9). Longest launch 9.7 ms |
+| GPU, global line table, 1e10 | 4.83e9 |
+| GPU, 2e9 | 5.36e9 |
+| Twin, 12 threads, `remote_run --jobs 12 --memory 4g`, 2e9 schedules, 3 reps | **6.45e7**, 6.08e7, 6.08e7 |
+| Twin, 1 thread | 6.71e6 |
+
+**Ratio:**
+- GPU median wall rate against the twin's best run: 5.19e9 / 6.45e7 = **80x**.
+- Against the twin's median it is 85x.
+- gpu_plan estimated 10-30x for this class.
+
+**Reading the result:**
+- This is the GPU's best case: a register-only, low-branch replay with no slime or honey.
+- A good result here is permission to continue, not a forecast for the branchy evaluator.
+- What it does show:
+  - Launch overhead is negligible (wall time is within 2% of kernel time).
+  - Short launches (under 10 ms) cost nothing.
+  - The twin method works: the same header runs under NVRTC and zig cc, the outputs are compared
+    by `cmp`, and a Python reference cross-checks both.
+
+## How to rerun
+```
+# from the repo root, with the desktop's Docker reachable
+python -m scripts.remote_run <gpu_bench> --jobs 2 --memory 4g --gpus -- sh -c 'python3 sched_gpu.py verify && python3 sched_ref.py gpu_1e6.bin 5000 && python3 sched_gpu.py bench 1e10'
+<gpu_bench>/make_twin.sh
+python -m scripts.remote_run <gpu_bench>/twin --jobs 12 --memory 4g -- sh run.sh sh -c './sched_twin verify 1e6 12 twin_1e6.bin && python3 sched_ref.py twin_1e6.bin 5000 && ./sched_twin bench 2e9 12'
+cmp <gpu_bench>/gpu_1e6.bin <gpu_bench>/twin/twin_1e6.bin
+```
+- `twin/` is generated and untracked. Per-launch times are now taken on the host after a device sync (they were CUDA events when the figures above were measured). Its `requirements.txt` (ziglang, numpy) is the image's
+  only C compiler.
+- The .bin files are ignored.
+
+## Next
+1. Before running BFS beyond about 1.5e8 states: hash-table dedup (v2), or chunked
+   concatenate + unique.
+
+# M13, G1 the schedule evaluator: results (2026-12-01)
+
+**Code:** `g1.h` holds the whole model and the random layouts. `g1_gpu.py` (NVRTC), `g1_twin.c`
+(zig cc on the desktop, cc on the laptop) and `g1lib.c` (the twin for Python, `g1.py`) compile
+that text unchanged.
+
+**Model:** pistons and sticky pistons, slime, honey, stone and obsidian on a horizontal plane, tick by
+tick, from the 26.3 source: `checkIfExtend` at the command (the resolver must pass for the event to be
+queued), block events in queue order, `moveBlocks` with the structure resolver's exact list order
+(12-limit, sticky lines, branching, the reorder at a collision), retraction with the arm's final tick,
+spit and pull, and landing in the tick two after a move starts. Power comes only from a redstone block
+set under a piston's cell by command, and set back to air. Anything outside that sets a flag and ends
+the run (see `g1.h`'s head comment); a flagged case is compared only up to the tick its flag was
+raised in.
+
+**Load ("door"):** a 12 x 11 interior ringed with obsidian; cells air 40%, stone 16%, slime 12%,
+honey 12%, piston 10%, sticky piston 10%, random facings; 40 ticks; each tick until the last 8,
+with chance 1/2, one idle piston that can extend now goes on for 1 to 6 ticks. Drawn by splitmix64
+from (seed, id) inside the header, as the run goes. Per schedule: 13.6 commands, 98.3% move a block,
+79% fire a slime or honey branch that adds blocks, 1.0% flagged.
+
+## Kernel against twin (pass)
+- 10^6 schedules, the 32-byte result of each (final-board hash, flags and flag tick, commands,
+  blocks moved, branches, events): GPU `g1_gpu.bin`, the desktop twin on 12 threads and the laptop
+  twin on 8 are the same bytes (`cmp`; sha256 `79d35359da078ee5...`). Order-free checksum
+  `c4db5ec34abfc263` on all three; `a5c1b105b7dfeb0f` on 10^7 for GPU and desktop twin.
+
+## Twin against the server (pass)
+- 10^4 random door-load layouts (seed 2, ids 0..9999), run as differential-harness cases on dsat6:
+  250 to a world, the commands as the cases' inputs, in their order. Every cell of the plane and of the
+  driver layer was compared on every tick, moving pistons included (moved block, facing, extending,
+  source, type, saved progress). Result file: `results/authority_door_2_0_10000.json`.
+- **10,000 judged, none skipped or escaped. 0 differ.** 407,976 frames compared, 726 s.
+- 9,907 unflagged (99.1%); of those, 9,759 moved a block (98.5%) and 7,342 fired a slime or honey branch
+  (74%). The 93 flagged cases were compared up to their flag's tick and agreed too.
+- The first pilot (200 cases) differed in every case, on one field only: a moving block's saved
+  progress. The block entity saves `progressO`, a tick behind `progress`; the view was corrected, and
+  then the pilot showed no differences. The model itself did not change.
+- Not yet covered: anything flagged. Vertical planes: see G1 on walls below.
+
+## Speed (pass)
+| Run | Schedules/s |
+|---|---|
+| GPU, 10^7, launches of 2^18 ids (64 ms), 3 reps | 3.98e6, 4.21e6, 4.21e6 (2^20-id launches, 245 ms: 4.29e6 to 4.30e6) |
+| Twin, 12 threads, `--jobs 12 --memory 4g`, 10^7, 3 reps | 1.97e5, 1.98e5, 1.99e5 |
+| Twin, 1 thread, 10^6 | 3.11e4 |
+| Rerun with only dsat2 and dsat3 busy (about 4 CPUs): twin 12 threads, 10^7 / 1 thread, 10^6 | 2.31e5 / 3.46e4 |
+| Laptop twin, 1 core / 8 threads, 10^6 | 6.6e4 / 5.0e5 |
+
+- **Ratio:** 4.21e6 / 1.99e5 = **21x** its 12-thread twin, as measured; 18x against the quieter rerun (2.31e5). The bar is 3x.
+- The desktop was busy (below), so the twin's figures are low by an unknown amount. Bounds that do
+  not rest on them: 12 times the one-thread rate (3.73e5) gives 11x; 12 times an uncontended laptop
+  core (7.9e5; M1 found a desktop thread about equal to one on the replay), more than 12 threads on
+  8 cores can give, still leaves **5.3x**.
+- The kernel uses 240 registers and 1088 bytes of local memory a thread (the board and its
+  resolver); nothing is tuned yet.
+- `docker stats` before the twin runs showed dsat1, 2, 4, 5 and 6 together at about 9.6 CPUs
+  (dsat6 was this lane's server run), and after at about 11 CPUs.
+
+## How to rerun G1
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --memory 4g --gpus -- sh -c 'python3 g1_gpu.py verify 1e6 && python3 g1_gpu.py bench 1e7'
+python -m scripts.remote_run gpu/twin --jobs 12 --memory 4g -- sh run.sh sh -c './g1_twin verify 1e6 12 twin_g1.bin && ./g1_twin bench 1e7 12'
+cmp gpu/gpurun/g1_gpu_door.bin gpu/twin/twin_g1.bin
+# from a checkout that has redstone/oracle, with a Docker satellite to use
+python <this repo>/gpu/g1_authority.py --oracle . --sat dsat6 --seed 2 --count 10000
+```
+
+# G1 on walls: vertical planes (2026-12-01)
+
+**Code:** the same `g1.h`. The model's four facings step -row, +row, -col, +col, in the order of
+`Direction.values()`, which the resolver's branching follows. With row = y, a wall along x has facings
+down, up, west, east, and a wall along z has down, up, north, south. Both use the same steps, opposites
+and axes as the flat north, south, west, east, so the resolver and the moves are unchanged. The plane
+lives in `g1.py`'s `PLANES`: names, and cell to (x, y, z). The kernel and the twins take a profile:
+`door` (flat, as before) or `wall` (`G1_WALL`, the same numbers with `vertical` set).
+`g1_twin.c` fixes it at compile time, as the kernel does.
+
+**What a wall adds: quasi-connectivity.**
+- A driver is now a redstone block behind its piston. It is also beside the cell above the piston
+  under it, so it quasi-powers that piston.
+- Such a piston fires on its next neighbour update, and it would not retract when its own driver
+  went off.
+- The model does not follow neighbour updates. Instead it raises `F_QC` whenever a piston, resting or
+  moving, is under a cell whose driver is on. It checks after each tick's inputs and after its
+  landings.
+- The generator does not turn on a piston that has a piston under it.
+- Flat cases never raise `F_QC`. The flat results are unchanged: 10^6 schedules give sha256
+  `79d35359...` and checksum `c4db5ec34abfc263` on the GPU and the laptop twin. The new flag sits
+  in the result's third byte.
+- **Evidence the flag is needed.** 200 wall cases (seed 1, ids 0..199) with the flag and the
+  generator's check taken out had 85 that differ from the server, all unflagged. The first
+  differences are pistons the server extends and the model does not. With them in, the cases of the
+  same seed and ids (different schedules, since the generator's check changes the draws) had 0
+  differences.
+- **Coverage hole.** A driven piston stacked on another piston is not judged against the server.
+
+**Load ("wall"):** the door load standing up. Even ids are walls along x and odd ids walls along z, so both
+neighbour-update orders are run.
+- Per schedule: 11.7 commands, 96.8% move a block, 74.6% fire a slime or honey branch, and 1.4% are flagged.
+
+## Kernel against twin (pass)
+- 10^6 wall schedules give the same bytes three ways: GPU `g1_gpu_wall.bin`, the desktop twin on 12
+  threads, and the laptop twin on 8.
+  - `cmp` agrees; sha256 `28505b35c9165e37...`, checksum `6b4a3e2a62ca0825`.
+- On 10^7 schedules the GPU and the desktop twin give the same checksum, `29af50ed4bab5c75`.
+
+## Twin against the server (pass)
+- 10^4 random wall layouts (seed 2, ids 0..9999, half along x and half along z) ran as
+  differential-harness cases on dsat6, 250 to a world.
+- Every cell of the plane and of the driver layer was compared on every tick. The result file is
+  `results/authority_wall_2_0_10000.json`.
+- **10,000 judged, none skipped or escaped. 0 differ.** 407,103 frames were compared in 722 s.
+- 9,876 cases were unflagged (98.8%). Of those, 9,570 moved a block and 6,841 fired a slime or honey
+  branch.
+- 124 cases were flagged and compared up to their flag's tick; they agreed too. By flag: 68
+  quasi-powered, 44 a pending piston moved, 12 a blocked event.
+
+## Speed (pass)
+| Run | Schedules/s |
+|---|---|
+| GPU, wall, 10^7, 3 reps | 3.384e6, 3.389e6, 3.388e6 |
+| Twin, wall, 12 threads, `--jobs 12 --memory 2g`, 10^7, 3 reps | 2.295e5, 2.185e5, 2.101e5 |
+| Twin, wall, 1 thread, 10^6 | 3.48e4 |
+| Laptop twin, wall, 8 threads, 10^6 | 3.3e5 |
+
+- **Ratio:** 3.39e6 / 2.295e5 = **14.8x** its best 12-thread run. The bar is 3x.
+- dsat1 to dsat4 were busy with other work, using about 8 CPUs.
+- A bound that does not rest on the contended run: 12 times the one-thread rate gives 8.1x.
+- The wall kernel is about 20% slower than the flat one (4.2e6). That is probably the quasi-power
+  scan over the board twice a tick; not measured, and the wall load also runs fewer commands.
+
+## Firing schedules
+- `g1_fire_run` replays piston events (tick, cell, extend or retract) in a given order instead of
+  drivers, from any start board, extended pistons and heads included. Each tick's events run
+  before its landings.
+- A retraction is short when its push is still moving, as `checkIfExtend` decides. `g1.fire` calls it
+  from Python.
+- It is how a built door's motion is checked against the model: the schedule is read off a server
+  capture, and the replayed frames are compared with the capture's.
+
+## How to rerun the wall runs
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --memory 4g --gpus -- sh -c 'python3 g1_gpu.py verify 1e6 --profile wall && python3 g1_gpu.py bench 1e7 --profile wall'
+python -m scripts.remote_run gpu/twin --jobs 12 --memory 2g -- sh run.sh sh -c './g1_twin_wall verify 1e6 12 twin_g1_wall.bin && ./g1_twin_wall bench 1e7 12'
+cmp gpu/gpurun/g1_gpu_wall.bin gpu/twin/twin_g1_wall.bin
+python gpu/g1_authority.py --oracle . --sat dsat6 --profile wall --seed 2 --count 10000
+```
+
+# Door screen: flush doors in one wall plane (2026-12-01)
+
+**Code:** `door.h` holds the whole screen. The kernel (`door_gpu.py`, NVRTC) and the twins
+(`door_twin.c` on pthreads, `doorlib.c` through `door.py`) all compile that same file.
+`door_authority.py` checks the hits.
+
+**What a candidate is.**
+- **Layout:** a W x H doorway in a vertical wall plane with an M-cell margin, inside G1's obsidian ring.
+- **Closed board:** the doorway is all stone. Every other region cell is air, stone, slime, honey, a piston or a sticky piston.
+  - A piston may rest extended with its head, and then its driver is on.
+  - So at rest a piston is extended exactly when it is driven.
+- **Schedules:** an open schedule and a close schedule. Each entry toggles the driver behind a cell.
+  - Each phase lasts 16 ticks, with toggles allowed in ticks 0–11.
+  - The close schedule is either the open one mirrored (reversed, at mirrored ticks) or its own list.
+- **Simulation:** one timeline of 32 ticks using G1's own steps, in `g1_run`'s order.
+
+**What counts as a hit.**
+- Nothing is flagged.
+- After the open phase, nothing is moving and every doorway cell is air.
+- After the close phase, every cell and driver equals the closed board.
+
+**Scoring.**
+- **Box:** the 2D bounding box of every non-air cell in every frame, plus the doorway. Depth is 2 (the plane plus the driver layer behind it), and wiring is not modelled.
+- **Ties:** broken by piston count, then by open time plus close time.
+- **Open time:** ticks from the first open toggle until the doorway stays air.
+- **Close time:** ticks from the first close toggle until the whole board stays closed.
+- **Frontier:** the set of hits that no other hit beats on box, pistons and ticks.
+
+**Search.**
+- **Chains:** one annealing chain per thread. Each chain is a pure function of (seed, id), with integer-only acceptance: a worse candidate is taken with chance 2^-(dE/4).
+- **Energy:**
+  - a miss scores 4096 + 32 per doorway cell left + 8 per cell not restored;
+  - a hit scores 8 per box cell + 4 per piston + 2 per block + 1 per tick;
+  - a flagged candidate is never taken.
+- **Restarts:** a chain restarts after 1000 iterations without improvement while missing, or 8000 after a hit (searches here used 3000 for 3x3 and 4x4).
+- **Seeding:** half of all restarts are seeded with an extended sticky piston two cells out from each doorway edge cell, aimed at it.
+  - Top and bottom rows pull vertically.
+  - Middle rows pull sideways, so side pullers never stack (stacked pullers would be flagged for quasi-connectivity).
+- **Trim:** on the CPU, frontier hits are pared down greedily before the server check. Any block or toggle whose loss keeps the candidate a hit, ranked no worse, is dropped.
+
+**Model gap closed on the way.** G1 ran its quasi-connectivity check only after each tick's commands. So a closed board with a driven piston directly above a piston escaped the flag when both drivers were cleared in tick 0, yet the server would keep the lower piston extended. The screen now checks the start board as well, and `door_fix` retracts such pistons.
+
+## Proof chain (COMPUTED)
+1. **Kernel equals twin.** 16,384 chains × 256 iterations (with a chain's state crossing kernel launches), at 2x2 and at 3x3. `door_gpu_<W>x<H>.bin` from the GPU and the laptop's `door_twin` output are byte-identical (`cmp`) for both sizes.
+2. **Replay.** Each frontier hit is replayed through the twin (`door.score`, same metrics) and through `g1.fire`, as the firing schedule of the same commands. In the replay the doorway is air and nothing is moving at tick 16, and the board equals the closed board at tick 32. Every checked hit passed.
+3. **Server.** `door_authority.py` places each hit as a harness case on a Docker satellite, twice: as a wall along x and as a wall along z.
+   - The closed board and its redstone blocks are placed strict, then the toggles run as inputs.
+   - Every cell of both layers is compared with the twin on all 33 frames.
+   - Control set (`results/door_authority_control_2x2.json`): a hand-built 2x2 door and 8 seeded 2x2 hits. 18 of 18 cases identical.
+   - The control set also shows that a powered closed state places stably.
+   - 2x2 frontier after trim (`results/door_authority_frontier_2x2.json`): 4 of 4 cases identical.
+
+## Screens (COMPUTED, M = 4, seed 0x5EED for annealing and 0x77 for random-only runs)
+"Candidate" means one evaluation; annealing steps and restarts are included. A random-only run
+restarts every iteration, so each candidate is an independent draw, half of them seeded.
+
+| Doorway | Run | Candidates | GPU rate | Hit evaluations per 1e9 | Chains reaching a hit per 1e9 | Frontier (box, pistons, open+close ticks) |
+|---|---|---|---|---|---|---|
+| 2x2 | annealing, 168k chains, 150 s | 2.53e8 | 1.68e6/s | 1.65e8 | 2.25e5 | (12, 4, 4) |
+| 2x2 | random only, 60 s | 5.92e6 | 9.9e4/s (host-bound) | 1.29e8 | — | (12, 4, 4) |
+| 3x3 | annealing, 42k chains, 300 s | 1.22e9 | 4.06e6/s | 0 | 0 | none |
+| 3x3 | random only, 60 s | 3.14e8 | 5.22e6/s | 0 | — | none |
+| 4x4 | annealing, 42k chains, 300 s | 1.18e9 | 3.93e6/s | 0 | 0 | none |
+| 4x4 | random only, 60 s | 3.19e8 | 5.32e6/s | 0 | — | none |
+
+Notes on the table:
+- **2x2 rate:** most 2x2 candidates hit, and a hit is evaluated a second time to track its box. The host also handles each frontier record. That is why the 2x2 rate is lower.
+- **Random-only 2x2 run:** almost every draw hits and is copied back, so the run is bound by the host's Python record handling.
+- **Longest kernel step:** 63–71 ms in the annealing runs, including the copy-back of records. A launch steps a slice of the chains, so the step stays under 100 ms. The random-only 2x2 step peaked at 278 ms, almost all of it the copy-back of 32k hit records.
+
+**Best 2x2 door, server-confirmed.** Found by the GPU on its own, and identical to the hand-built control:
+- 4 sticky pistons in a 2 x 6 box (12 cells; 24 with the driver layer).
+- Open in 1 tick, close in 3 ticks.
+- Closed state: the pistons are extended and driven. Turning their drivers off pulls the door blocks up and down out of the doorway.
+```
+ Pv+  Pv+      P = sticky piston, + extended and driven; v ^ facing down, up
+ Hv   Hv       H = sticky head
+[St ][St ]     doorway, stone
+[St ][St ]
+ H^   H^
+ P^+  P^+
+```
+Before trim, the GPU frontier also held 24- and 63-cell variants: one pulled the top row sideways, the others carried idle blocks. Trim reduces them to the same design or one that ranks lower.
+
+**3x3 and 4x4: no hit in about 1.2e9 annealed candidates each (COMPUTED).**
+- On the twin, 3x3 chains get down to one doorway cell left: the center (COMPUTED, 2,048 chains × 5,000 iterations).
+- In one plane the center stone has to travel two cells along a row or column whose edge stone has just been pulled into its path. That needs a multi-stage mechanism, such as a double extender, which single-cell mutations do not assemble (INFERRED).
+- What might change this (INFERRED, untested):
+  - door blocks of slime or honey;
+  - a second plane;
+  - seeds that place two-stage pullers;
+  - phases longer than 16 ticks.
+
+## How to rerun the door screen
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --gpus -- sh -c 'python3 door_gpu.py verify 16384 --iters 256 --geo 2 2 4 && python3 door_gpu.py verify 16384 --iters 256 --geo 3 3 4'
+cc -O3 -pthread -o gpu/build/door_twin gpu/door_twin.c && gpu/build/door_twin 16384 256 6 gpu/build/twin_2x2.bin 2 2 4
+cmp gpu/gpurun/door_gpu_2x2.bin gpu/build/twin_2x2.bin
+python -m scripts.remote_run gpu/gpurun --jobs 2 --gpus -- python3 door_gpu.py search --geo 3 3 4 --seconds 300 --chains 41984 --miss 3000
+python gpu/door_authority.py gpu/gpurun/door_frontier_2x2_5eed.json --trim --oracle . --sat dsat4 --tag frontier_2x2
+```
+
+# G2, the wiring evaluator: results (2026-12-01)
+
+**Code:** `g2.h` holds the whole model, the netlist compiler and the random layouts. `g2_gpu.py`
+(NVRTC), `g2_twin.c` (zig cc on the desktop, cc on the laptop) and `g2lib.c` (the twin for Python,
+`g2.py`) compile that text unchanged. `g2_authority.py` judges the twin against redsim (through
+`redsim/src/bin/g2ref.rs`, a new runner that places a case strictly, runs its inputs and prints every
+cell that changes) or against the server (the differential harness on one Docker satellite).
+
+**Modelled:** dust (power to its fixed point, shapes, the cells it powers by its live connections),
+repeaters (delay 1-4, the turn-on that always completes and reschedules its turn-off, locking by side
+diodes), comparators (compare and subtract, the side read from diodes, redstone blocks and dust, the
+stored output and the update of its front on every compare-mode tick), standing and wall torches,
+stone, glass (a support that is not a conductor) and lamps (sinks and conductors, lit at once, off 4
+ticks later), with strong and weak power through solid blocks. Pending ticks are kept as the server
+keeps them: one per block, a second dropped, `willTickThisTick` for diodes and torches (not lamps),
+priorities, and the scheduling order between phases.
+- Each case is compiled into a netlist: one node per component and driver; each reader's inputs are
+  lists of terms (node, and whether it reads a level or dust power); strong and weak power through
+  blocks are expanded into terms at compile time. Who is told about a change is a static mask per
+  node (two steps for dust and torches, the front cell and its neighbours for a diode, the six
+  neighbours for a driver).
+- A tick runs its due ticks by priority and then by the phase that scheduled them (an input, or a
+  group of ticks): ticks scheduled earlier run first. Each group runs as a set.
+
+**Why a group may run as a set, and what is flagged.** Every input is a maximum, over sources, of a
+non-decreasing function of the source's level (dust is the best source level less its distance).
+- Let pre be the state before the group, lo pre with its falling sources applied, and post all of it
+  applied. For any reader, the falling sources never matter when lo = pre, and the rising ones never
+  when post = lo. So the inputs a member reads, over every subset of the others that could run
+  first, lie between pre with the others' falling sources applied and pre with their rising ones.
+  - `member`: some pair of inputs in that range makes the member decide differently.
+- One change is one update cascade, in which every level moves one way only, and every reader whose
+  input moved is told after its last move (checked: `unnotified`, never raised). A told reader
+  schedules a tick exactly when its final inputs disagree with its state.
+  - `mixed`: a reader is raised by one member and lowered by another in one group.
+  - `two_inputs`: both inputs of a diode (rear and side) move in one group.
+  - `stale`: a reader that disagrees with its inputs and has no tick queued is told while its input
+    moves (never raised: cases start in a rest state).
+- `lamp_race`: a lamp has no `willTickThisTick` guard. Lit with no power, it schedules a second tick
+  4 later if it is told while still unpowered, by another member before its own tick runs or by a
+  rising cascade before the power reaches it. Whether that happens is the order's. The model keeps
+  the possible second tick and raises the flag only if it would matter: the lamp tries to schedule
+  in those 4 ticks, or is lit and unpowered when the second tick would run.
+- `burnout`: a torch turned off for the eighth time in 60 ticks.
+- `overflow`, `no_rest`: limits, and a layout with no rest state found (drawn again up to 4 times).
+- Out of the generator, so never judged: observers, pistons and anything that moves,
+  quasi-connectivity, containers and analog sources, and drivers beside dust (a redstone block next to
+  a wire changes the wire's shape).
+
+**Load:** an 8 x 4 x 8 box (x, y, z):
+- A floor, with a middle layer of parts and blocks on it, parts on the middle blocks, and the odd
+  block and part above those.
+- Diodes mostly face to read from something and feed something.
+- Wall torches; motifs the plain draw rarely makes (a repeater locked from its side, a torch on a
+  block a repeater powers, a comparator with dust at its side); 8 to 32 components.
+- One to three drivers, each an air cell behind a diode (or beside a comparator) with no wire beside
+  it, set to a redstone block and back by the case's inputs.
+- 60 ticks. Each tick until the last 12, with chance 80/256, an idle driver goes on for 1 to 10 ticks.
+- The case is placed strictly in a rest state the header computes (each component as its inputs ask,
+  one at a time, until none changes).
+- Everything is drawn by splitmix64 from (seed, id) inside the header.
+- Per case (server run below, unflagged): 32.6 nodes, 16.7 commands. 80% switch a repeater, 49% light or
+  darken a lamp, 37% change a comparator, 34% move dust, 16% switch a torch, 11% lock a repeater, 13%
+  reach a level strictly between 0 and 15, and 13% run a group of two or more ticks as a set.
+
+Every figure below is for the header as merged, unless a line says otherwise.
+
+## Kernel against twin (pass)
+- 10^6 cases, the 48-byte result of each (trace hash, flags and flag tick, commands, and how much
+  changed): GPU `g2_gpu.bin` and the laptop twin on 6 threads are the same bytes (`cmp`; sha256
+  `5c6de49de26eb331...`). Order-free checksum `2425a664de89b923` on both.
+- On 10^7 cases the GPU and the laptop twin give the same checksum, `c0040f434a80bd9c`.
+- The desktop twin, the third witness: its 10^6 results (2 threads, in a GPU container) are the GPU's
+  bytes (`cmp`), on the header after the speed work (see Speed).
+- The trace hash takes every change of a node's state with its tick, so equal hashes mean equal runs.
+
+## Twin against redsim (pass)
+- 10,200 cases (seed 7, ids 0..10199), each run in redsim at its harness origin, at two far origins, and
+  mirrored in x at all three: 61,200 runs. Every cell of the box on every tick against the twin.
+  - Result file: `results/g2_redsim_7_0_10200.json`. It was run on the header three commits before
+    the merged one. Those commits change no result: the 10,200 cases give the same commands, frames
+    and flags on both headers, and the 10^6 results are the same bytes.
+  - **10,123 unflagged, 0 differ; the 77 flagged agree up to their flag's tick.**
+  - Every placement is a rest state: after every block is cloned onto itself (a comparator holding an
+    output is sent a neighbour update instead), nothing is pending and no cell changed, in all 61,200.
+- The dust's hash order depends on position, so an order dependence the flags miss shows up as runs
+  of one case that differ from each other. One did, while the flags were being built: a lamp told
+  while unpowered (the lamp rule above). Its frames differed at 4 of 6 runs. It is now flagged, and
+  10,000 further cases (seed 9, the same six runs each) gave 9,916 unflagged, 0 differ, all at rest, on the merged header: `results/g2_redsim_9_0_10000.json`.
+- **The order handling is needed.** On 3,000 cases at three origins (seed 8):
+  - Without the phase order, so every due tick of one priority is one group: 94 flagged, 0 differ.
+  - Without the phase order and without the `member`, `mixed` and `two_inputs` flags: 4 unflagged
+    cases differ from redsim.
+- **The judge is live, and the priorities matter.** On 10,000 cases (seed 11, one origin), each
+  mutated twin differs from redsim:
+  - torches that wait 4 ticks instead of 2: 1,610 cases;
+  - every comparator at Normal priority: 7 cases;
+  - every repeater at High priority: 60 cases.
+  So both keys of the order (priority, then phase) are needed, though a comparator's priority is
+  rarely tested by this load.
+
+## Twin against the server (pass)
+- 10,000 cases (seed 7, ids 0..9999, the cases of the redsim run), run as differential-harness cases on
+  dsat6, 250 to a world. Every cell of the box was compared on every tick, comparators' outputs
+  included. Result file: `results/g2_server_7_0_10000.json`.
+- **10,000 judged, none skipped or escaped. 0 differ.** 607,953 frames compared, 1,495 s.
+- 9,923 unflagged (99.2%). The 77 flagged cases were compared up to their flag's tick and agreed too.
+- It ran on the same header as the redsim run of seed 7, and the same cases, so it holds for the
+  merged header as above.
+- Before it, on an earlier header (before the lamp rule):
+  - a 200-case pilot (seed 5) gave 0 differ;
+  - with torches waiting 4 ticks instead of 2, the same 200 cases differed in 24, so the server's
+    comparison is live too.
+
+## Flag rate
+- 0.77% of cases (GPU, 10^7: 0.0077). In the server run's 10,000 cases:
+  - `lamp_race` 67
+  - `member` 6
+  - `two_inputs` 4
+  - `mixed`, `stale`, `unnotified`, `burnout`, `overflow`, `no_rest` 0
+- Without the phase order, `member` alone flags about 3% of cases.
+
+## Speed (pass, against a bound: 5.5x)
+The gate's bound, as in G1: 12 x the desktop twin's 1-thread rate. **It is a bound, not a 12-thread
+run.** The desktop's 12 search CPUs were held by the search-size jobs for the whole session, so the
+twin ran on one thread inside the GPU run's own container (`remote_run --gpus --jobs 2`), next to those
+jobs on a 14-CPU VM. Every rate below is from such a container, the GPU and the twin side by side.
+
+| Header | GPU, 10^7 cases | Twin, 1 thread, 3 x 10^5 | Bound (12 x twin) | GPU / bound |
+|---|---|---|---|---|
+| As merged (#114) | 5.006e5 | 1.534e4 | 1.84e5 | 2.7x |
+| One call site, masks, wire distances | 1.082e6 | 1.674e4 | 2.01e5 | 5.4x |
+| One loop over the run (now) | 1.123e6; 1.161e6 with launches of 2^16 ids (now the default; the longest launch was 64 ms in this run, up to 130 ms in later ones) | 1.748e4 | 2.10e5 | **5.5x** |
+
+- **Same results throughout.** After every step the laptop twin's 10^6 results are the same bytes as
+  the merged header's (`cmp`), and the frames and commands g2lib gives for 20,000 cases (seed 7) hash
+  the same, so the redsim and server runs above hold for this header unchanged. In the container,
+  the GPU's 10^6 results and the desktop twin's (2 threads) are the same bytes (`cmp`), the third
+  witness; checksum `2425a664de89b923` as before.
+- **What limited it: divergence, not memory.** Probes on the merged-plus-one-step header:
+  - each warp running one case on all 32 threads (`--same`): 5.76e6/s, 5.3x the real rate;
+  - state cut from 48 to 36 nodes (`-D G2_MAXN=36`; same bytes, as no case has more than 35):
+    unchanged, 1.07e6;
+  - building cases only (`--ticks 0`): 5.48e6/s, so the 60 ticks are still about 80% of the time.
+- **The steps** (`g2.h`, each the same bytes):
+  - one call of `g2_class` per pass of the tick loop, the member re-evaluation out of line;
+  - pending ticks and possible extra lamp ticks kept as masks, and bit walks over members and told
+    readers instead of scans of every node;
+  - dust power from wire distances computed with the netlist (the least fixed point is the best
+    block signal less the distance, exactly), instead of sweeps to the fixed point;
+  - one loop over the whole run, a group a pass, so a warp's cases wait for each other only at the
+    end of a case, not at each tick (+4%).
+  - Tried and dropped: every group through the general path, so the no-level-change branch goes
+    (1.085e6, slower).
+- What is left is the same divergence: 32 different cases take different branches and loop counts
+  in every group. The `--same` rate is the ceiling for one thread a case.
+
+## How to rerun G2
+```
+sh gpu/g2_make.sh
+python -m scripts.remote_run gpu/g2run --gpus --jobs 2 --memory 4g -- sh -c 'python3 g2_gpu.py verify 1e6 && python3 g2_gpu.py bench 1e7'
+python -m scripts.remote_run gpu/g2twin --jobs 12 --memory 4g -- sh run.sh sh -c './g2_twin verify 1e6 12 twin_g2.bin && ./g2_twin bench 1e7 12 && ./g2_twin bench 1e6 1'
+cmp gpu/g2run/g2_gpu.bin gpu/g2twin/twin_g2.bin
+# the speed table: 1-thread twin, GPU against twin (cmp) and GPU option sets, in one GPU container;
+# put another header in gpu/g2bench/base/ (with g2_twin.c) to time it there too
+python -m scripts.remote_run gpu/g2bench --gpus --jobs 2 --memory 4g -- sh run.sh sh g2_diag.sh "" "--same" "--ticks 0"
+(cd redsim && cargo build --release --bin g2ref)
+python gpu/g2_authority.py redsim --seed 7 --count 10200 --origins 3 --mirror
+python gpu/g2_authority.py server --sat dsat6 --seed 7 --count 10000
+```
+
+## Next, by what the data says
+- **Comparator priority** and **lamps**: done, in "G2 widened" below.
+- **Observers:** done, in "G2 with observers" below. Left: vertical facings, and a load that can
+  tell where an observer's tick falls among a phase's others (the server's order follows the kind of
+  block that changed, but no case here showed it).
+- **Drivers beside dust:** a driver changes a wire's shape, which the netlist fixes at compile time.
+  Two shapes per wire (driver on, driver off) would admit it.
+- **Pistons:** they hand off to G1. The netlist's notify masks give the update that `checkIfExtend`
+  needs, but block events and moving blocks change the netlist itself.
+- **Speed:** the 12-thread twin, once the search CPUs are free, for a measured ratio. Beyond that,
+  divergence: the `--same` probe puts the ceiling at about 5x the present rate.
+
+# G2 widened: lamps told early, comparator priority (2026-12-01)
+
+**What changed** (`g2.h`; results differ from the header above, so the chain below is new):
+- **Lamps.** A lamp lit and unpowered may queue a second tick if it is told before its power arrives.
+  - The header above raised `lamp_race` whenever that was possible.
+  - Every change tells its readers after it is made. So a change that itself powers the lamp (one of
+    the lamp's inputs, giving it power once made) can never tell it early.
+  - Only a telling change that does not power the lamp leaves the order open (`g2_early`).
+- **Both worlds, where the order is open.** A lamp holds no signal and updates no neighbour, so the
+  world with the extra tick differs from the one without only in that lamp.
+  - The lamp is followed in both: a shadow node, a copy of the lamp with the tick queued.
+  - A frame where the two show the lamp differently is flagged; the shadow is dropped once they agree.
+  - On 200,000 cases this frees only 5 of 1,322 `lamp_race` cases: where the order is open, the two
+    worlds almost always show a different lamp in a later frame.
+- **Due ticks keep their phase.** A tick taken off the pending list for this tick is grouped by the
+  phase that queued it, even if the block queues a new tick before it runs (a lamp told while its
+  own tick is due).
+  - This changes the trace hash of 766 unflagged cases in 10^6 (seed `0x5EED`), and no frame: redsim
+    agrees with both orders on the 327 such cases in 400,000 (seed 7, three origins, mirrored).
+- **Generator:** a fourth motif, a comparator feeding a repeater (into its rear, or its side, which
+  locks it), so the comparator's tick lands among the repeater's ticks.
+
+**Flag rate: 0.77% -> 0.21%** (GPU, 10^7 cases). Per 10^6 cases:
+| Flag | Merged header | Widened |
+|---|---|---|
+| `lamp_race` | 6,442 | 949 |
+| `two_inputs` | 780 | 788 |
+| `member` | 384 | 348 |
+| `mixed`, `burnout`, `no_rest` | 26 | 19 |
+
+## Proof chain (pass)
+- **Kernel against twin.** 10^6 cases: the GPU's `g2_gpu.bin` and the desktop twin's (2 threads, in
+  the same container) are the same bytes (`cmp`). Checksum `955dd302b5287fec`, the laptop twin's
+  too.
+- **Twin against redsim.** 10,000 cases (seed 13, ids 0..9999), each at three origins and mirrored
+  (60,000 runs): **9,977 unflagged, 0 differ, every placement at rest.** Result file:
+  `results/g2_redsim_13_0_10000.json`.
+- **The cases the lamp rule frees.** Of seed 7's first 400,000 cases, the merged header flags 2,127
+  that the widened one does not (`results/g2_lamp_freed_7.txt`). Each was run in redsim at five
+  origins, mirrored at each (21,270 runs): **0 differ** (`results/g2_redsim_7_ids_g2_lamp_freed_7.json`).
+- **Twin against the server.** The same 10,000 cases as differential-harness cases on dsat6, 250 to a
+  world, every cell of the box on every tick: **10,000 judged, none skipped, 9,977 unflagged, 0
+  differ.** 609,087 frames, 1,533 s. Result file: `results/g2_server_13_0_10000.json`.
+- **Mutations are caught** (redsim, one origin unless noted):
+  - **The lamp rule.** Never seeing an early tell, so never splitting: 53 of the 385 cases that
+    still carry `lamp_race` alone (seed 7, five origins, mirrored) differ.
+  - **Comparator priority.** Every comparator at Normal priority: 21 of 10,000 cases differ (seed 11).
+    The merged header's load showed 7; the motif triples it.
+
+## Speed
+In one `--gpus` container: GPU 1.162e6 cases/s, twin 1 thread 1.71e4 to 1.75e4, so **5.6x** the
+12 x 1-thread bound. The merged speed header gave 1.151e6 in the same container.
+
+## How to rerun
+```
+(cd redsim && cargo build --release --bin g2ref)
+python gpu/g2_authority.py redsim --seed 13 --count 10000 --origins 3 --mirror
+python gpu/g2_authority.py redsim --seed 7 --ids gpu/results/g2_lamp_freed_7.txt --origins 5 --mirror
+python gpu/g2_authority.py server --sat dsat6 --seed 13 --count 10000
+sh gpu/g2_make.sh
+python -m scripts.remote_run gpu/g2bench --gpus --jobs 2 --memory 4g -- sh run.sh sh g2_diag.sh ""
+```
+
+# G2 with observers (2026-12-01)
+
+**What changed** (`g2.h`; new results, so a new chain):
+- **The observer** (horizontal facings), as redsim's `observer.rs`:
+  - It faces a cell as a diode does: it watches the cell on side F and strongly powers the cell
+    opposite.
+  - Any change of state of the watched cell (dust power, a diode's powered or locked, a torch or
+    lamp, a driver, another observer; not a comparator's output alone) is a shape update. If the
+    observer is off with nothing queued, it queues a tick 2 later (Normal priority).
+  - That tick turns it on and queues the turn-off 2 later; each turn updates its front, as a
+    diode's does.
+  - Wire connects to its back only. A comparator reads it from the side; a repeater does not.
+- **Shape updates in the masks.** A group collects the nodes whose state changed (lamps lit by its
+  updates and lock changes included). Each observer facing one of them is told after the group.
+  - An observer that turns off in the same group heard the change before or after, as the order has
+    it: flagged `observer`.
+  - A lamp an observer faces is not split into two worlds (the observer would see them differ): its
+    early tell stays `lamp_race`.
+  - A wire an observer faces that ends a group where it began, but moves under the group's falling
+    sources alone or its rising ones alone, may have dipped and recovered as the order has it:
+    flagged `observer` (`g2_dip`; no case of this load).
+- **One place in a phase is known.** An observer queues its turn-off before it updates its front
+  (`observer.rs`). So when it is alone in its group, the turn-off runs before the ticks its readers
+  queue in that phase: a slot ahead of the phase's set.
+  - Without it, `member` flags about 0.5% of cases: an observer's turn-off and the torch it powers
+    land in one group.
+  - Tried and dropped: an observer facing the one member of a group placed before or after that
+    phase's other ticks, by the member's kind. It saved 307 flags in 10^6, but swapping its two
+    answers changed no frame in 5,000 cases. The judge cannot check it, so those groups stay a set.
+- **Generator:** a fifth motif, an observer facing a repeater, with a repeater, lamp or wire at its
+  back.
+- **redsim's rest check** (`g2ref --rest`) leaves observers' ticks out. Its update pass clones each
+  block onto itself, via a barrier, which sends shape updates; a strict placement (the harness's)
+  sends none. An observer has no input to disagree with. Every other block is checked as before.
+
+**Flag rate: 0.23%** (10^6, seed `0x5EED`: `member` 573, `two_inputs` 674, `lamp_race` 962,
+`mixed` 51, `observer` 3, `burnout` 7, `no_rest` 1). An observer changes in 9% of unflagged cases.
+
+## Proof chain (pass)
+- **Kernel against twin.** 10^6 cases: the GPU's results and the desktop twin's (2 threads, same
+  container) are the same bytes (`cmp`); checksum `2f7847c4a994bddb`, the laptop twin's too.
+- **Twin against redsim.** 10,000 cases (seed 13), three origins, mirrored (60,000 runs): **9,979
+  unflagged, 0 differ, every placement at rest**; 924 of the unflagged cases change an observer.
+  Result file: `results/g2obs_redsim_13_0_10000.json`.
+- **Twin against the server.** The same 10,000 cases on dsat6: **10,000 judged, none skipped, 9,979
+  unflagged, 0 differ**; 609,110 frames, 1,944 s. Result file: `results/g2obs_server_13_0_10000.json`.
+- The last edit (`g2_dip`) came after these runs. It flags no case of this load: the twin's 10^6
+  results are the same bytes before and after it, and seed 13's frames, commands and stats for ids
+  0..9999 hash the same, so both runs hold for the header as merged.
+- **Mutations are caught** (redsim, seed 13, one origin, 5,000 cases):
+  - the turn-off queued 4 ticks after the turn-on instead of 2: 458 differ;
+  - the pulse starting 4 ticks after the shape update instead of 2: 458 differ;
+  - the turn-off placed after the phase's other ticks instead of before: 23 differ.
+
+## Speed
+In one `--gpus` container: GPU 1.111e6 cases/s, twin 1 thread 1.47e4 and 1.79e4 (two runs), so
+**5.2x** the 12 x 1-thread bound at the faster twin. The widened header gave 1.162e6 in the same
+container. One launch of the 10^6 verify took 3.5 s; the 10^7 bench's longest was 69 ms.
+
+## How to rerun
+```
+(cd redsim && cargo build --release --bin g2ref)
+python gpu/g2_authority.py redsim --seed 13 --count 10000 --origins 3 --mirror
+python gpu/g2_authority.py server --sat dsat6 --seed 13 --count 10000
+```
+(The result files are named `g2_*`; this section's were renamed `g2obs_*`, as the widened header's
+chain used the same seed.)
+
+# Door screen: seeded compaction (2026-12-01)
+
+**What changed.**
+- **Phase length** is a parameter (`--phase P --settle S`): each phase lasts P ticks, and toggles or events fall in its first P - S. The default is 16 and 4, as before.
+- **Firing candidates.** A candidate may hold piston events (global tick, cell, extend or retract) instead of driver toggles, run as `g1_fire_run` runs them (`g1_fire_one`, factored out of it). Its wiring is not modelled, so it has no drivers, and its closed board is compared cell for cell. Up to 160 events over both phases.
+- **Seeds.** `door_gpu.py --from CAND.json --perturb K`: every restart starts from that candidate after K random moves; with K = 0 a chain's first evaluation is the seed itself. Its geo `[w, h, m, phase, cmdt]` replaces `--geo` and `--phase`.
+- **Compaction moves** for a firing candidate, meant to make one block do several jobs: delete a block; delete a piston, its events moved to another piston or dropped; move a piston and its head one cell toward the doorway, its events following; swap stone, slime and honey (door blocks included, so one can carry its neighbours); merge two events of a kind into one tick; drop a firing (an event and its cell's next); shift an event by one or two ticks; swap two neighbouring events; put a block back; move one event to another piston.
+- **Server check of a firing candidate.** `door.case` places its events as driver commands (extend sets the redstone block, retract clears it). `door.as_drivers` runs those commands on the twin and compares every frame with the firing run; `door_authority.py` places a candidate only on the planes (`--planes`, now also `flat`) where they agree with no flag. On a standing wall a driver quasi-powers the piston under the one it drives, so a mechanism with stacked pistons is placeable only flat. G1's flat and wall models are the same apart from that check (both were checked against the server on 10^4 cases each).
+- `door_gpu.py search` reports the lowest energy a chain has reached at a launch's end (`best energy`), which shows progress while nothing hits.
+
+- **Drive mode** (`--drive`, geo's sixth number). A firing search can be scored on events that no fixed wiring could give: an event at a cell fires whatever piston stands there, and a piston pushed into a cell whose driver is still on is not fired. A first seeded 4x4 search did this. Its frontier points flagged as driver commands, so none could be placed. With `--drive`, a firing candidate is scored as the driver commands a flat harness case places (`door_eval`'s how 3). The search still mutates events, but every hit can be checked on the server.
+
+## Proof chain (COMPUTED)
+- **Kernel equals twin**, 16,384 chains × 256 iterations each, `cmp` byte-identical, GPU against the laptop's `door_twin`:
+
+| Batch | sha256 (first 16) |
+|---|---|
+| 2x2, random, phase 16 | `4e87be96dbf96d92` |
+| 2x2 firing seed `seeds/door_2x2.json`, perturb 3 | `17e3e44ca3964562` |
+| 3x3, random, phase 24 (settle 4) | `460c7adce39a4cda` |
+| 2x2 firing seed, perturb 3, `--drive` | `3b4bb85d4f5b8a02` |
+
+  The same check passed on a 4x4 firing seed kept out of the repo (phase 32, 138 events) at perturb 0 and 2, and at perturb 2 with `--drive`; at perturb 0 all 16,384 chains hit on their first evaluation, so the seed reproduces.
+- **The 2x2 seed** (`seeds/door_2x2.json`: the 2x2 door above as four pulls and four pushes) scores box 12, 4 pistons, 1 + 3 ticks, as the toggle version does. As driver commands it is placeable on all three planes, and on dsat6 the server agreed with the twin on every cell of both layers on every frame, flat and on both walls (`results/door_authority_firing_seed_2x2.json`, 3 of 3).
+
+## How to rerun
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --gpus -- sh -c 'python3 door_gpu.py verify 16384 --iters 256 --from door_2x2.json --perturb 3 && python3 door_gpu.py verify 16384 --iters 256 --geo 3 3 4 --phase 24 --settle 4'
+cc -O3 -pthread -o gpu/build/door_twin gpu/door_twin.c
+python3 -c "import sys,json; sys.path.insert(0,'gpu'); import door; open('gpu/build/s22.bin','wb').write(bytes(door.from_json(json.load(open('gpu/seeds/door_2x2.json')))[1]))"
+gpu/build/door_twin 16384 256 6 gpu/build/twin_2x2_seeded.bin 2 2 4 1000 8000 16 12 gpu/build/s22.bin 3
+gpu/build/door_twin 16384 256 6 gpu/build/twin_3x3.bin 3 3 4 1000 8000 24 20
+python gpu/door_authority.py FRONTIER.json --oracle . --sat dsat6 --planes flat wall_x wall_z --tag NAME
+```

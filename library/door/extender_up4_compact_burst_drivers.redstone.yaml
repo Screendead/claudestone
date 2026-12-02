@@ -1,0 +1,229 @@
+name: extender_up4_compact_burst_drivers
+description: 'Driver level of a compact upward 4-block sticky-piston extender (3-block honey rod) on a two-phase burst: four repeaters into the column at heights 0, 2, 4, 6 rise and fall 2 gt apart bottom-up; retraction is then four 2 gt pulses 8 gt apart on source 4, the same pulses 4 gt later on sources 6 and 2, and one pulse on source 0 with the second pulse on 4.'
+palette:
+  .: air
+  A: obsidian
+  B: sticky_piston[facing=up,extended=false]
+  r: {name: r_e0, block: 'repeater[facing=east,delay=1]'}
+  e: {input: e0}
+  C: {name: r_e2, block: 'repeater[facing=east,delay=1]'}
+  D: {input: e2}
+  E: honey_block
+  F: {name: r_e4, block: 'repeater[facing=east,delay=1]'}
+  G: {input: e4}
+  H: {name: r_e6, block: 'repeater[facing=east,delay=1]'}
+  I: {input: e6}
+  J: {block: quartz_block, fixture: true}
+  K: {block: obsidian, fixture: true}
+  M: quartz_block
+layers:
+  0: |
+    .......
+    .......
+    ...AA..
+    .......
+    .......
+  1: |
+    .......
+    .......
+    ...Bre.
+    .......
+    .......
+  2: |
+    .......
+    .......
+    ...BA..
+    .......
+    .......
+  3: |
+    .......
+    .......
+    ...BCD.
+    .......
+    .......
+  4: |
+    .......
+    .......
+    ...BA..
+    .......
+    .......
+  5: |
+    .......
+    .......
+    ...EFG.
+    .......
+    .......
+  6: |
+    .......
+    .......
+    ...EA..
+    .......
+    .......
+  7: |
+    .......
+    .......
+    ...EHI.
+    .......
+    .......
+  8: |
+    JJJJJJJ
+    JJJKJJJ
+    JJKMKJJ
+    JJJKJJJ
+    JJJJJJJ
+tests:
+- name: program
+  settle: 20
+  steps:
+  - drive: {e0: 1}
+  - {wait: 2}
+  - drive: {e2: 1}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e6: 1}
+  - {wait: 30}
+  - {check: 'if block ~3 ~0 ~2 obsidian if block ~3 ~1 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~2 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~3 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~4 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~5 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~6 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~7 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~8 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~9 ~2 honey_block if block ~3 ~10 ~2 honey_block if block ~3 ~11 ~2 honey_block if block ~3 ~12 ~2 quartz_block'}
+  - drive: {e0: 0}
+  - {wait: 2}
+  - drive: {e2: 0}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1, e0: 1}
+  - {wait: 2}
+  - drive: {e4: 0, e0: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 30}
+  - {check: 'if block ~3 ~0 ~2 obsidian if block ~3 ~1 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~2 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~3 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~4 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~5 ~2 honey_block if block ~3 ~6 ~2 honey_block if block ~3 ~7 ~2 honey_block if block ~3 ~8 ~2 quartz_block'}
+  - drive: {e0: 1}
+  - {wait: 2}
+  - drive: {e2: 1}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e6: 1}
+  - {wait: 30}
+  - {check: 'if block ~3 ~0 ~2 obsidian if block ~3 ~1 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~2 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~3 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~4 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~5 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~6 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~7 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~8 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~9 ~2 honey_block if block ~3 ~10 ~2 honey_block if block ~3 ~11 ~2 honey_block if block ~3 ~12 ~2 quartz_block'}
+  - drive: {e0: 0}
+  - {wait: 2}
+  - drive: {e2: 0}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1, e0: 1}
+  - {wait: 2}
+  - drive: {e4: 0, e0: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 30}
+  - {check: 'if block ~3 ~0 ~2 obsidian if block ~3 ~1 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~2 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~3 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~4 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~5 ~2 honey_block if block ~3 ~6 ~2 honey_block if block ~3 ~7 ~2 honey_block if block ~3 ~8 ~2 quartz_block'}
+  - drive: {e0: 1}
+  - {wait: 2}
+  - drive: {e2: 1}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e6: 1}
+  - {wait: 30}
+  - {check: 'if block ~3 ~0 ~2 obsidian if block ~3 ~1 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~2 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~3 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~4 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~5 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~6 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~7 ~2 sticky_piston[facing=up,extended=true] if block ~3 ~8 ~2 piston_head[facing=up,type=sticky,short=false] if block ~3 ~9 ~2 honey_block if block ~3 ~10 ~2 honey_block if block ~3 ~11 ~2 honey_block if block ~3 ~12 ~2 quartz_block'}
+  - drive: {e0: 0}
+  - {wait: 2}
+  - drive: {e2: 0}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1, e0: 1}
+  - {wait: 2}
+  - drive: {e4: 0, e0: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 2}
+  - drive: {e4: 1}
+  - {wait: 2}
+  - drive: {e4: 0}
+  - {wait: 2}
+  - drive: {e6: 1, e2: 1}
+  - {wait: 2}
+  - drive: {e6: 0, e2: 0}
+  - {wait: 30}
+  - {check: 'if block ~3 ~0 ~2 obsidian if block ~3 ~1 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~2 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~3 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~4 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~5 ~2 honey_block if block ~3 ~6 ~2 honey_block if block ~3 ~7 ~2 honey_block if block ~3 ~8 ~2 quartz_block'}
+  - {wait: 100}
+  - {check: 'if block ~3 ~0 ~2 obsidian if block ~3 ~1 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~2 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~3 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~4 ~2 sticky_piston[facing=up,extended=false] if block ~3 ~5 ~2 honey_block if block ~3 ~6 ~2 honey_block if block ~3 ~7 ~2 honey_block if block ~3 ~8 ~2 quartz_block'}

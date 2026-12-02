@@ -1,7 +1,11 @@
 #!/bin/sh
 # Enable once per clone: git config core.hooksPath githooks
-# Lints staged library specs and checks library/INDEX.md is current. Offline; no server.
+# Lints staged library specs and checks library/INDEX.md is current; runs redsim's tests when
+# redsim code is staged. Offline; no Minecraft server is started.
 cd "$(git rev-parse --show-toplevel)" || exit 1
+if [ -n "$(git diff --cached --name-only --diff-filter=ACMD -- 'redsim/src' 'redsim/tests' 'redsim/Cargo.*')" ]; then
+    redsim/check.sh || { echo "pre-commit: redsim tests failed" >&2; exit 1; }
+fi
 specs=$(git diff --cached --name-only --diff-filter=ACM -- 'library/*.redstone.yaml')
 [ -z "$specs" ] && exit 0
 if [ -n "$PYTHON" ]; then py=$PYTHON

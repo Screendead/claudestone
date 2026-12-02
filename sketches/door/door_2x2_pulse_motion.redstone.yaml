@@ -1,0 +1,46 @@
+name: door_2x2_pulse_motion
+description: Layout only, no wiring. A 2x2 door in its own plane with four sticky pistons resting retracted two cells from the door blocks, so a 2 gt pulse fetches a block out of the doorway and the next pushes it back. scripts.pulses --toggle finds its one-train order.
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  Q: smooth_quartz
+  E: sticky_piston[facing=east,extended=false]
+  V: sticky_piston[facing=west,extended=false]
+  r: {name: rep, block: 'repeater[facing=south]', fixture: true}
+  i: {input: door_in}
+layers:
+  0: |
+    ..WW..
+    ......
+    ..WW..
+    r.....
+    i.....
+  1: |
+    .W..W.
+    E.QQ.V
+    .W..W.
+    ......
+    ......
+  2: |
+    .W..W.
+    E.QQ.V
+    .W..W.
+    ......
+    ......
+  3: |
+    ..WW..
+    ......
+    ..WW..
+    ......
+    ......
+door:
+  doorway: {origin: [2, 1, 1], width: 2, height: 2, facing: north}
+  depth: 1
+  blocks: closed
+  surface: [white_concrete]
+  input: door_in
+  repeater: rep
+tests:
+- name: cycle
+  door_cycle: {cycles: 1, max_open: 40, max_close: 40}

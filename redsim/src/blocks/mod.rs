@@ -1,0 +1,468 @@
+//! Per-block behaviour (BlockBehaviour and its overrides), dispatched on the block type.
+//! Blocks without an entry behave as BlockBehaviour's defaults; `supported` lists the blocks
+//! whose behaviour is fully ported, so a build using anything else can be refused.
+
+pub mod actuator;
+pub mod container;
+pub mod inputs;
+pub mod leaves;
+pub mod observer;
+pub mod piston;
+pub mod plain;
+pub mod repeater;
+pub mod shape;
+pub mod torch;
+pub mod wire;
+
+use crate::core::{BlockPos, Direction};
+use crate::level::{BlockEntity, Level};
+use crate::state::{Block, BlockState};
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// BlockBehaviour defaults: solid blocks, air and anything with no redstone role.
+    Plain,
+    RedstoneWire,
+    RedstoneBlock,
+    Piston,
+    StickyPiston,
+    MovingPiston,
+    PistonHead,
+    /// Repeaters and comparators.
+    Diode,
+    Observer,
+    Leaves,
+    Trapdoor,
+    Torch,
+    Lamp,
+    NoteBlock,
+    Dispenser,
+    Composter,
+    /// Waxed copper bulbs (the others oxidise, so tick at random).
+    CopperBulb,
+    /// Mangrove roots, which a dispenser waterlogs (see container.rs on fluids).
+    Roots,
+    /// In the PREVENTS_NEARBY_LEAF_DECAY tag; otherwise plain.
+    Log,
+    /// Every *_door (actuator.rs); the oxidising copper ones tick at random.
+    Door,
+    FenceGate,
+    Bell,
+    /// Skulls and heads, floor and wall (not the piston head).
+    Head,
+    BigDripleaf,
+    DripleafStem,
+    Tnt,
+    /// Command, repeating and chain command blocks.
+    CommandBlock,
+    /// Dry only (water above makes it a geyser; fluids are not modelled).
+    PotentSulfur,
+    /// Uprooted only.
+    CreakingHeart,
+    Lever,
+    /// Every button: stone and polished blackstone stay pressed 20 ticks, wooden ones 30.
+    Button,
+    /// Every pressure plate, plain (powered) and weighted (power).
+    PressurePlate,
+    Target,
+    /// Waxed lightning rods and the oxidized one (the others age at random, so are refused).
+    LightningRod,
+    TripwireHook,
+    Tripwire,
+    /// Present in the game with behaviour not ported yet: refused by `supported`.
+    Unported,
+}
+
+pub struct Kinds {
+    kind: Vec<Kind>,
+    pub redstone_wire: Block,
+    pub redstone_block: Block,
+    pub piston: Block,
+    pub sticky_piston: Block,
+    pub moving_piston: Block,
+    pub piston_head: Block,
+    pub slime_block: Block,
+    pub honey_block: Block,
+    pub obsidian: Block,
+    pub hopper: Block,
+    pub repeater: Block,
+    pub comparator: Block,
+    pub observer: Block,
+    pub redstone_wall_torch: Block,
+    pub trapdoors: Vec<Block>,
+    pub composter: Block,
+    pub mangrove_roots: Block,
+    pub copper_bulbs: Vec<Block>,
+    pub big_dripleaf: Block,
+    pub big_dripleaf_stem: Block,
+    pub repeating_command_block: Block,
+    pub chain_command_block: Block,
+    pub tripwire: Block,
+    pub tripwire_hook: Block,
+}
+
+/// The skull blocks (AbstractSkullBlock).
+const HEADS: &[&str] = &[
+    "skeleton_skull", "skeleton_wall_skull", "wither_skeleton_skull", "wither_skeleton_wall_skull", "zombie_head",
+    "zombie_wall_head", "player_head", "player_wall_head", "creeper_head", "creeper_wall_head", "dragon_head",
+    "dragon_wall_head", "piglin_head", "piglin_wall_head",
+];
+
+pub fn kinds() -> &'static Kinds {
+    static K: OnceLock<Kinds> = OnceLock::new();
+    K.get_or_init(|| {
+        let b = |n: &str| Block::by_name(n).unwrap_or_else(|| panic!("no block {n}"));
+        // From the classes: a block whose overrides all change nothing here is plain; anything
+        // else is unported unless named below.
+        let mut kind: Vec<Kind> = (0..crate::state::BLOCK_COUNT as u16)
+            .map(|i| {
+                let x = Block(i);
+                if plain::relevant(x).is_empty() { Kind::Plain } else { Kind::Unported }
+            })
+            .collect();
+        kind[b("redstone_wire").0 as usize] = Kind::RedstoneWire;
+        kind[b("redstone_block").0 as usize] = Kind::RedstoneBlock;
+        kind[b("piston").0 as usize] = Kind::Piston;
+        kind[b("sticky_piston").0 as usize] = Kind::StickyPiston;
+        kind[b("moving_piston").0 as usize] = Kind::MovingPiston;
+        kind[b("piston_head").0 as usize] = Kind::PistonHead;
+        kind[b("repeater").0 as usize] = Kind::Diode;
+        kind[b("comparator").0 as usize] = Kind::Diode;
+        kind[b("observer").0 as usize] = Kind::Observer;
+        kind[b("redstone_torch").0 as usize] = Kind::Torch;
+        kind[b("redstone_lamp").0 as usize] = Kind::Lamp;
+        kind[b("note_block").0 as usize] = Kind::NoteBlock;
+        kind[b("dispenser").0 as usize] = Kind::Dispenser;
+        kind[b("composter").0 as usize] = Kind::Composter;
+        kind[b("mangrove_roots").0 as usize] = Kind::Roots;
+        kind[b("redstone_wall_torch").0 as usize] = Kind::Torch;
+        for n in HEADS {
+            kind[b(n).0 as usize] = Kind::Head;
+        }
+        kind[b("bell").0 as usize] = Kind::Bell;
+        kind[b("big_dripleaf").0 as usize] = Kind::BigDripleaf;
+        kind[b("big_dripleaf_stem").0 as usize] = Kind::DripleafStem;
+        kind[b("tnt").0 as usize] = Kind::Tnt;
+        for n in ["command_block", "repeating_command_block", "chain_command_block"] {
+            kind[b(n).0 as usize] = Kind::CommandBlock;
+        }
+        kind[b("potent_sulfur").0 as usize] = Kind::PotentSulfur;
+        kind[b("creaking_heart").0 as usize] = Kind::CreakingHeart;
+        // Lit only by players and entities; lit, it ticks at random and is refused.
+        kind[b("redstone_ore").0 as usize] = Kind::Plain;
+        kind[b("deepslate_redstone_ore").0 as usize] = Kind::Plain;
+        kind[b("lever").0 as usize] = Kind::Lever;
+        kind[b("target").0 as usize] = Kind::Target;
+        kind[b("tripwire_hook").0 as usize] = Kind::TripwireHook;
+        kind[b("tripwire").0 as usize] = Kind::Tripwire;
+        for n in leaves::LEAF_DECAY_PREVENTERS {
+            kind[b(n).0 as usize] = Kind::Log;
+        }
+        for x in 0..crate::state::BLOCK_COUNT {
+            let name = Block(x as u16).name();
+            if name.ends_with("_leaves") {
+                kind[x] = Kind::Leaves;
+            } else if name.ends_with("_trapdoor") {
+                kind[x] = Kind::Trapdoor;
+            } else if name.ends_with("_door") {
+                kind[x] = Kind::Door; // supported() refuses the randomly ticking ones
+            } else if name.ends_with("_fence_gate") {
+                kind[x] = Kind::FenceGate;
+            } else if name.ends_with("_button") {
+                kind[x] = Kind::Button;
+            } else if name.ends_with("_pressure_plate") {
+                kind[x] = Kind::PressurePlate;
+            } else if name.ends_with("lightning_rod") {
+                kind[x] = Kind::LightningRod; // supported() refuses the randomly ticking ones
+            } else if name.ends_with("copper_bulb") {
+                kind[x] = Kind::CopperBulb; // supported() refuses the randomly ticking ones
+            }
+        }
+        let trapdoors = (0..crate::state::BLOCK_COUNT as u16)
+            .map(Block)
+            .filter(|x| x.name().ends_with("_trapdoor"))
+            .collect();
+        Kinds {
+            kind,
+            redstone_wire: b("redstone_wire"),
+            redstone_block: b("redstone_block"),
+            piston: b("piston"),
+            sticky_piston: b("sticky_piston"),
+            moving_piston: b("moving_piston"),
+            piston_head: b("piston_head"),
+            slime_block: b("slime_block"),
+            honey_block: b("honey_block"),
+            obsidian: b("obsidian"),
+            hopper: b("hopper"),
+            repeater: b("repeater"),
+            comparator: b("comparator"),
+            observer: b("observer"),
+            redstone_wall_torch: b("redstone_wall_torch"),
+            trapdoors,
+            composter: b("composter"),
+            mangrove_roots: b("mangrove_roots"),
+            copper_bulbs: (0..crate::state::BLOCK_COUNT as u16).map(Block).filter(|x| x.name().ends_with("copper_bulb")).collect(),
+            big_dripleaf: b("big_dripleaf"),
+            big_dripleaf_stem: b("big_dripleaf_stem"),
+            repeating_command_block: b("repeating_command_block"),
+            chain_command_block: b("chain_command_block"),
+            tripwire: b("tripwire"),
+            tripwire_hook: b("tripwire_hook"),
+        }
+    })
+}
+
+pub fn kind(state: BlockState) -> Kind {
+    kinds().kind[state.block().0 as usize]
+}
+
+/// Whether the simulator ports this block's behaviour completely. Randomly ticking states are
+/// refused: the harness runs random_tick_speed 3, and random ticks are not modelled. So are
+/// waterlogged ones: fluids are not modelled. So are plain blocks with a dynamic shape, whose
+/// support the tables (read with an empty level) may not hold.
+pub fn supported(state: BlockState) -> bool {
+    kind(state) != Kind::Unported
+        && actuator::supported(state)
+        && !(kind(state) == Kind::Plain && state.has_dynamic_shape())
+        && !state.is_randomly_ticking()
+        && (state.get("waterlogged") != Some("true") || kind(state) == Kind::Roots)
+}
+
+pub fn is_redstone_conductor(_level: &Level, state: BlockState, _pos: BlockPos) -> bool {
+    // The table holds each state's predicate read with an empty level. Every block that
+    // `supported` admits has a predicate of the state alone (pistons: NOT_EXTENDED_PISTON).
+    state.is_redstone_conductor()
+}
+
+pub fn get_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
+    match kind(state) {
+        Kind::RedstoneWire => wire::get_signal(level, state, pos, d),
+        Kind::RedstoneBlock => 15,
+        Kind::Diode => repeater::get_signal(level, state, pos, d),
+        Kind::Observer => observer::get_signal(state, d),
+        Kind::Torch => torch::get_signal(state, d),
+        Kind::Lever | Kind::Button => inputs::attached_get_signal(state),
+        Kind::PressurePlate => inputs::plate_signal(state),
+        Kind::Target => state.get_int("power"),
+        Kind::LightningRod => inputs::rod_get_signal(state),
+        Kind::TripwireHook => inputs::hook_get_signal(state),
+        _ => 0,
+    }
+}
+
+pub fn get_direct_signal(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
+    match kind(state) {
+        Kind::RedstoneWire => wire::get_direct_signal(level, state, pos, d),
+        Kind::Diode => repeater::get_signal(level, state, pos, d),
+        Kind::Observer => observer::get_signal(state, d),
+        Kind::Torch => torch::get_direct_signal(state, d),
+        Kind::Lever | Kind::Button => inputs::attached_get_direct_signal(state, d),
+        Kind::PressurePlate => inputs::plate_get_direct_signal(state, d),
+        Kind::LightningRod => inputs::rod_get_direct_signal(state, d),
+        Kind::TripwireHook => inputs::hook_get_direct_signal(state, d),
+        _ => 0,
+    }
+}
+
+/// BlockBehaviour.shouldRedstoneWireConnectTo.
+pub fn should_redstone_wire_connect_to(state: BlockState, d: Option<Direction>) -> bool {
+    match kind(state) {
+        Kind::RedstoneWire => true,
+        Kind::Diode if state.is(kinds().repeater) => {
+            let f = state.get_dir("facing");
+            Some(f) == d || Some(f.opposite()) == d
+        }
+        Kind::Observer => Some(state.get_dir("facing")) == d,
+        _ => state.is_signal_source() && d.is_some(),
+    }
+}
+
+pub fn neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos, block: Block, moved_by_piston: bool) {
+    match kind(state) {
+        Kind::RedstoneWire => wire::neighbor_changed(level, state, pos, block, moved_by_piston),
+        Kind::Piston | Kind::StickyPiston => piston::neighbor_changed(level, state, pos),
+        Kind::PistonHead => piston::head_neighbor_changed(level, state, pos, block),
+        Kind::Diode => repeater::neighbor_changed(level, state, pos),
+        Kind::Trapdoor => leaves::trapdoor_neighbor_changed(level, state, pos),
+        Kind::Torch => torch::neighbor_changed(level, state, pos),
+        Kind::Lamp => leaves::lamp_neighbor_changed(level, state, pos),
+        Kind::NoteBlock => leaves::note_neighbor_changed(level, state, pos),
+        Kind::Dispenser => container::dispenser_neighbor_changed(level, state, pos),
+        Kind::CopperBulb => container::bulb_check_and_flip(level, state, pos),
+        Kind::Door => actuator::door_neighbor_changed(level, state, pos, block),
+        Kind::FenceGate => actuator::gate_neighbor_changed(level, state, pos),
+        Kind::Bell => actuator::bell_neighbor_changed(level, state, pos),
+        Kind::Head => actuator::head_neighbor_changed(level, state, pos),
+        Kind::BigDripleaf => actuator::leaf_neighbor_changed(level, state, pos),
+        Kind::Tnt => actuator::tnt_neighbor_changed(level, pos),
+        Kind::CommandBlock => actuator::command_neighbor_changed(level, state, pos),
+        _ => {}
+    }
+}
+
+pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_pos: BlockPos, neighbor_state: BlockState) -> BlockState {
+    match kind(state) {
+        Kind::RedstoneWire => wire::update_shape(level, state, pos, d, neighbor_pos, neighbor_state),
+        Kind::PistonHead => piston::head_update_shape(level, state, pos, d),
+        Kind::Diode => repeater::update_shape(level, state, pos, d, neighbor_state),
+        Kind::Observer => observer::update_shape(level, state, pos, d),
+        Kind::Torch => torch::update_shape(level, state, pos, d),
+        Kind::NoteBlock => leaves::note_update_shape(level, state, pos, d),
+        Kind::Leaves => leaves::leaves_update_shape(level, state, pos, neighbor_state),
+        Kind::Door => actuator::door_update_shape(level, state, pos, d, neighbor_state),
+        Kind::FenceGate => actuator::gate_update_shape(level, state, pos, d, neighbor_state),
+        Kind::Bell => actuator::bell_update_shape(level, state, pos, d, neighbor_state),
+        Kind::BigDripleaf => actuator::leaf_update_shape(level, state, pos, d, neighbor_state),
+        Kind::DripleafStem => actuator::stem_update_shape(level, state, pos, d),
+        Kind::CreakingHeart => actuator::creaking_heart_update_shape(level, state, pos),
+        // PotentSulfurBlock.validBlockState: no water source above (fluids are refused), so dry.
+        Kind::PotentSulfur => state,
+        Kind::Lever | Kind::Button => inputs::attached_update_shape(level, state, pos, d),
+        Kind::PressurePlate => inputs::plate_update_shape(level, state, pos, d),
+        Kind::TripwireHook => inputs::hook_update_shape(level, state, pos, d),
+        Kind::Tripwire => inputs::string_update_shape(state, d, neighbor_state),
+        _ => state,
+    }
+}
+
+pub fn on_place(level: &mut Level, state: BlockState, pos: BlockPos, old: BlockState, moved_by_piston: bool) {
+    match kind(state) {
+        Kind::RedstoneWire => wire::on_place(level, state, pos, old, moved_by_piston),
+        Kind::Piston | Kind::StickyPiston => piston::on_place(level, state, pos, old),
+        Kind::Diode => repeater::on_place(level, state, pos),
+        Kind::Observer => observer::on_place(level, state, pos, old),
+        Kind::Torch => torch::on_place(level, state, pos),
+        Kind::Composter => container::composter_on_place(level, state, pos),
+        Kind::CopperBulb if !old.is(state.block()) => container::bulb_check_and_flip(level, state, pos),
+        Kind::Tnt => actuator::tnt_on_place(level, state, pos, old),
+        Kind::Target => inputs::target_on_place(level, state, pos, old),
+        Kind::LightningRod => inputs::rod_on_place(level, state, pos, old),
+        Kind::Tripwire => inputs::string_on_place(level, state, pos, old),
+        _ => {}
+    }
+}
+
+/// getAnalogOutputSignal.
+pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
+    match kind(state) {
+        Kind::CommandBlock | Kind::CreakingHeart => actuator::analog_output(level, state, pos),
+        _ => container::analog_output(level, state, pos, d),
+    }
+}
+
+pub fn affect_neighbors_after_removal(level: &mut Level, state: BlockState, pos: BlockPos, moved_by_piston: bool) {
+    match kind(state) {
+        Kind::RedstoneWire => wire::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::PistonHead => piston::head_affect_neighbors_after_removal(level, state, pos),
+        Kind::Diode => repeater::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::Observer => observer::affect_neighbors_after_removal(level, state, pos),
+        Kind::Torch => torch::affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        // Containers.updateNeighboursAfterDestroy
+        Kind::CreakingHeart => level.update_neighbour_for_output_signal(pos, state.block()),
+        Kind::Lever | Kind::Button => inputs::attached_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::PressurePlate => inputs::plate_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::LightningRod => inputs::rod_affect_neighbors_after_removal(level, state, pos),
+        Kind::TripwireHook => inputs::hook_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        Kind::Tripwire => inputs::string_affect_neighbors_after_removal(level, state, pos, moved_by_piston),
+        _ => {}
+    }
+}
+
+pub fn update_indirect_neighbour_shapes(level: &mut Level, state: BlockState, pos: BlockPos, flags: i32, limit: i32) {
+    if let Kind::RedstoneWire = kind(state) {
+        wire::update_indirect_neighbour_shapes(level, state, pos, flags, limit)
+    }
+}
+
+/// BlockState.tick for a scheduled tick.
+pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
+    match kind(state) {
+        Kind::Diode => repeater::tick(level, state, pos),
+        Kind::Observer => observer::tick(level, state, pos),
+        Kind::Torch => torch::tick(level, state, pos),
+        Kind::Lamp => leaves::lamp_tick(level, state, pos),
+        Kind::Leaves => leaves::leaves_tick(level, state, pos),
+        Kind::Dispenser => container::dispenser_tick(level, state, pos),
+        Kind::Composter => container::composter_tick(level, state, pos),
+        Kind::CopperBulb | Kind::Roots => {}
+        Kind::BigDripleaf => actuator::leaf_tick(level, state, pos),
+        Kind::DripleafStem => actuator::stem_tick(level, state, pos),
+        Kind::CommandBlock => actuator::command_tick(level, state, pos),
+        Kind::CreakingHeart => actuator::creaking_heart_tick(level, state, pos),
+        Kind::Door | Kind::FenceGate | Kind::Bell | Kind::Head | Kind::Tnt | Kind::PotentSulfur => {}
+        Kind::Button => inputs::button_tick(level, state, pos),
+        Kind::PressurePlate => inputs::plate_tick(level, state, pos),
+        Kind::Target => inputs::target_tick(level, state, pos),
+        Kind::LightningRod => inputs::rod_tick(level, state, pos),
+        Kind::TripwireHook => inputs::hook_tick(level, state, pos),
+        Kind::Tripwire => inputs::string_tick(level, pos),
+        Kind::Lever => {}
+        Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
+        Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
+    }
+}
+
+pub fn trigger_event(level: &mut Level, state: BlockState, pos: BlockPos, a: i32, b: i32) {
+    match kind(state) {
+        Kind::Piston | Kind::StickyPiston => piston::trigger_event(level, state, pos, a, b),
+        _ => {}
+    }
+}
+
+/// Block.updateOrDestroy.
+pub fn update_or_destroy(level: &mut Level, old: BlockState, new: BlockState, pos: BlockPos, flags: i32, limit: i32) {
+    if new != old {
+        if new.is_air() {
+            level.destroy_block(pos, flags & 32 == 0, limit);
+        } else {
+            level.set_block(pos, new, flags & !32, limit);
+        }
+    }
+}
+
+/// Block.updateFromNeighbourShapes.
+pub fn update_from_neighbour_shapes(level: &mut Level, state: BlockState, pos: BlockPos) -> BlockState {
+    let mut s = state;
+    for d in Direction::UPDATE_SHAPE_ORDER {
+        let n = pos.relative(d);
+        let ns = level.get_block_state(n);
+        s = update_shape(level, s, pos, d, n, ns);
+    }
+    s
+}
+
+// Block-entity hooks: the moving piston's; containers arrive with their tier.
+pub fn should_changed_state_keep_block_entity(_new: BlockState, _old: BlockState) -> bool {
+    false
+}
+pub fn pre_remove_side_effects(level: &mut Level, be: usize, _pos: BlockPos, _old: BlockState) {
+    if level.be_arena[be].piston.is_some() {
+        piston::final_tick(level, be);
+    }
+}
+pub fn is_rail(_b: Block) -> bool {
+    false
+}
+/// BlockEntity.isValidBlockState: the block entity type accepts the state's block.
+pub fn block_entity_valid_for(be: &BlockEntity, state: BlockState) -> bool {
+    be.state.block() == state.block()
+}
+pub fn new_block_entity(pos: BlockPos, state: BlockState) -> Option<BlockEntity> {
+    if state.is(kinds().moving_piston) {
+        return None; // MovingPistonBlock.newBlockEntity: its entity comes only from setBlockEntity
+    }
+    let command = (kind(state) == Kind::CommandBlock).then(|| actuator::CommandData::new(state.is(kinds().chain_command_block)));
+    Some(BlockEntity { pos, state, removed: false, piston: None, output: 0, item: 0, command })
+}
+/// BlockState.getTicker is non-null (on the server).
+pub fn has_ticker(state: BlockState) -> bool {
+    state.is(kinds().moving_piston)
+}
+pub fn tick_block_entity(level: &mut Level, be: usize, pos: BlockPos, state: BlockState) {
+    if level.be_arena[be].piston.is_some() {
+        piston::tick_moving(level, be, pos);
+    } else {
+        unimplemented!("block entity ticker for {}", state.block().name());
+    }
+}

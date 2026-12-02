@@ -1,0 +1,17 @@
+name: why_push_limit
+description: Known-answer case for scripts.why --why-not and scripts.duty. A piston facing a row of thirteen stone cannot push it.
+palette:
+  .: air
+  a: {input: a}
+  P: {name: piston, block: 'piston[facing=east]'}
+  s: stone
+  l: {name: last, block: stone}
+layers:
+  1: |
+    aPssssssssssssl
+tests:
+- name: refuses
+  steps:
+  - drive: {a: 1}
+  - wait: 2
+  - check: if block ~1 ~1 ~0 piston[extended=false]

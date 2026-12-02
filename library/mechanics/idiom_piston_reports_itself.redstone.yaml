@@ -1,0 +1,32 @@
+name: idiom_piston_reports_itself
+description: 'An observer on a piston body turns the piston into its own timer: the next stage starts in the tick the first one lands, and the 2 gt pulse makes a plain piston shove once and come back by itself, with no repeater and no return signal.'
+traits: [observer_based, piston_based, entityless, flat, tick_accurate]
+palette:
+  .: air
+  a: {input: a}
+  S: {name: first, block: 'sticky_piston[facing=east]'}
+  O: observer[facing=north]
+  Q: {name: second, block: 'piston[facing=south]'}
+  K: stone
+layers:
+  0: |
+    aSK.
+    .O..
+    .Q..
+    .K..
+    ....
+update_pass: strict
+tests:
+- name: second stage starts as the first lands, shoves once and returns
+  steps:
+  - drive: {a: 1}
+  - wait: 2
+  - check: if block ~3 ~0 ~0 moving_piston
+  - check: if block ~1 ~0 ~2 piston[extended=false]
+  - wait: 1
+  - check: if block ~3 ~0 ~0 stone
+  - check: if block ~1 ~0 ~2 piston[extended=true]
+  - wait: 4
+  - check: if block ~3 ~0 ~0 stone
+  - check: if block ~1 ~0 ~4 stone
+  - check: if block ~1 ~0 ~2 piston[extended=false]

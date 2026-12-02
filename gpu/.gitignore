@@ -1,0 +1,9 @@
+__pycache__/
+*.bin
+twin
+build/
+gpurun
+g2twin
+g2run
+g2prep
+g2bench

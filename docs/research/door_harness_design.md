@@ -5,8 +5,8 @@ tick-stepped RCON harness. Nothing here has been run. Labels: [S: file:line] = r
 [W: url] = read on the web, [I] = inferred, followed by the test that would settle it.
 
 Paths used below:
-- `RULES` = squid_repo/reference/Door_Rules.md (the full Squid rules text; it supersedes the
-  distilled squid_rules.md, and its seamless tier table lost its check marks, lines 131-136).
+- `RULES` = squid_repo/reference/Door_Rules.md (the full Squid rules text; its seamless tier table
+  lost its check marks, lines 131-136).
 - `MC` = mc-src/net/minecraft (Vineflower decompile of 26.3, see findings-inputs.md:2).
 - `H` = redstone/harness.py, `SP` = redstone/spec.py, `FF` = redstone/fileformat.py, `B` = redstone/build.py.
 - `TODO` = harness_todo.md (items are cited as TODO#n, n = line number).

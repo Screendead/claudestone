@@ -316,3 +316,24 @@ def test_an_upload_the_container_never_reads_is_retried(desk, work, monkeypatch)
     monkeypatch.setattr(rr, "popen", popen)
     got, out, _ = run(work)
     assert got == 0 and b"out line" in out and hung
+
+
+def test_gpu_lock_is_one_at_a_time_and_apart_from_cpus(tmp_path):
+    cpus = rr.take_cpus(3, total=3, slots=tmp_path)
+    gpu = rr.take_gpu(slots=tmp_path)
+    f = open(tmp_path / "gpu.lock", "a")
+    import fcntl
+    with pytest.raises(BlockingIOError):
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    for h in gpu + cpus:
+        h.close()
+    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    f.close()
+
+
+def test_gpu_run_limits(tmp_path, monkeypatch):
+    monkeypatch.setattr(rr.docker_sats, "HOST", "h")
+    for args in (["--jobs", "3"], ["--memory", "6g"], ["--memory", "5000m"]):
+        with pytest.raises(SystemExit, match="GPU run takes at most"):
+            rr.main([str(tmp_path), "--gpus", *args, "--", "true"])
+    assert rr.gib("4g") == 4 and rr.gib("512m") == 0.5

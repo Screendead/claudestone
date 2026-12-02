@@ -1,0 +1,30 @@
+{
+ "compared_frames": 407103,
+ "count": 10000,
+ "differ": 0,
+ "differ_unflagged": 0,
+ "first": 0,
+ "flag_counts": {
+  "blocked_event": 12,
+  "blocked_power": 0,
+  "off_not_ext": 0,
+  "on_not_idle": 0,
+  "overflow": 0,
+  "pending_moved": 44,
+  "quasi_powered": 68,
+  "short_no_spit": 0,
+  "spit_beside_head": 0
+ },
+ "flagged": 124,
+ "judged": 10000,
+ "mismatches": {},
+ "profile": "wall",
+ "sat": "dsat6",
+ "seconds": 721.8,
+ "seed": 2,
+ "skipped": 0,
+ "skips": {},
+ "unflagged": 9876,
+ "unflagged_branched": 6841,
+ "unflagged_moved": 9570
+}

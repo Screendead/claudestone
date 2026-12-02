@@ -1,0 +1,86 @@
+name: piston_zero_tick_chain_three_stages
+description: 'Three piston stages fire in one game tick, each woken by the one before: Q 0-ticks and pulls K, K''s vacated cell unblocks Y, and Y''s base update wakes a QC-armed piston V that pushes a redstone block away from the output dust, which reads 0 in that same tick. Control: with V unarmed the chain stops at Y and the output stays lit.'
+traits: [piston_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  r: {block: 'repeater[facing=north]', fixture: true}
+  c: {block: 'comparator[facing=west]', fixture: true}
+  Z: piston[facing=east]
+  B: stone
+  Q: sticky_piston[facing=east]
+  K: stone
+  O: obsidian
+  Y: {name: y, block: 'piston[facing=north]'}
+  R: redstone_block
+  V: {name: v, block: 'piston[facing=east]'}
+  D: redstone_block
+  o: {name: out, block: redstone_wire}
+layers:
+  0: |
+    =========
+    =========
+    =========
+    =========
+    =========
+    =========
+  1: |
+    ...a.....
+    ...r.....
+    bcZB.O...
+    ...Q.K.o.
+    .....YVD.
+    .....R...
+  2: |
+    .........
+    .........
+    .........
+    .........
+    .........
+    .........
+  3: |
+    .........
+    .........
+    .........
+    .........
+    .........
+    .........
+tests:
+- name: Q, Y and V all fire in the repeater's tick and the output falls in it
+  steps:
+  - run: setblock ~6 ~3 ~4 redstone_block
+  - wait: 1
+  - expect: {v: 0, y: 0}
+  - level: {out: 15}
+  - drive: {a: 1, b: 1}
+  - wait: 1
+  - expect: {v: 0, y: 0}
+  - level: {out: 15}
+  - check: if block ~5 ~1 ~3 stone
+  - wait: 1
+  - check: if block ~2 ~1 ~2 piston[extended=true]
+  - check: if block ~3 ~1 ~3 moving_piston
+  - check: if block ~4 ~1 ~3 moving_piston
+  - check: if block ~5 ~1 ~3 moving_piston
+  - expect: {y: 1, v: 1}
+  - check: if block ~7 ~1 ~4 moving_piston
+  - check: if block ~8 ~1 ~4 moving_piston
+  - level: {out: 0}
+  - wait: 2
+  - check: if block ~3 ~1 ~3 sticky_piston[extended=false]
+  - check: if block ~4 ~1 ~3 stone
+  - check: if block ~8 ~1 ~4 redstone_block
+  - level: {out: 0}
+- name: V unarmed, the chain stops at Y and the output stays lit (control)
+  steps:
+  - wait: 1
+  - drive: {a: 1, b: 1}
+  - wait: 2
+  - expect: {y: 1, v: 0}
+  - check: if block ~7 ~1 ~4 redstone_block
+  - level: {out: 15}
+  - wait: 4
+  - expect: {y: 1, v: 0}
+  - level: {out: 15}

@@ -1,0 +1,49 @@
+name: idiom_dispenser_in_the_wire
+description: 'A dispenser is a solid block, so it passes strong power to the piston beside it at once while its own 4 gt action (a water bucket into mangrove roots, taken back on the next pulse) is seen by an observer: one block is wire, rising-edge detector and 6 gt delay.'
+traits: [piston_based, observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  r: repeater[facing=west]
+  D: 'dispenser[facing=east,triggered=false]{Items:[{Slot:0b,id:"minecraft:water_bucket",count:1}]}'
+  M: {name: roots, block: mangrove_roots}
+  O: observer[facing=west]
+  Q: {name: late, block: 'piston[facing=east]'}
+  S: {name: now, block: 'sticky_piston[facing=south]'}
+  K: stone
+layers:
+  0: |
+    ........
+    .=......
+    ........
+    ........
+  1: |
+    ........
+    arDMOQK.
+    ..S.....
+    ..K.....
+update_pass: strict
+tests:
+- name: each rising edge fires the near piston at once and the far one 6 gt later
+  steps:
+  - drive: {a: 1}
+  - wait: 2
+  - check: if block ~2 ~1 ~2 sticky_piston[extended=true]
+  - check: if block ~3 ~1 ~1 mangrove_roots[waterlogged=false]
+  - wait: 5
+  - check: if block ~3 ~1 ~1 mangrove_roots[waterlogged=true]
+  - check: if block ~5 ~1 ~1 piston[extended=false]
+  - wait: 1
+  - check: if block ~5 ~1 ~1 piston[extended=true]
+  - wait: 6
+  - check: if block ~3 ~1 ~1 mangrove_roots[waterlogged=true]
+  - check: if block ~7 ~1 ~1 stone
+  - check: if block ~2 ~1 ~4 stone
+  - drive: {a: 0}
+  - wait: 6
+  - check: if block ~3 ~1 ~1 mangrove_roots[waterlogged=true]
+  - check: if block ~2 ~1 ~3 stone
+  - drive: {a: 1}
+  - wait: 14
+  - check: if block ~3 ~1 ~1 mangrove_roots[waterlogged=false]
