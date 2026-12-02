@@ -70,6 +70,10 @@ class Model:
         else:
             self.c.clauses.append((lit,) if g is True else (lit, -g))
 
+    def clause(self, *lits):
+        if not any(x is True for x in lits):
+            self.c.clauses.append(tuple(x for x in lits if x is not False))
+
     def imp(self, a, b, name):
         self.req(Or(Not(a), b), name)
 
@@ -317,7 +321,12 @@ class Model:
             if all(x is vals[0] for x in vals) or r == ref[0]:
                 got = vals[(ref[1] if after else ref[1] - 1) if r == ref[0] else 0]
             else:
-                got = Or(*[And(self.sel(ref, r, j, after), vals[j]) for j in range(self.K[r] + 1)])
+                # one of the sel literals holds, so this defines the value
+                got = self.var()
+                for j in range(self.K[r] + 1):
+                    sl = self.sel(ref, r, j, after)
+                    self.clause(Not(sl), Not(vals[j]), got)
+                    self.clause(Not(sl), vals[j], Not(got))
             self.memo[k] = got
         return got
 
@@ -773,6 +782,8 @@ class Model:
                 if prim[v] is False:
                     continue
                 same = Or(*[And(ru["typ"][t], rv["typ"][t]) for t in "SEB"])
+                if same is False and u[0] != v[0]:
+                    continue  # never in one phase, so never at one pos
                 if u[0] == v[0]:
                     self.lin([same], [(1, ru["stamp"]), (-1, rv["stamp"])], None, -1, "queue-order")
                     continue
@@ -824,9 +835,10 @@ class Model:
         return self
 
     # ------------------------------------------------------------ witness, solving, decoding
-    def pin(self, records):
-        """records: {cell: [(tick, type letter)]}, a run's records in order (trace.records)."""
-        for p in self.box:
+    def pin(self, records, cells=None):
+        """records: {cell: [(tick, type letter[, view, machine bits])]}, a run's records in order
+        (trace.records); cells: only these (all by default). With machine bits, the state too."""
+        for p in self.box if cells is None else cells:
             got = records.get(p, [])
             if len(got) > self.K[p]:
                 raise ValueError(f"{p}: {len(got)} records, budget {self.K[p]}")
@@ -837,6 +849,9 @@ class Model:
                 else:
                     self.req(r["typ"][got[i - 1][1]], f"witness {p}")
                     self.const([], r["tick"], got[i - 1][0], f"witness {p}")
+                    if len(got[i - 1]) > 3:
+                        for k, x in self.st[p][i].items():
+                            self.req(x if got[i - 1][3].get(k) is True else Not(x), f"witness {p}")
 
     def differs(self, records, actions):
         """Requires a run other than the given one: some record unused, typed, timed or left in

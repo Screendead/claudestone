@@ -1,5 +1,8 @@
 """python -m scripts.synth_events {admit,...}: the event encoding (redstone/synth/events.py).
 
+  refill SPEC --k K [--seed S]   k of a known door's mechanism cells emptied and solved for again.
+  solve --box WxH --at X,Y [--door WxH] [--open T --close T]   a door from nothing in that box.
+  check DESIGN [--game]   a design solve printed, on the machine, redsim and the in-memory game.
   admit SPEC... [--slack N] [--pin] [--lmax N]   a known door with every cell pinned: the model's one
       run against the plane machine's, record for record and tick for tick. --pin fixes the
       machine's records too and names the rules that refuse them; --other asks for any run but the
@@ -7,6 +10,7 @@
 """
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -113,19 +117,79 @@ def cmd_refill(a):
     t0 = time.time()
     m = events.Model(d["W"], d["H"], allowed, K, rise, fall, end, lmax=a.lmax)
     m.build(sorted(doorway))
+    if a.doorway_trace:
+        m.pin(recs, sorted(doorway))
     built = time.time() - t0
     print(f"slots {slots}; built in {built:.1f}s: {m.stats()}", flush=True)
-    status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log)
+    status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log, presolve=not a.no_presolve)
     print(f"{status} in {time.time() - t0 - built:.1f}s")
     if status in ("OPTIMAL", "FEASIBLE"):
         got = m.design(d["doorway"])
         print("refill:", {p: (d["cells"][p], got["cells"][p]) for p in slots})
         print(door.picture(got))
-        bad = door.verify(got)
-        print("machine and redsim, three cycles:", "pass" if bad is None else bad)
-        if a.game:
-            print("game:", "pass" if on_game(got, f"refill_{Path(a.spec).name.split('.')[0]}_k{a.k}_s{a.seed}") else "FAIL")
+        print("design:", json.dumps({"W": got["W"], "H": got["H"], "doorway": got["doorway"], "t_open": got["t_open"], "t_close": got["t_close"],
+                                     "cells": {f"{x},{y}": k for (x, y), k in got["cells"].items() if k != "AIR"}}), flush=True)
+        if not a.no_check:
+            check(got, a.game, f"refill_{Path(a.spec).name.split('.')[0]}_k{a.k}_s{a.seed}")
     return 0
+
+
+def cmd_solve(a):
+    """A door from nothing: every cell of a W x H box free but the doorway's, the input cell free."""
+    W, H = a.box
+    doorway = (a.at[0], a.at[1], a.door[0], a.door[1])
+    cells = set(door.doorway_cells(doorway))
+    osc = set(door.os_candidates(W, H, doorway))
+    box = [(x, y) for y in range(1, H + 1) for x in range(1, W + 1)]
+    pins = {}
+    for item in a.pin or ():
+        xy, k = item.split("=")
+        pins[tuple(int(v) for v in xy.split(","))] = k
+    allowed = {p: ("QZ",) if p in cells else (pins[p],) if p in pins else ALPHABET + (("OS",) if p in osc else ()) for p in box}
+    K = {p: a.records for p in box}
+    rise, fall = 2, 2 + a.open + 2
+    t0 = time.time()
+    m = events.Model(W, H, allowed, K, rise, fall, fall + a.close, lmax=a.lmax)
+    m.build(sorted(cells))
+    built = time.time() - t0
+    print(f"box {W}x{H} doorway {doorway}; built in {built:.1f}s: {m.stats()}", flush=True)
+    status = m.solve(seconds=a.seconds, workers=a.workers, log=a.log)
+    print(f"{status} in {time.time() - t0 - built:.1f}s", flush=True)
+    if status in ("OPTIMAL", "FEASIBLE"):
+        got = m.design(doorway)
+        print(door.picture(got))
+        print("design:", json.dumps({"W": W, "H": H, "doorway": doorway, "t_open": got["t_open"], "t_close": got["t_close"],
+                                     "cells": {f"{x},{y}": k for (x, y), k in got["cells"].items() if k != "AIR"}}), flush=True)
+        if not a.no_check:
+            check(got, a.game, a.name or f"synth_{a.door[0]}x{a.door[1]}_{W}x{H}")
+    return 0
+
+
+def check(got, game, name):
+    bad = door.verify(got)
+    print("machine and redsim, three cycles:", "pass" if bad is None else bad)
+    if game:
+        print("game:", "pass" if on_game(got, name) else "FAIL")
+    return bad is None
+
+
+def cmd_check(a):
+    """A design printed by solve (its JSON) on the machine, redsim and, with --game, the game."""
+    j = json.loads(Path(a.design).read_text() if Path(a.design).exists() else a.design)
+    cells = {(x, y): "AIR" for x in range(1, j["W"] + 1) for y in range(1, j["H"] + 1)}
+    cells.update({tuple(int(v) for v in k.split(",")): kind for k, kind in j["cells"].items()})
+    ins = {}
+    for p, k in cells.items():
+        if k == "NB":
+            below = cells.get((p[0], p[1] - 1), "AIR")
+            ins[p] = "iB" if below == "NB" else "iD" if below in ("ST", "QZ", "OB", "OS") + events.OBSK else "iH"
+    got = {"W": j["W"], "H": j["H"], "doorway": tuple(j["doorway"]), "cells": cells, "ins": ins, "t_open": j["t_open"], "t_close": j["t_close"]}
+    print(door.picture(got))
+    return 0 if check(got, a.game, a.name) else 1
+
+
+def pair(s):
+    return tuple(int(v) for v in s.replace("x", ",").split(","))
 
 
 def main():
@@ -154,8 +218,31 @@ def main():
     r.add_argument("--workers", type=int, default=1)
     r.add_argument("--log", action="store_true")
     r.add_argument("--game", action="store_true", help="run the answer on the in-memory game")
+    r.add_argument("--doorway-trace", action="store_true",
+                   help="the doorway's cells change exactly as in the original, tick for tick (scripts.probe's criterion)")
+    r.add_argument("--no-presolve", action="store_true")
+    r.add_argument("--no-check", action="store_true")
+    v = sub.add_parser("solve")
+    v.add_argument("--box", type=pair, required=True, help="WxH")
+    v.add_argument("--door", type=pair, default=(2, 2), help="WxH of the doorway")
+    v.add_argument("--at", type=pair, required=True, help="x,y of the doorway's low corner (cells count from 1)")
+    v.add_argument("--open", type=int, default=12)
+    v.add_argument("--close", type=int, default=12)
+    v.add_argument("--records", type=int, default=6, help="records a cell")
+    v.add_argument("--pin", action="append", help="x,y=KIND")
+    v.add_argument("--lmax", type=int, default=1)
+    v.add_argument("--seconds", type=float, default=300)
+    v.add_argument("--workers", type=int, default=4)
+    v.add_argument("--log", action="store_true")
+    v.add_argument("--game", action="store_true")
+    v.add_argument("--name")
+    v.add_argument("--no-check", action="store_true", help="print the design only (a desktop run has no redsim)")
+    k = sub.add_parser("check")
+    k.add_argument("design", help="solve's design JSON, or a file holding it")
+    k.add_argument("--game", action="store_true")
+    k.add_argument("--name", default="synth_check")
     a = ap.parse_args()
-    return {"admit": cmd_admit, "refill": cmd_refill}[a.cmd](a)
+    return {"admit": cmd_admit, "refill": cmd_refill, "solve": cmd_solve, "check": cmd_check}[a.cmd](a)
 
 
 if __name__ == "__main__":
