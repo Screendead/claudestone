@@ -19,7 +19,7 @@ NAME = "oracle"
 NS = "o"
 STORE = f"{NS}:f"
 # Blocks a case can come to hold without placing them.
-DERIVED = ("piston_head", "moving_piston")
+DERIVED = ("piston_head", "moving_piston", "big_dripleaf_stem")
 # Blocks that make fluids, and what fluids can leave in a cell.
 FLUID_SOURCES = ("water", "lava", "dispenser", "mangrove_roots", "bubble_column")
 FLUID_DERIVED = ("water", "lava", "obsidian", "cobblestone", "stone", "powder_snow", "bubble_column", "wet_sponge",

@@ -2,6 +2,7 @@
 //! report); within a block the properties are sorted by name and the last varies fastest.
 
 pub(crate) mod fluid_generated;
+pub mod classes;
 mod generated;
 
 pub use generated::{BLOCK_COUNT, STATE_COUNT};
@@ -53,6 +54,18 @@ fn index() -> &'static Index {
 }
 
 impl Block {
+    /// The most-derived class of the block ("Block" for Block itself).
+    pub fn class_name(self) -> &'static str {
+        classes::CLASSES[classes::BLOCK_CLASS[self.0 as usize] as usize]
+    }
+    /// The behaviour methods its classes override, as "method@DeclaringClass".
+    pub fn overrides(self) -> &'static [&'static str] {
+        classes::OVERRIDE_SETS[classes::BLOCK_OVERRIDES[self.0 as usize] as usize]
+    }
+    /// Whether the block is in every tag or class of `mask` (classes::FENCES, IS_STAIR, ...).
+    pub fn is_tagged(self, mask: u16) -> bool {
+        classes::BLOCK_TAGS[self.0 as usize] & mask == mask
+    }
     pub fn by_name(name: &str) -> Option<Block> {
         index().by_name.get(name.strip_prefix("minecraft:").unwrap_or(name)).map(|&b| Block(b))
     }
@@ -136,6 +149,39 @@ impl BlockState {
     /// isFaceSturdy(RIGID) read with an empty level.
     pub fn is_face_sturdy_rigid(self, d: Direction) -> bool {
         STURDY_RIGID[self.0 as usize] >> d.data3d() & 1 != 0
+    }
+    fn shape_flag(self, bit: u16) -> bool {
+        classes::STATE_SHAPE[self.0 as usize] >> bit & 1 != 0
+    }
+    /// isSolid (the legacy solid flag signs, banners and paths read).
+    pub fn is_solid(self) -> bool {
+        self.shape_flag(0)
+    }
+    pub fn can_be_replaced(self) -> bool {
+        self.shape_flag(1)
+    }
+    pub fn is_liquid(self) -> bool {
+        self.shape_flag(2)
+    }
+    /// The block's shapes depend on more than its state, so the tables (read with an empty
+    /// level) may not hold.
+    pub fn has_dynamic_shape(self) -> bool {
+        self.shape_flag(3)
+    }
+    /// WallBlock.isCovered of this state's collision shape's down face, for the post test
+    /// (None) or the wall test toward a horizontal direction.
+    pub fn wall_covers(self, side: Option<Direction>) -> bool {
+        self.shape_flag(4 + match side {
+            None => 0,
+            Some(Direction::North) => 1,
+            Some(Direction::East) => 2,
+            Some(Direction::South) => 3,
+            Some(Direction::West) => 4,
+            Some(d) => panic!("wall test toward {d:?}"),
+        })
+    }
+    pub fn is_tagged(self, mask: u16) -> bool {
+        self.block().is_tagged(mask)
     }
     /// instrument(): its serialized name and worksAboveNoteBlock.
     pub fn instrument(self) -> (&'static str, bool) {

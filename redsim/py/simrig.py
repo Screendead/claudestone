@@ -4,8 +4,9 @@ Like Rig it builds at an absolute origin (default: the main plot's), on the worl
 (sandstone up to y=55 under the plot), after a clear and FLUSH_TICKS ticks, with the build's
 own commands (Build.to_commands, so the spec's update pass). Inputs are redstone blocks set by
 `setblock` between ticks; snapshots read the same block predicates as Rig's probe functions.
-What the simulator does not port (levers, buttons, entities, data packs, most block-entity NBT) raises
-Unsupported instead of guessing.
+Levers and buttons are used as Rig.use does it (a setblock, then a clone of the block they hang
+on, and a button's release set just before its tick). What the simulator does not port
+(entities, data packs, most block-entity NBT) raises Unsupported instead of guessing.
 
 Build the extension first: cargo build --release --features python, then
 cp target/release/libredsim.dylib py/redsim.so
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import redsim  # noqa: E402
 from redstone.build import Build  # noqa: E402
-from redstone.harness import FLUSH_TICKS, _checks, parse_state, signal  # noqa: E402
+from redstone.harness import BUTTON_TICKS, FLUSH_TICKS, PLAIN_SUPPORTS, _checks, attached_to, format_state, parse_state, signal  # noqa: E402
 from redstone.plots import MAIN  # noqa: E402
 
 
@@ -93,6 +94,24 @@ def _block_entity(nbt: str) -> dict:
     raise Unsupported(f"NBT not modelled: {nbt}")
 
 
+COMMAND_BLOCKS = ("command_block", "repeating_command_block", "chain_command_block")
+COMMAND_KEYS = {"Command": "s", "auto": "b", "powered": "b", "conditionMet": "b", "SuccessCount": "i"}
+
+
+def _command_block(nbt: str) -> dict:
+    """A command block's NBT, as far as it is modelled: no command or "Searge", and its flags."""
+    data = _snbt(nbt)
+    if not isinstance(data, dict) or any(k not in COMMAND_KEYS or v[0] != COMMAND_KEYS[k] for k, v in data.items()):
+        raise Unsupported(f"NBT not modelled: {nbt}")
+    command = data.get("Command", ("s", ""))[1]
+    if command.lower() not in ("", "searge"):
+        raise Unsupported(f"command block commands are not modelled: {command}")
+    return {"searge": command != "", "auto": bool(data.get("auto", ("b", 0))[1]),
+            "powered": bool(data.get("powered", ("b", 0))[1]),
+            "condition_met": bool(data.get("conditionMet", ("b", 0))[1]),
+            "success_count": data.get("SuccessCount", ("i", 0))[1]}
+
+
 FLOOR = "sandstone"  # the world's top layer (server.properties generator-settings), y <= 55
 FLOOR_Y = 55
 FLOOR_REACH = 12
@@ -145,6 +164,7 @@ class SimRig:
         design = {p: b for p, b in build.blocks.items() if p not in drivers}
         self.loaded = Build(design, list(build.entities))
         self.build = Build(dict(design))
+        self.pending = []
         self.probed = [p for p in sorted(self.build.blocks) if signal(self.build.blocks[p]) and (probe is None or p in probe)]
         for c in build.to_commands(update):
             self._local(c)
@@ -178,7 +198,9 @@ class SimRig:
             if not redsim.Sim.supported(block):
                 raise Unsupported(f"block not ported: {t[4]}")
             strict = len(t) > 5 and t[5] == "strict"
-            if nbt:
+            if nbt and parse_state(block)[0].removeprefix("minecraft:") in COMMAND_BLOCKS:
+                ok = self.sim.setblock_command(rel(1), block, strict, **_command_block("{" + nbt))
+            elif nbt:
                 ok = self.sim.setblock_nbt(rel(1), block, strict, **_block_entity("{" + nbt))
             else:
                 ok = self.sim.setblock(rel(1), block, strict)
@@ -237,8 +259,18 @@ class SimRig:
         return _nbt_subset(_snbt(nbt), actual)
 
     def step(self, n: int = 1) -> None:
-        if self.pending:
-            raise Unsupported("button release is not modelled")
+        """As Rig.step: a pending button release is set just before the tick it is due in."""
+        target = self.sim.game_time + n
+        for due, pos in sorted(self.pending):
+            if due <= target:
+                self._advance(due - 1 - self.sim.game_time)
+                self._set_powered(pos, False)
+                self.pending.remove((due, pos))
+        self._advance(target - self.sim.game_time)
+
+    def _advance(self, n: int) -> None:
+        if n <= 0:
+            return
         if self.on_tick is None:
             self.sim.tick(n)
             return
@@ -260,6 +292,11 @@ class SimRig:
 
     def level(self, pos) -> int:
         state = self.build.blocks.get(pos, "")
+        if state and parse_state(state)[0].removeprefix("minecraft:") == "comparator":
+            out = self.sim.comparator_output(self._at(pos))
+            if out is None:
+                raise Unsupported(f"no comparator at {pos} to read")
+            return out
         sig = signal(state) if state else None
         if not sig or sig[1] != "analog":
             raise Unsupported(f"level of {state or 'air'} is not modelled")
@@ -277,7 +314,34 @@ class SimRig:
             self.sim.cause_end()
 
     def use(self, pos) -> None:
-        raise Unsupported("levers and buttons are not ported")
+        """Rig.use: flip a lever or press a button with a setblock and a clone of its support."""
+        state = self.build.blocks[pos]
+        block, props = parse_state(state)
+        if block.removeprefix("minecraft:") != "lever" and not block.endswith("_button"):
+            raise ValueError(f"{pos} is {state}, not a lever or button")
+        powered = props.get("powered") == "true"
+        if block.endswith("_button"):
+            if powered:
+                return
+            name = "minecraft:" + block.removeprefix("minecraft:")
+            self.pending.append((self.sim.game_time + BUTTON_TICKS.get(name, 30), pos))
+        self._set_powered(pos, not powered)
+
+    def _set_powered(self, pos, on: bool) -> None:
+        block, props = parse_state(self.build.blocks[pos])
+        props["powered"] = "true" if on else "false"
+        state = format_state(block, props)
+        self.build.blocks[pos] = state
+        attached = attached_to(pos, props)
+        support = self.build.blocks.get(attached, "")
+        if parse_state(support)[0].removeprefix("minecraft:") not in PLAIN_SUPPORTS:
+            raise ValueError(f"{pos} is attached to {support or 'nothing'}; only plain full blocks are emulated faithfully")
+        if self.cause:
+            self.sim.cause_command(f"use {' '.join(map(str, pos))} {'on' if on else 'off'}")
+        self.sim.setblock(self._at(pos), state, False)
+        self.sim.clone_self(self._at(attached))
+        if self.cause:
+            self.sim.cause_end()
 
     def run(self, command: str) -> str:
         m = re.match(r"execute positioned (-?\d+) (-?\d+) (-?\d+) (.*)$", command)

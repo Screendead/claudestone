@@ -6,7 +6,7 @@ Combinations of these where one block does several jobs are in `docs/PATTERNS.md
 
 Conventions: `gt` is a game tick; `+N` means N gt after the stimulus. "Strong" power is hard power from a block driven by a repeater, torch, etc.; "weak" power is what dust or a comparator gives a block it points into. Statements marked "inferred" or "not tested" in an entry were not proven; treat them as leads only. Unless an entry says otherwise, measurements were made by command-placed blocks, so player-only interactions (right-click, shearing, page turns) are usually not covered.
 
-Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; 16 Fluids, waterlogging and cauldrons; then Build ideas.
+Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; 16 Power sources and player inputs, set by command; 17 Doors, gates, bells, heads and other actuators; 18 Fluids, waterlogging and cauldrons; then Build ideas.
 
 ---
 
@@ -770,7 +770,92 @@ Control: the same stone one cell past the head leaves the piston extended.
 
 ---
 
-## 16. Fluids, waterlogging and cauldrons
+## 16. Power sources and player inputs, set by command
+
+### lever_hard_powers_its_support
+**Verdict:** confirmed
+**Behaviour:** A powered lever gives 15 to every neighbour (weak: a lamp beside it lights) and hard-powers the block it hangs on: dust either side of that block reads 15 and a repeater reading it turns on 2 gt later, for a floor, wall or ceiling lever alike. A click (here the harness's setblock plus a clone of the support) updates the support's neighbours; a bare `setblock` of `lever[powered=true]` updates only the lever's own, so the lamp beside it lights but the dust beside the support stays 0 until the support is cloned onto itself. A powered lever whose support is set to air pops at once and the support's dust is 0 the next tick. A piston pushing into a powered wall lever destroys it on the tick it extends, and that alone drops the dust beside the support to 0 (a destroyed block is set with no neighbour update; the lever's own removal update reaches the support's neighbours). A piston does not take power from a lever in front of its face.
+**Use:** Levers drive the block they hang on as a strong source, so one lever behind a wall feeds dust or repeaters on any face of that block. Placing a powered lever by command is not a click: update the support too.
+
+### button_hard_powers_its_support
+**Verdict:** confirmed
+**Behaviour:** A pressed button hard-powers the block it hangs on and weakly powers its neighbours, exactly as a lever does, for stone and polished blackstone (20 gt) and wooden (oak, bamboo; 30 gt) buttons on floor, wall or ceiling. Pressed by the harness (setblock, a clone of the support, and its release set by command just before its due tick) the support's dust reads 15 through the press and 0 after the release. A pressed button whose support is set to air pops and its support's dust is 0 a tick later. The button's own release tick (ButtonBlock.tick) is not reached here: only a player's press schedules it.
+**Use:** The same strong-source geometry as a lever, as a pulse.
+
+### pressure_plate_block_side
+**Verdict:** confirmed
+**Behaviour:** With no entity on it, a plate set `powered=true` (or a weighted plate set `power=N`) by command stays so (no tick is scheduled; 40 gt later unchanged). Its signal, 15 or N, reaches every neighbour weakly (a lamp beside it; dust beside a heavy plate at power 7 reads 7, at 1 reads 1) and the block under it strongly, but the dust beside that block reads 0 until the block is cloned onto itself, then 15 (or N). A powered plate whose support is set to air pops and that dust is 0 the next tick. A plate stays on a top slab when the slab is updated; a plate set on a bottom slab is placed, and drops as soon as the slab is cloned onto itself.
+**Use:** A command-set plate is a latch of any strength 1-15 that hard-powers its floor, with no clock behind it.
+
+### target_power_set_and_landing
+**Verdict:** confirmed
+**Behaviour:** Dust beside a target bends into it (side). `setblock target[power=9]` where there was no target leaves power 0 at once and updates nothing; over a target it keeps 9, which the dust beside it carries, and 40 gt later it is still 9 (no tick clears it). A target set to power 9 and pushed one block by a piston lands with power 0, and the dust at its old and new places reads 0.
+**Use:** Only a target already in place keeps a commanded power; a moved one is cleared on landing.
+
+### lightning_rod_set_powered_pulse
+**Verdict:** confirmed
+**Behaviour:** A waxed (or oxidized, which no longer ages) lightning rod set `powered=true` by command where no rod was is powered for 8 gt, then turns off: on the 8th tick after placement it is off. While on it weakly powers its neighbours (a lamp beside it) and hard-powers the block behind it (dust beside that block 15, once that block is cloned onto itself); turning off updates that block's neighbours, so the dust drops to 0 in the same tick. Set powered over a rod, it stays powered (20 gt later still on).
+**Use:** A command-placed rod is an exact 8 gt pulse source that needs no strike.
+
+### tripwire_hook_string_states
+**Verdict:** confirmed
+**Behaviour:** Two hooks facing each other on stone, with string placed between them, are attached once the build settles (string placement makes the west hook recheck 10 gt later). With 40 strings between them they attach; with 41 they do not. Breaking an armed string by `setblock air` powers both hooks at once (each hard-powers its stone: dust beside it 15) for 10 gt, after which the hooks recheck, find the gap, and turn off and detach (the remaining string reads attached=false). A piston head pushed into a string destroys it with the same effect: 15 for 10 gt from the push, then 0. A string first set disarmed and then removed detaches the hooks with no power at all.
+**Use:** Cutting a string, by piston or command, is a 10 gt pulse from both hooks with no entity involved; a disarmed string cuts silently.
+
+---
+
+## 17. Doors, gates, bells, heads and other actuators
+
+All of these are ported in redsim and match the server frame for frame (Docker satellite, 2026-12-02).
+
+### door_halves_power_and_pop
+**Verdict:** confirmed
+**Behaviour:** Iron, waxed copper and wooden doors act alike under power, and so does a waxed oxidized copper trapdoor beside them (open in the same tick). A redstone block beside the upper half opens both halves in the same tick: the half that hears it sets itself with flag 2 (no neighbour updates), and the other half copies its whole state on the shape update. An observer beside the lower half pulses at +2..+3 on each edge. A piston pushing into the lower half destroys it, and the upper half pops on its shape update from the moving block. Removing the floor under the lower half pops both halves. A door ignores neighbour updates sent by its own block type: beside a redstone block set with `strict`, setting an oak door half next to an oak door leaves it shut, while setting stone above it opens it (powered=true, open=true).
+**Use:** A door is a two-cell observer target and a power indicator. It does not conduct. A door next to a stale power source stays stale through same-type updates, so test its state after any update pass.
+
+### fence_gate_power_and_in_wall
+**Verdict:** confirmed
+**Behaviour:** A fence gate behaves like a trapdoor under power. A delay-1 repeater opens it at +2 (the repeater's tick) and closes it the same way. An observer on it pulses at +4..+5. A piston behind it never extends, so it passes no power. Pushed by a sticky piston beside a redstone block, it opens as it lands; onto an unpowered cell it lands closed. `in_wall` is recomputed only by shape updates along the gate's own line (the axis clockwise of its facing). A gate set with in_wall=true keeps it when a block is set in front of it and loses it when a non-wall block is set beside it.
+**Use:** A pushable, non-conducting open/closed indicator for observers. Walls are not ported in redsim yet, so `in_wall=true` beside a wall is server-proven only through this rule.
+
+### bell_ring_and_support
+**Verdict:** confirmed
+**Behaviour:** A bell takes powered=true from neighbour power with flag 3 and rings on the rising edge (a block event its block entity takes). An observer beside it pulses at +2..+3 on each edge. A ceiling bell drops when the block above it goes, and also drops when a fence gate is set above it (fence gates are in `unstable_bottom_center`). A double-wall bell that loses one wall becomes a single-wall bell facing the other wall. It turns double again when the wall comes back. A piston destroys a bell it pushes. Found by the differential harness: a single-wall bell becomes double-wall when a retracting piston base (a moving block whose collision shape fills that face) appears on its free side.
+**Use:** An observer-visible power indicator that never conducts. A bell's support follows moving blocks' real collision shapes, so a piston line beside a wall bell can change its attachment.
+
+### heads_powered_and_note_instruments
+**Verdict:** differs
+**Behaviour:** Heads and skulls, floor and wall, take powered from neighbour power with flag 2, so an observer beside one pulses at +2..+3 on each edge. The dragon and piglin animation runs on the client only. A floor head on a note block sets its instrument: zombie, skeleton, creeper, dragon, wither_skeleton, piglin, or custom_head for a player head. This wins over the block below. Removing the head gives the instrument of the block below again (smooth stone basedrum, glass hat). A wall head above a note block does nothing: wall heads carry the default harp instrument, which does not work above a note block. This differs from the claim that any head sets the instrument.
+**Use:** Heads are observer-visible power indicators that pop when pushed. For a mob-sound note block, use a floor head.
+
+### big_dripleaf_power_and_stems
+**Verdict:** confirmed
+**Behaviour:** Without entities, a big dripleaf's tilt never moves on its own: a placed tilt=partial stays for 40 gt and more. Any neighbour update while it is powered sets tilt=none with flag 2 (observer +2..+3). A leaf needs a dripleaf, a stem or soil (`supports_big_dripleaf`) below it, and pops at once without one. A leaf set on a leaf turns the lower one into a stem facing the same way. A stem that loses its leaf schedules a tick and breaks 1 gt later.
+**Use:** A 1 gt delayed break (stem without leaf), and a power-reset flag that an observer can watch.
+
+### command_block_searge_chain
+**Verdict:** confirmed
+**Behaviour:** These command blocks have no commands and are read by comparators. An impulse block runs 1 gt after a rising edge and walks its chain in the same tick (comparators reading it step at +3). The built-in command `Searge` succeeds (success count 1, comparator 1) without running anything. An empty command leaves 0. A conditional chain block runs only if the block behind it has a success count above 0, and the chain carries on past one that did not run. A repeating block with `Searge` runs every tick while powered (comparator 1 at +3). An impulse block placed with `auto:1b` runs once as it is placed, so it reads 1 before any power. That holds only because the update pass's clone carries the block entity (`auto`, `conditionMet`) into the copy: redsim without that carry fails all three tests.
+**Use:** A command-free way to test chain and conditional timing. A command block's analog output wins over its power, so a comparator reads its success count only.
+
+### copper_bulb_waxed_stages
+**Verdict:** confirmed
+**Behaviour:** All four waxed copper bulbs (copper, exposed, weathered, oxidized) toggle alike. lit flips on each rising edge of neighbour power, in the tick the power arrives. A falling edge changes only powered. A comparator reads 15 from a lit bulb (at +2) and 0 from an unlit one. Only the light level differs between stages.
+**Use:** Any waxed stage serves as the T flip-flop; pick by light level.
+
+### tnt_primes_on_power
+**Verdict:** confirmed
+**Behaviour:** Unpowered TNT is a plain, pushable non-conductor: a piston moves it like stone. A redstone block set beside it primes it at once, leaving air in the same tick (with `tnt_explodes` on, a primed TNT entity takes its place). redsim ports the first case and refuses the second, because primed TNT is an entity.
+**Use:** TNT can ride a piston line unprimed. Keep power off its path.
+
+### block_entity_blocks_conduct_inert
+**Verdict:** confirmed
+**Behaviour:** Dry potent sulfur, unlit redstone ore and an uprooted creaking heart are conductors: a repeater into one lights a lamp beside it. A waxed copper grate is not a conductor. Redstone ore stays unlit under power, because only players and entities light it. A comparator reading a strongly powered creaking heart gives 0, because its analog output wins over its power. Potent sulfur and creaking hearts have block entities, so a piston cannot move them. It moves the ore and the grate.
+**Use:** Immovable conductors that need no obsidian (potent sulfur, creaking heart). A grate is a see-through non-conductor.
+
+---
+
+## 18. Fluids, waterlogging and cauldrons
 
 Each test here places its fluid with `setblock` and checks every cell of the build that changes, in the tick before and the tick it changes (the checks are written from redsim's prediction by `redsim/tools/expand_checks.py`; the server judges them). Ticks count from the setblock or pulse.
 

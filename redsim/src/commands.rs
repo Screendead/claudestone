@@ -65,19 +65,28 @@ pub fn setblock_with(level: &mut Level, pos: BlockPos, block: &BlockInput, stric
     setblock_inner(level, pos, block, strict, Some(load))
 }
 
+fn be_fields(level: &Level, be: usize) -> (i32, u8, Option<crate::blocks::actuator::CommandData>) {
+    let e = &level.be_arena[be];
+    (e.output, e.item, e.command)
+}
+
+fn set_changed(level: &mut Level, be: usize) {
+    let (pos, st) = (level.be_arena[be].pos, level.be_arena[be].state);
+    if !st.is_air() {
+        level.update_neighbour_for_output_signal(pos, st.block());
+    }
+}
+
 fn setblock_inner(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bool, load: Option<impl FnOnce(&mut Level, usize)>) -> bool {
     let old = level.get_block_state(pos);
     let mut affected = block.place(level, pos, 2 | if strict { 816 } else { 256 });
     if let Some(load) = load {
         if let Some(be) = level.get_block_entity(pos) {
-            let before = (level.be_arena[be].output, level.be_arena[be].item);
+            let before = be_fields(level, be);
             load(level, be);
-            if (level.be_arena[be].output, level.be_arena[be].item) != before {
+            if be_fields(level, be) != before {
                 affected = true;
-                let st = level.be_arena[be].state;
-                if !st.is_air() {
-                    level.update_neighbour_for_output_signal(pos, st.block());
-                }
+                set_changed(level, be);
             }
         }
     }
@@ -98,8 +107,8 @@ pub enum CloneMode {
 }
 
 /// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
-/// in one dimension: the number of blocks set, or None where the command fails. Block-entity
-/// data is the ported fields (a comparator's output, a dispenser's item).
+/// in one dimension: the number of blocks set, or None where the command fails. Block-entity data
+/// is the fields ported (a comparator's output, a dispenser's item, a command block's).
 pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
     let (min, max) = (
         BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
@@ -116,8 +125,8 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         pos: BlockPos,
         state: BlockState,
         previous: BlockState,
-        /// saveCustomOnly of the source's block entity: the fields ported (output, item).
-        data: Option<(i32, u8)>,
+        /// The source's block-entity data the copy loads (saveCustomOnly), if it has an entity.
+        data: Option<(i32, u8, Option<crate::blocks::actuator::CommandData>)>,
     }
     let (mut solid, mut with_be, mut other) = (Vec::new(), Vec::new(), Vec::new());
     let mut clear: std::collections::VecDeque<BlockPos> = std::collections::VecDeque::new();
@@ -130,7 +139,7 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
                 if masked && state.is_air() {
                     continue;
                 }
-                let data = level.get_block_entity(source).map(|id| (level.be_arena[id].output, level.be_arena[id].item));
+                let data = level.get_block_entity(source).map(|be| be_fields(level, be));
                 let info = Info { pos: dpos, state, previous: level.get_block_state(dpos), data };
                 if data.is_some() {
                     with_be.push(info);
@@ -171,14 +180,13 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     for info in &list[be_start..be_start + n_be] {
-        if let (Some((output, item)), Some(id)) = (info.data, level.get_block_entity(info.pos)) {
-            level.be_arena[id].output = output;
-            level.be_arena[id].item = item;
-            // setChanged
-            let st = level.be_arena[id].state;
-            if !st.is_air() {
-                level.update_neighbour_for_output_signal(info.pos, st.block());
+        if let (Some((output, item, command)), Some(be)) = (info.data, level.get_block_entity(info.pos)) {
+            level.be_arena[be].output = output;
+            level.be_arena[be].item = item;
+            if let Some(c) = command {
+                crate::blocks::actuator::command_load(level, be, c);
             }
+            set_changed(level, be);
         }
         level.set_block_flags(info.pos, info.state, default_flags);
     }

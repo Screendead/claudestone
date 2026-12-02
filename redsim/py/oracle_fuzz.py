@@ -1,11 +1,12 @@
-"""Fuzz redsim against the server: seeded random cases (redstone/oracle/generate.py) run on Docker
-satellites with no subject, their traces judged here with oracle_subject.
+"""Seeded generator cases on a Docker satellite, judged against redsim here.
 
-    python oracle_fuzz.py --sats dsat2 --seed N --count N [--profile fluids] [--per 125] [--save DIR]
+    python oracle_fuzz.py --seed N --count N [--profile inputs] [--sats dsat4] [--per 250]
+    python oracle_fuzz.py --seed N --count N --rejudge      # the saved traces, judged again
+    python oracle_fuzz.py --seed N --count N --solo         # also rerun each mismatch alone
 
-Writes oracle/results/fuzz_<seed>_<profile>_redsim.json: counts of cases that agree on every cell
-of every frame, differ (with the first difference of each), escaped their box, or that redsim
-refuses (and why), and the frames compared. --save keeps each differing case with its trace."""
+The server's traces are kept in target/oracle/ (they take minutes to make); the summary goes to
+oracle/results/redsim_<profile>_<seed>.json: cases the same on every cell of every frame, refusals
+by reason, and mismatches by signature with their case indices."""
 
 import argparse
 import collections
@@ -14,66 +15,60 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT))
 
 import oracle_subject  # noqa: E402
-
 from redstone.oracle import diff, generate  # noqa: E402
 from scripts import oracle  # noqa: E402
 
-REPO = Path(__file__).resolve().parents[2]
 
-
-def main() -> int:
+def main(argv) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sats", default="dsat2")
     ap.add_argument("--seed", type=int, required=True)
     ap.add_argument("--count", type=int, required=True)
-    ap.add_argument("--profile", default="fluids")
-    ap.add_argument("--ticks", type=int, default=60)
-    ap.add_argument("--per", type=int, default=125)
-    ap.add_argument("--save")
-    a = ap.parse_args()
-    cases = generate.batch(a.seed, a.count, a.profile, a.ticks)
+    ap.add_argument("--profile", default="inputs")
+    ap.add_argument("--sats", default="dsat4")
+    ap.add_argument("--per", type=int, default=250)
+    ap.add_argument("--rejudge", action="store_true")
+    ap.add_argument("--solo", action="store_true")
+    a = ap.parse_args(argv)
+    sats = a.sats.split(",")
+    cases = generate.batch(a.seed, a.count, a.profile)
+    saved = HERE.parent / "target" / "oracle" / f"{a.profile}_{a.seed}_{a.count}.json"
     began = time.time()
-    results = oracle.packed(cases, a.sats.split(","), None, per=a.per, traces=True)
-    ran = time.time() - began
-    tally, refused, differ = collections.Counter(), collections.Counter(), []
-    frames = 0
-    for i, (case, r) in enumerate(zip(cases, results)):
-        trace = r["trace"]
-        if trace is None:
-            tally["no trace"] += 1
-            continue
-        verdict = diff.judge(case, trace, oracle_subject)
-        if verdict.get("same"):
-            tally["same"] += 1
-            frames += trace["frames"]
-        elif "skip" in verdict:
-            kind = "escaped" if verdict["skip"].startswith("escaped") else "refused"
-            tally[kind] += 1
-            if kind == "refused":
-                refused[verdict["skip"][:120]] += 1
-        else:
-            tally["differ"] += 1
-            differ.append({"case": i, **verdict})
-            if a.save:
-                out = Path(a.save) / f"fuzz_{a.seed}_{i}.json"
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_text(json.dumps({"case": case, "verdict": verdict, "server": trace}))
-    fluid = sum(1 for c in cases if any(b[3].split("[")[0] in ("water", "lava") or "waterlogged=true" in b[3] or "bucket" in b[3]
-                                        for b in c["blocks"]))
-    summary = {"seed": a.seed, "count": a.count, "profile": a.profile, "ticks": a.ticks, "server_seconds": round(ran, 1),
-               "with_fluid_blocks": fluid, **dict(tally), "frames_compared": frames,
-               "refused_why": dict(refused.most_common()), "differ": differ[:50]}
-    out = REPO / "oracle" / "results" / f"fuzz_{a.seed}_{a.profile}_redsim.json"
-    out.write_text(json.dumps(summary, indent=1) + "\n")
-    print(json.dumps({k: v for k, v in summary.items() if k != "differ"}, indent=1))
-    for d in differ[:10]:
-        print(d)
-    return 1 if tally["differ"] else 0
+    if a.rejudge:
+        traces = json.loads(saved.read_text())
+    else:
+        results = oracle.packed(cases, sats, None, per=a.per, traces=True)
+        traces = [r["trace"] for r in results]
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text(json.dumps(traces))
+    served = time.time() - began
+    verdicts = {i: diff.judge(c, t, oracle_subject) for i, (c, t) in enumerate(zip(cases, traces))}
+    refusals = collections.Counter(v["skip"].split(":")[0] + ": " + v["skip"].split(": ", 1)[-1][:70]
+                                   for v in verdicts.values() if "skip" in v)
+    found = diff.buckets(verdicts)
+    summary = {"seed": a.seed, "count": a.count, "profile": a.profile, "sats": sats, "server_s": round(served, 1),
+               "same": sum(1 for v in verdicts.values() if v.get("same")),
+               "refused": sum(refusals.values()), "refusals": dict(refusals.most_common()),
+               "mismatched": sum(len(m) for m in found.values()),
+               "buckets": {sig: members[:20] for sig, members in found.items()},
+               "frames": sum(t["frames"] for t in traces), "cells": sum(len(t["first"]) for t in traces)}
+    if a.solo and found:
+        mism = [i for m in found.values() for i in m]
+        solo = oracle.solo([cases[i] for i in mism], sats, None, traces=True)
+        again = {i: diff.judge(cases[i], r["trace"], oracle_subject) for i, r in zip(mism, solo)}
+        summary["solo"] = {str(i): ("same" if v.get("same") else v.get("signature", v.get("skip"))) for i, v in again.items()}
+    out = ROOT / "oracle" / "results" / f"redsim_{a.profile}_{a.seed}.json"
+    out.write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n")
+    print(json.dumps({k: v for k, v in summary.items() if k != "buckets"} | {"buckets": {s: len(m) for s, m in found.items()}}, indent=1))
+    for sig, members in list(found.items())[:5]:
+        print(sig, verdicts[members[0]])
+    return 1 if found else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

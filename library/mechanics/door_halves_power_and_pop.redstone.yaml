@@ -1,0 +1,73 @@
+name: door_halves_power_and_pop
+description: 'Doors (wood, iron and waxed copper alike, as the waxed copper trapdoor beside them) are two blocks that act as one: power beside either half opens both in the same tick (the half that hears it sets itself with flag 2, and the other half copies it on the shape update), and an observer beside the lower half pulses 2 gt later. A piston pushing into the lower half destroys it, and the upper half pops on its shape update; a lower half whose floor goes pops both. A door ignores neighbour updates sent by its own block type: next to a redstone block set silently, a door half set beside it leaves it shut, a stone set above it opens it.'
+traits: [piston_based, observer_based, entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  I: {name: idoor, block: 'iron_door[half=lower,facing=north]'}
+  J: {name: idoor_up, block: 'iron_door[half=upper,facing=north]'}
+  K: {name: cdoor, block: 'waxed_copper_door[half=lower,facing=north]'}
+  L: {name: cdoor_up, block: 'waxed_copper_door[half=upper,facing=north]'}
+  t: {name: ctrap, block: 'waxed_oxidized_copper_trapdoor[facing=north,half=top]'}
+  O: {name: dobs, block: 'observer[facing=west]'}
+  P: piston[facing=east]
+  D: {name: pdoor, block: 'oak_door[half=lower,facing=north]'}
+  E: oak_door[half=upper,facing=north]
+  M: {name: fdoor, block: 'dark_oak_door[half=lower,facing=north]'}
+  Q: dark_oak_door[half=upper,facing=north]
+  S: {name: sdoor, block: 'oak_door[half=lower,facing=north]'}
+  T: oak_door[half=upper,facing=north]
+layers:
+  0: |
+    ======
+    ======
+    ======
+    ======
+    ======
+    ======
+  1: |
+    ..IO.K
+    ......
+    PD..M.
+    b.....
+    ..S...
+    ......
+  2: |
+    taJ.aL
+    ......
+    .E..Q.
+    ......
+    ..T...
+    ......
+tests:
+- name: power beside the upper half opens both halves at once, observer +2
+  steps:
+  - drive: {a: 1}
+  - wave: {idoor: '1111111', idoor_up: '1111111', cdoor: '1111111', cdoor_up: '1111111', dobs: '0011000', ctrap: '1111111'}
+  - drive: {a: 0}
+  - wave: {idoor: '0000000', idoor_up: '0000000', cdoor: '0000000', cdoor_up: '0000000', dobs: '0011000', ctrap: '0000000'}
+- name: a piston into the lower half destroys it and pops the upper half
+  steps:
+  - drive: {b: 1}
+  - wait: 1
+  - check: if block ~1 ~2 ~2 air
+  - wait: 2
+  - check: if block ~1 ~1 ~2 piston_head
+  - check: if block ~1 ~2 ~2 air
+- name: a lower half whose floor goes pops both halves
+  steps:
+  - run: setblock ~4 ~0 ~2 air
+  - check: if block ~4 ~1 ~2 air
+  - check: if block ~4 ~2 ~2 air
+- name: a door ignores updates from its own block type
+  steps:
+  - run: setblock ~1 ~1 ~4 redstone_block strict
+  - check: if block ~2 ~1 ~4 oak_door[open=false]
+  - run: setblock ~3 ~1 ~4 oak_door[half=lower,facing=north]
+  - check: if block ~2 ~1 ~4 oak_door[open=false]
+  - check: if block ~2 ~2 ~4 oak_door[open=false]
+  - run: setblock ~2 ~3 ~4 stone
+  - check: if block ~2 ~1 ~4 oak_door[open=true,powered=true]
+  - check: if block ~2 ~2 ~4 oak_door[open=true,powered=true]

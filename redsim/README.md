@@ -10,6 +10,10 @@ run against the real classes).
   bit-exact iteration order. Refuses (panics) where Java would make a tree bin.
 - `src/core.rs`: BlockPos (Vec3i hash), Direction and the game's direction orders.
 - `src/state/`: dense u16 states with the game's ids; `generated.rs` from `tools/gen_states.py`;
+  `classes.rs` from `tools/gen_classes.py`: each block's class and the behaviour methods its
+  classes override (read by reflection from the real classes), the block tags the ported code
+  reads (from the jar's tag files: a bare Bootstrap binds none), and per-state isSolid,
+  canBeReplaced, liquid, dynamic shape and WallBlock's cover tests;
   `fluid_generated.rs` from `tools/gen_fluids.py` (each state's fluid state, isSolid, replaceable,
   LiquidBlockContainer/canPlaceLiquid, collision boxes and the face slices canPassThroughWall
   compares, the jar's fluid tags, and which states' updateShape schedules a water tick first).
@@ -19,13 +23,34 @@ run against the real classes).
 - `src/level.rs`: Level.setBlock, LevelChunk.setBlockState side effects, block entities and
   ticker wrappers, block events, the tick loop in ServerLevel.tick's order, SignalGetter.
 - `src/updater.rs`: CollectingNeighborUpdater. `src/ticks.rs`: LevelTicks (equivalent order).
-- `src/blocks/`: per-block behaviour. Ported: redstone wire (legacy evaluator, shapes),
-  redstone block, plain solids, slime and honey; pistons whole (checkIfExtend, the extend,
+- `src/blocks/`: per-block behaviour. Plain blocks come from the classes (`plain.rs`): a
+  block is plain when every behaviour method its classes override is one read in the
+  decompile and listed there as doing nothing here (waterlog-only shape updates, drops of
+  blocks nothing can break, block entities with no server ticker or an inert one), so every
+  wool, terracotta, ore, plank, brick, glass, slab, pillar and the like is plain, and a new
+  override in a later version leaves its block unported. Ported: redstone wire (legacy evaluator, shapes),
+  redstone block, slime and honey; pistons whole (checkIfExtend, the extend,
   retract and drop events, moveBlocks with its HashMap-ordered vacated cells, the structure
   resolver, the moving block's tick, finalTick and landing, the head); repeater and comparator
   (reading composters and copper bulbs); observer; leaves (distance), logs, trapdoors;
   `container.rs`: dispensers holding one water bucket or empty bucket and facing mangrove
-  roots, composters, waxed copper bulbs. Concrete and stained glass are plain solids.
+  roots, composters, waxed copper bulbs. `inputs.rs`, block side with no entities: levers and every button
+  (signals, support pop, the attached block's update), every pressure plate (powered or
+  weighted power), targets (power, placement reset), waxed and oxidized lightning rods (the
+  8-tick pulse), tripwire hooks and string (attach and arm, the 41-cell scan, breaking by
+  command or piston). SimRig uses levers and buttons as Rig.use does. Ported but never reached
+  without entities or players, so not proven: the button's, plate's, target's and string's
+  release ticks. Refused: sculk sensors, calibrated sensors, shriekers and amethyst (the
+  vibration system), daylight detectors (sky light and the day clock), unwaxed rods that age.
+  `actuator.rs`: doors (wood, iron, waxed copper: halves, power from either half, popping,
+  flag-2 copies), fence gates (in_wall by shape update), bells (rings as a block event; floor,
+  ceiling, single and double wall support, moving-block faces included), heads and skulls
+  (powered), big dripleaf and its stem (power resets tilt, survival, leaf to stem, the stem's
+  1 gt break), TNT (refused at the moment it would be primed), command blocks with no command
+  or `Searge` (powered edge, conditional chains, success count to comparators, their block
+  entity through the clone pass), dry potent sulfur and uprooted creaking hearts (refused where
+  they would wake), and unlit redstone ore as plain. Ported but never reached without
+  entities, so not proven: the dripleaf's tilt ticks.
   `liquid.rs`: water and lava blocks (LiquidBlock: spread scheduling, obsidian/cobblestone/
   basalt, the bubble-column check), waterlogging (SimpleWaterloggedBlock.placeLiquid and
   pickupBlock), cauldron comparator outputs, bucket dispensing (water, lava, powder snow, empty
@@ -70,6 +95,7 @@ run against the real classes).
     jvm/run.sh fluids target/oracle/fluids.tsv && python3 tools/gen_fluids.py
     (cd target/reports && java -DbundlerMainClass=net.minecraft.data.Main -jar ../../../server/server.jar --reports --output .)
     python3 tools/gen_states.py
+    jvm/run.sh classes target/oracle/classes.tsv && python3 tools/gen_classes.py
     taskpolicy -c utility cargo test --release
     PYO3_PYTHON=../.venv/bin/python cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
@@ -77,6 +103,8 @@ run against the real classes).
     (cd py && ../../.venv/bin/python m0_locational.py)
     (cd py && REDSIM_PLOT=mechanics_6 ../../.venv/bin/python run_specs.py <spec>...)   # traces taken with REDSTONE_PLOT=mechanics_6
     (cd py && ../../.venv/bin/python oracle_fuzz.py --sats dsat2 --seed N --count N --profile fluids)
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 500 --sats dsat4)   # inputs profile against a dsat
+    (cd py && ../../.venv/bin/python oracle_fuzz.py --seed 1 --count 1000 --profile actuators --sats dsat5)
 
 ## Status (2026-12-01)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
@@ -91,5 +119,18 @@ run against the real classes).
   one check for a dropped item entity). The nine resolver checks pass as cargo tests.
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
-- Whole library (`--all-supported`): 979 tests agree, none disagree; 614 of them match every
-  frame and 365 have a server trace older than their spec, so only their verdict is compared.
+- Power sources and inputs (2026-12-02): six mechanics specs (lever, button, pressure plate,
+  target, lightning rod, tripwire), run on dsat4 in mechanics_8 (`REDSIM_PLOT=mechanics_8`),
+  match every frame. Oracle `inputs` profile (`py/oracle_fuzz.py`): see oracle/results/redsim_inputs_*.json.
+- Actuators (2026-12-02): nine mechanics specs (door, fence gate, bell, heads and note
+  instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 25
+  tests, run on dsat5 in mechanics_5: 24 match every frame, 1 refused by design (TNT priming).
+  Oracle `actuators` profile (`py/oracle_fuzz.py`, seeds 1 and 2, 1,000 cases each): 1,999
+  match every captured cell of every frame (122,000 frames), 1 skipped (a block left its box),
+  no mismatch, no refusal (oracle/results/redsim_actuators_*.json). Before the merge with the
+  inputs family, 6,000 more cases of the same profile matched; the one mismatch found on the
+  way (a wall bell beside a moving piston base) was fixed first.
+- Whole library (`--all-supported`): 1721 tests agree, none disagree; 658 of them match every
+  frame and 1063 have a server trace older than their spec, so only their verdict is compared
+  (2026-12-02, with plain blocks from the classes, inputs and actuators: 979 and 614 before). A trace now
+  names the plot it ran in, and run_specs replays it there.
