@@ -2,8 +2,9 @@
 //! commands/arguments/blocks/BlockInput.java), for one block each, as Build.to_commands and
 //! Rig.drive use them.
 
-use crate::blocks;
+use crate::blocks::{self, inventory};
 use crate::core::BlockPos;
+use crate::nbt::Value;
 use crate::level::Level;
 use crate::state::BlockState;
 
@@ -74,6 +75,55 @@ pub fn setblock_with(level: &mut Level, pos: BlockPos, block: &BlockInput, stric
     true
 }
 
+/// The block-entity data `setblock` and `data` load and compare (saveWithoutMetadata).
+pub fn be_save(level: &Level, be: usize) -> Option<Value> {
+    let e = &level.be_arena[be];
+    if let Some(inv) = &e.inv {
+        return Some(inventory::save(inv));
+    }
+    if e.state.is(blocks::kinds().comparator) {
+        return Some(Value::Compound(vec![("OutputSignal".into(), Value::Int(e.output))]));
+    }
+    None
+}
+
+/// BlockEntity.loadWithComponents for the data modelled; anything else is an error.
+pub fn be_load(level: &mut Level, be: usize, v: &Value) -> Result<(), String> {
+    let e = &mut level.be_arena[be];
+    if let Some(inv) = &mut e.inv {
+        return inventory::load(inv, v);
+    }
+    if e.state.is(blocks::kinds().comparator) && v.keys().iter().all(|&k| k == "OutputSignal") {
+        e.output = v.get("OutputSignal").map_or(Some(0), Value::as_int).ok_or("OutputSignal not a number")?;
+        return Ok(());
+    }
+    Err(format!("block-entity data of {} not modelled", e.state.block().name()))
+}
+
+/// `setblock` with block-entity NBT, as BlockInput.place loads it: when the saved data changes,
+/// setChanged updates the comparators reading the block, before the command's neighbour updates.
+pub fn setblock_nbt(level: &mut Level, pos: BlockPos, block: &BlockInput, strict: bool, nbt: &Value) -> Result<bool, String> {
+    let old = level.get_block_state(pos);
+    // BlockInput.place: the command succeeds when the block or its saved data changed.
+    let mut affected = block.place(level, pos, 2 | if strict { 816 } else { 256 });
+    if let Some(be) = level.get_block_entity(pos) {
+        let before = be_save(level, be);
+        be_load(level, be, nbt)?;
+        let after = be_save(level, be);
+        if !matches!((&before, &after), (Some(a), Some(b)) if a.same(b)) {
+            affected = true;
+            inventory::set_changed_be(level, be);
+        }
+    }
+    if !affected {
+        return Ok(false);
+    }
+    if !strict {
+        level.update_neighbours_on_block_set(pos, old);
+    }
+    Ok(true)
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CloneMode {
     Force,
@@ -82,8 +132,7 @@ pub enum CloneMode {
 }
 
 /// `clone <from> <to> <dest> [replace|masked] [force|move|normal] [strict]`, CloneCommands.clone
-/// in one dimension: the number of blocks set, or None where the command fails. Block-entity
-/// data is not copied (no ported block entity carries any yet).
+/// in one dimension: the number of blocks set, or None where the command fails.
 pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, masked: bool, mode: CloneMode, strict: bool) -> Option<usize> {
     let (min, max) = (
         BlockPos::new(start.x.min(end.x), start.y.min(end.y), start.z.min(end.z)),
@@ -96,16 +145,12 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         return None; // ERROR_OVERLAP
     }
     let offset = (dest.x - min.x, dest.y - min.y, dest.z - min.z);
-    for (p, &id) in &level.block_entities {
-        let inside = p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && p.z >= min.z && p.z <= max.z;
-        if inside && level.be_arena[id].output != 0 {
-            unimplemented!("clone of a comparator holding an output (block-entity data is not copied)");
-        }
-    }
     struct Info {
         pos: BlockPos,
         state: BlockState,
         previous: BlockState,
+        /// saveCustomOnly of the source's block entity.
+        data: Option<Value>,
     }
     let (mut solid, mut with_be, mut other) = (Vec::new(), Vec::new(), Vec::new());
     let mut clear: std::collections::VecDeque<BlockPos> = std::collections::VecDeque::new();
@@ -118,8 +163,9 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
                 if masked && state.is_air() {
                     continue;
                 }
-                let info = Info { pos: dpos, state, previous: level.get_block_state(dpos) };
-                if level.block_entities.contains_key(&source) {
+                let mut info = Info { pos: dpos, state, previous: level.get_block_state(dpos), data: None };
+                if let Some(be) = level.get_block_entity(source) {
+                    info.data = be_save(level, be);
                     with_be.push(info);
                     clear.push_back(source);
                 } else if !state.is_solid_render() && !state.is_collision_shape_full_block() {
@@ -158,6 +204,12 @@ pub fn clone(level: &mut Level, start: BlockPos, end: BlockPos, dest: BlockPos, 
         }
     }
     for info in &list[be_start..be_start + n_be] {
+        if let Some(be) = level.get_block_entity(info.pos) {
+            if let Some(d) = &info.data {
+                be_load(level, be, d).expect("cloned block-entity data");
+            }
+            inventory::set_changed_be(level, be);
+        }
         level.set_block_flags(info.pos, info.state, default_flags);
     }
     if !strict {

@@ -58,12 +58,16 @@ pub struct BlockEntity {
     pub piston: Option<PistonData>,
     /// ComparatorBlockEntity.output.
     pub output: i32,
-    /// A dispenser's one item, in slot 0: 0 none, ITEM_WATER_BUCKET or ITEM_BUCKET.
-    pub item: u8,
+    /// The inventory and fields of a container or comparator-read block entity (inventory.rs).
+    pub inv: Option<Box<crate::blocks::inventory::Inventory>>,
 }
 
-pub const ITEM_WATER_BUCKET: u8 = 1;
-pub const ITEM_BUCKET: u8 = 2;
+impl BlockEntity {
+    pub fn new(pos: BlockPos, state: BlockState) -> BlockEntity {
+        let inv = crate::blocks::inventory::InvKind::of(state.block()).map(|k| Box::new(crate::blocks::inventory::Inventory::new(k, state)));
+        BlockEntity { pos, state, removed: false, piston: None, output: 0, inv }
+    }
+}
 
 /// PistonMovingBlockEntity's fields.
 #[derive(Clone, Copy, Debug)]
@@ -124,6 +128,8 @@ pub struct Level {
     pub torch_toggles: Vec<(BlockPos, i64)>,
     /// The causal log (cause.rs); None unless asked for.
     pub cause: Option<Box<crate::cause::CauseLog>>,
+    /// Some block dropped item entities, which a hopper could pick up (not modelled).
+    pub items_dropped: bool,
 }
 
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
@@ -168,6 +174,7 @@ impl Level {
             on_landing: Vec::new(),
             torch_toggles: Vec::new(),
             cause: None,
+            items_dropped: false,
         }
     }
 
@@ -411,12 +418,13 @@ impl Level {
         self.set_block(pos, BlockState::AIR, 3 | if moved_by_piston { 64 } else { 0 }, flags::UPDATE_LIMIT)
     }
 
-    /// Level.destroyBlock: drops are entities, out of scope, so `drop` only changes nothing here.
-    pub fn destroy_block(&mut self, pos: BlockPos, _drop: bool, update_limit: i32) -> bool {
+    /// Level.destroyBlock: drops are entities, out of scope, but a hopper must not run after one.
+    pub fn destroy_block(&mut self, pos: BlockPos, drop: bool, update_limit: i32) -> bool {
         let state = self.get_block_state(pos);
         if state.is_air() {
             return false;
         }
+        self.items_dropped |= drop;
         self.set_block(pos, BlockState::AIR, 3, update_limit)
     }
 

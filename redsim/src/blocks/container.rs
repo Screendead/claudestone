@@ -8,7 +8,7 @@
 
 use super::kinds;
 use crate::core::{BlockPos, Direction};
-use crate::level::{Level, ITEM_BUCKET, ITEM_WATER_BUCKET};
+use crate::level::Level;
 use crate::state::BlockState;
 use crate::ticks::TickPriority;
 
@@ -23,37 +23,37 @@ pub fn dispenser_neighbor_changed(level: &mut Level, state: BlockState, pos: Blo
     }
 }
 
-/// DispenserBlock.tick: dispenseFrom.
+/// DispenserBlock.tick: dispenseFrom (DropperBlock's for a dropper).
 pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
-    let Some(be) = level.get_block_entity(pos) else { return };
-    let item = level.be_arena[be].item;
-    if item == 0 {
-        return; // levelEvent 1001 and a game event: nothing a block sees
+    if state.block().name() == "dropper" {
+        return super::inventory::dropper_dispense(level, pos);
     }
+    let Some(be) = level.get_block_entity(pos) else { return };
+    let Some((slot, stack)) = super::inventory::dispenser_slot(level, be) else {
+        return; // levelEvent 1001 and a game event: nothing a block sees
+    };
     let target = pos.relative(state.get_dir("facing"));
     let ts = level.get_block_state(target);
     let roots = ts.is(kinds().mangrove_roots);
     let wet = roots && ts.get_bool("waterlogged");
+    let item = super::inventory::item_name(stack.item);
     let new_item = match item {
-        ITEM_WATER_BUCKET if roots && !wet => {
+        "water_bucket" if stack.count == 1 && roots && !wet => {
             // SimpleWaterloggedBlock.placeLiquid; its fluid tick is not modelled (module comment).
             level.set_block_and_update(target, ts.set_bool("waterlogged", true));
-            ITEM_BUCKET
+            "bucket"
         }
-        ITEM_BUCKET if wet => {
+        "bucket" if stack.count == 1 && wet => {
             // pickupBlock; mangrove roots always survive.
             level.set_block_and_update(target, ts.set_bool("waterlogged", false));
-            ITEM_WATER_BUCKET
+            "water_bucket"
         }
-        _ => unimplemented!("dispensing item {item} into {}", ts.block().name()),
+        _ => unimplemented!("dispensing {} {item} into {}", stack.count, ts.block().name()),
     };
     // setItem: setChanged updates comparators reading the dispenser.
     let be = level.get_block_entity(pos).expect("dispenser block entity");
-    level.be_arena[be].item = new_item;
-    let s = level.get_block_state(pos);
-    if !s.is_air() {
-        level.update_neighbour_for_output_signal(pos, s.block());
-    }
+    let id = super::inventory::item_id(new_item).unwrap();
+    super::inventory::dispenser_set(level, be, slot, super::inventory::Stack { item: id, count: 1 });
 }
 
 pub fn composter_on_place(level: &mut Level, state: BlockState, pos: BlockPos) {
@@ -80,10 +80,12 @@ pub fn bulb_check_and_flip(level: &mut Level, state: BlockState, pos: BlockPos) 
     }
 }
 
-/// getAnalogOutputSignal of the blocks ported here.
-pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, _d: Direction) -> i32 {
+/// getAnalogOutputSignal of the blocks ported here and in inventory.rs.
+pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> i32 {
     let k = kinds();
-    if state.is(k.composter) {
+    if let Some(v) = super::inventory::analog_output(level, state, pos, d) {
+        v
+    } else if state.is(k.composter) {
         state.get_int("level")
     } else if k.copper_bulbs.contains(&state.block()) {
         if level.get_block_state(pos).get_bool("lit") { 15 } else { 0 }

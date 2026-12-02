@@ -29,9 +29,9 @@
 //! the --near fills that passed the most wants before failing (at most 2 per failing want).
 //! One JSON line on stdout.
 
-use redsim::commands::{clone_self, setblock, setblock_with, BlockInput};
+use redsim::commands::{clone_self, setblock, BlockInput};
 use redsim::core::BlockPos;
-use redsim::level::{Level, ITEM_BUCKET, ITEM_WATER_BUCKET};
+use redsim::level::Level;
 use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,8 +43,8 @@ type P = (i32, i32, i32);
 #[derive(Clone)]
 struct Placed {
     input: BlockInput,
-    output: Option<i32>,
-    item: Option<u8>,
+    /// Block-entity NBT, loaded as BlockInput.place loads it.
+    nbt: Option<redsim::nbt::Value>,
     air: bool,
     /// The cell an observer faces, relative to it.
     watches: Option<P>,
@@ -56,18 +56,7 @@ fn parse_placed(s: &str) -> Placed {
         None => (s, None),
     };
     let input = BlockInput::parse(block.trim_start_matches("minecraft:")).unwrap_or_else(|| panic!("unknown block state {block}"));
-    let (mut output, mut item) = (None, None);
-    if let Some(n) = nbt {
-        if let Some(v) = n.strip_prefix("{OutputSignal:").and_then(|r| r.strip_suffix('}')) {
-            output = Some(v.parse().expect("OutputSignal"));
-        } else if n == "{Items:[{Slot:0b,id:\"minecraft:water_bucket\",count:1}]}" {
-            item = Some(ITEM_WATER_BUCKET);
-        } else if n == "{Items:[{Slot:0b,id:\"minecraft:bucket\",count:1}]}" {
-            item = Some(ITEM_BUCKET);
-        } else {
-            panic!("NBT not modelled: {n}");
-        }
-    }
+    let nbt = nbt.map(|n| redsim::nbt::parse(n).unwrap_or_else(|e| panic!("NBT not modelled: {n}: {e}")));
     let name = input.state.block().name().trim_start_matches("minecraft:");
     let air = name == "air";
     let watches = if name == "observer" {
@@ -83,22 +72,17 @@ fn parse_placed(s: &str) -> Placed {
     } else {
         None
     };
-    Placed { input, output, item, air, watches }
+    Placed { input, nbt, air, watches }
 }
 
 fn place(level: &mut Level, p: BlockPos, b: &Placed, strict: bool) {
-    if b.output.is_none() && b.item.is_none() {
-        setblock(level, p, &b.input, strict);
-    } else {
-        let (o, it) = (b.output, b.item);
-        setblock_with(level, p, &b.input, strict, |l, be| {
-            if let Some(o) = o {
-                l.be_arena[be].output = o;
-            }
-            if let Some(i) = it {
-                l.be_arena[be].item = i;
-            }
-        });
+    match &b.nbt {
+        None => {
+            setblock(level, p, &b.input, strict);
+        }
+        Some(v) => {
+            redsim::commands::setblock_nbt(level, p, &b.input, strict, v).unwrap_or_else(|e| panic!("NBT not modelled: {e}"));
+        }
     }
 }
 
