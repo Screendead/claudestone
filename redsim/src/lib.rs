@@ -11,6 +11,7 @@ pub mod level;
 pub mod state;
 pub mod ticks;
 pub mod updater;
+pub mod vibration;
 
 #[cfg(feature = "python")]
 pub mod python;

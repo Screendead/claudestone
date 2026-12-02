@@ -141,6 +141,19 @@ impl Sim {
         if be.removed || !be.state.is(crate::blocks::kinds().comparator) { None } else { Some(be.output) }
     }
 
+    /// A sculk sensor block entity's last_vibration_frequency, or None without one.
+    fn sculk_frequency(&self, p: (i32, i32, i32)) -> Option<i32> {
+        let id = *self.level.block_entities.get(&pos(p))?;
+        let be = &self.level.be_arena[id];
+        if be.removed { None } else { be.sculk.as_ref().map(|d| d.last_frequency) }
+    }
+
+    /// Whether the block's game events are all ported (needed beside a sculk sensor).
+    #[staticmethod]
+    fn events_modelled(state: &str) -> bool {
+        BlockState::parse(state.trim_start_matches("minecraft:")).is_some_and(crate::blocks::events_modelled)
+    }
+
     /// Whether every block in the build's states is ported.
     #[staticmethod]
     fn supported(state: &str) -> bool {
