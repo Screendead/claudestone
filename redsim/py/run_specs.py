@@ -58,7 +58,7 @@ def supported_specs():
             s = fileformat.load(p)
         except Exception:
             continue
-        if s.build.blocks and not s.build.entities and all(redsim.Sim.supported(b) for b in s.build.blocks.values()):
+        if s.build.blocks and not s.build.entities and all(redsim.Sim.supported(b.split("{", 1)[0]) for b in s.build.blocks.values()):
             yield s.name
 
 

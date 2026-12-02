@@ -1,0 +1,26 @@
+{
+ "buckets": {},
+ "cells": 144000,
+ "count": 1000,
+ "frames": 61000,
+ "mismatched": 0,
+ "profile": "containers",
+ "refusals": {
+  "unsupported: simulator refused: not implemented: a dispenser or dropper with more t": 2,
+  "unsupported: simulator refused: not implemented: a furnace given something it cooks": 2,
+  "unsupported: simulator refused: not implemented: dispensing redstone": 1,
+  "unsupported: simulator refused: not implemented: dispensing shears": 1
+ },
+ "refused": 6,
+ "same": 994,
+ "sats": [
+  "dsat5",
+  "dsat6",
+  "dsat1",
+  "dsat2",
+  "dsat3",
+  "dsat4"
+ ],
+ "seed": 301,
+ "server_s": 167.9
+}
