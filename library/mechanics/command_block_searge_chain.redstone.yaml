@@ -1,0 +1,45 @@
+name: command_block_searge_chain
+description: 'Command blocks without commands, read by comparators: an impulse block runs 1 gt after a rising edge and walks its chain the same tick. The built-in command "Searge" succeeds (success count 1, comparator output 1) without running anything; an empty command leaves 0. A conditional chain block runs only if the block behind it has a success count above 0, and the chain goes on past one that did not run. Powered, a command block still reads 0 at a comparator (its analog output wins over its power).'
+traits: [entityless, tick_accurate]
+palette:
+  .: air
+  '=': smooth_stone
+  a: {input: a}
+  b: {input: b}
+  C: 'command_block[facing=south]{Command:"Searge"}'
+  H: 'chain_command_block[facing=south,conditional=true]{Command:"Searge",auto:1b}'
+  E: command_block[facing=south]
+  K: 'chain_command_block[facing=south,conditional=true]{Command:"Searge",auto:1b}'
+  M: 'chain_command_block[facing=south]{Command:"Searge",auto:1b}'
+  1: {name: c1, block: 'comparator[facing=west]'}
+  2: {name: c2, block: 'comparator[facing=west]'}
+  3: {name: c3, block: 'comparator[facing=west]'}
+  4: {name: c4, block: 'comparator[facing=west]'}
+  5: {name: c5, block: 'comparator[facing=west]'}
+layers:
+  0: |
+    ====
+    ====
+    ====
+    ====
+    ====
+    ====
+  1: |
+    aC1.
+    .H2.
+    ....
+    bE3.
+    .K4.
+    .M5.
+tests:
+- name: Searge succeeds once and the conditional chain follows
+  steps:
+  - level: {c1: 0, c2: 0}
+  - drive: {a: 1}
+  - wave: {c1: '000111111', c2: '000111111'}
+  - level: {c1: 1, c2: 1}
+- name: an empty command gives 0, a conditional behind it does not run, the chain goes on
+  steps:
+  - drive: {b: 1}
+  - wave: {c3: '000000000', c4: '000000000', c5: '000111111'}
+  - level: {c3: 0, c4: 0, c5: 1}

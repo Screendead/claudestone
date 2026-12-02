@@ -278,6 +278,11 @@ class SimRig:
 
     def level(self, pos) -> int:
         state = self.build.blocks.get(pos, "")
+        if state and parse_state(state)[0].removeprefix("minecraft:") == "comparator":
+            out = self.sim.comparator_output(self._at(pos))
+            if out is None:
+                raise Unsupported(f"no comparator at {pos} to read")
+            return out
         sig = signal(state) if state else None
         if not sig or sig[1] != "analog":
             raise Unsupported(f"level of {state or 'air'} is not modelled")

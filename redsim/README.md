@@ -45,11 +45,13 @@ run against the real classes).
     jvm/run.sh states target/oracle/states.tsv
     (cd target/reports && java -DbundlerMainClass=net.minecraft.data.Main -jar ../../../server/server.jar --reports --output .)
     python3 tools/gen_states.py
+    python3 tools/gen_tags.py
     taskpolicy -c utility cargo test --release
     PYO3_PYTHON=../.venv/bin/python cargo build --release --features python && cp target/release/libredsim.dylib py/redsim.so
     (cd py && ../../.venv/bin/python run_specs.py --all-supported)   # REDSIM_SERVER_TRACES=<dir> for another checkout's traces
     (cd py && ../../.venv/bin/python run_specs.py --piston-tier)     # mechanics specs with pistons, slime, honey, observers
     (cd py && ../../.venv/bin/python m0_locational.py)
+    ../.venv/bin/python py/oracle_check.py --sat dsatN --profile actuators --seed 1 --chunks 8   # vs the server, from the repo root
 
 ## Status (2026-12-01)
 - JVM order test: 99,986 of 10^5 random add/remove sequences identical; 14 refused at a treeify.
@@ -64,5 +66,11 @@ run against the real classes).
   one check for a dropped item entity). The nine resolver checks pass as cargo tests.
 - Dispensers, roots, composters and copper bulbs: a private piston door built with them, run
   on the probe's schedule, matched dsat6 on every cell of its box on all 160 ticks (2026-12-01).
+- Actuators (2026-12-02): nine mechanics specs (door, fence gate, bell, heads and note
+  instruments, big dripleaf, command blocks, waxed bulbs, TNT, inert block-entity blocks), 24
+  tests, run on dsat5 at mechanics_5: 23 match every frame, 1 refused by design (TNT priming).
+  Differential harness (`py/oracle_check.py`, profile `actuators`): 4,000 random planar cases
+  (seeds 1 and 2, 8 x 250 each) matched the server on every captured cell of 244,000 frames,
+  none refused (`oracle/results/redsim_actuators_*`).
 - Whole library (`--all-supported`): 979 tests agree, none disagree; 614 of them match every
   frame and 365 have a server trace older than their spec, so only their verdict is compared.

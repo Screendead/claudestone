@@ -8,6 +8,7 @@
 //! Where an entity would come into being or a level random be read, the port refuses
 //! (`unimplemented!`), never guesses: TNT being primed, a creaking heart waking.
 
+use super::shape::{face_sturdy, Support};
 use super::{kind, kinds, Kind};
 use crate::core::{BlockPos, Direction};
 use crate::level::{flags, Level};
@@ -70,7 +71,7 @@ fn clockwise(d: Direction) -> Direction {
 
 fn door_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let below = level.get_block_state(pos.below());
-    if state.get("half") == Some("lower") { below.is_face_sturdy(Direction::Up) } else { below.is(state.block()) }
+    if state.get("half") == Some("lower") { face_sturdy(level, pos.below(), below, Direction::Up, Support::Full) } else { below.is(state.block()) }
 }
 
 pub fn door_update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Direction, neighbor_state: BlockState) -> BlockState {
@@ -128,12 +129,13 @@ fn bell_support(state: BlockState) -> Direction {
 
 fn bell_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let d = bell_support(state);
-    let n = level.get_block_state(pos.relative(d));
+    let np = pos.relative(d);
+    let n = level.get_block_state(np);
     if d == Direction::Up {
         // Block.canSupportCenter(level, above, DOWN)
-        !is(&tag().unstable_bottom_center, n) && n.is_face_sturdy_center(Direction::Down)
+        !is(&tag().unstable_bottom_center, n) && face_sturdy(level, np, n, Direction::Down, Support::Center)
     } else {
-        n.is_face_sturdy(d.opposite())
+        face_sturdy(level, np, n, d.opposite(), Support::Full)
     }
 }
 
@@ -144,11 +146,12 @@ pub fn bell_update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d:
         return BlockState::AIR;
     }
     let facing = state.get_dir("facing");
+    let np = pos.relative(d);
     if same_axis(d, facing) {
-        if attachment == "double_wall" && !neighbor_state.is_face_sturdy(d) {
+        if attachment == "double_wall" && !face_sturdy(level, np, neighbor_state, d, Support::Full) {
             return state.set("attachment", "single_wall").set("facing", d.opposite().name());
         }
-        if attachment == "single_wall" && support.opposite() == d && neighbor_state.is_face_sturdy(facing) {
+        if attachment == "single_wall" && support.opposite() == d && face_sturdy(level, np, neighbor_state, facing, Support::Full) {
             return state.set("attachment", "double_wall");
         }
     }

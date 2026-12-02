@@ -6,7 +6,7 @@ Combinations of these where one block does several jobs are in `docs/PATTERNS.md
 
 Conventions: `gt` is a game tick; `+N` means N gt after the stimulus. "Strong" power is hard power from a block driven by a repeater, torch, etc.; "weak" power is what dust or a comparator gives a block it points into. Statements marked "inferred" or "not tested" in an entry were not proven; treat them as leads only. Unless an entry says otherwise, measurements were made by command-placed blocks, so player-only interactions (right-click, shearing, page turns) are usually not covered.
 
-Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; then Build ideas.
+Contents: 1 Dust shape and connection; 2 Power delivery and through-block reads; 3 Comparators; 4 Repeaters, locking, tick priority; 5 Torches and lamps; 6 Observers; 7 Pistons; 8 Quasi-connectivity, crafter, copper bulb; 9 Hoppers and containers; 10 Comparator-readable blocks and analog sources; 11 Sculk and vibrations; 12 Entity inputs and projectiles; 13 Tripwire and falling blocks; 14 Rails and minecarts; 15 Environmental and 26.x; 16 Doors, gates, bells, heads and other actuators; then Build ideas.
 
 ---
 
@@ -767,6 +767,55 @@ Control: the same stone one cell past the head leaves the piston extended.
 **Verdict:** differs
 **Behaviour:** A cube summoned with body-equipment TNT has fuse -1 unprimed. A redstone block beside the block containing its feet primes it with fuse 118..120, counting down 1 per tick. A redstone block one block further away does nothing. A Size 3 cube primes from a redstone block under its feet. A small cube on a comparator that outputs (reading a cake) primes; the same comparator with no output does not. A TNT cube on a stone pressure plate primes itself from the plate its own weight presses. A cube holding stone keeps the plate powered for 200 ticks and does not move. Damage: 100 player_attack is applied (the damage command succeeds) but leaves Health unchanged (kills a cube with no block); fire damage primes at exactly 120 while the damage command fails ("Target is invulnerable": hurt returns false); explosion damage primes at 15..44. With `tnt_explodes` false, redstone cannot prime it. Bytecode: the check is getBestOwnOrNeighbourSignal(BlockPos.containing(position())), the feet block; the comparator case is deliberate code. A Size 3 cube's top sits between 2.8 and 2.99 blocks up, so its centre is in the feet block while resting; centre and feet differ only for a falling or bouncing cube. Priming is the same for Size 0 and 3. Differs from the claim in the feet-block detail (feet, not hitbox centre).
 **Use:** A movable, blast-proof charge. Push it so its feet block is next to a signal or onto an outputting component and it fires with a fixed 120 tick fuse (blasts give a random 15-44). It cannot rest on a stone plate as a weight while holding TNT (it primes itself); a cube holding a non-explosive block such as stone is a permanent plate weight.
+
+## 16. Doors, gates, bells, heads and other actuators
+
+All of these are ported in redsim and match the server frame for frame (Docker satellite, 2026-12-02).
+
+### door_halves_power_and_pop
+**Verdict:** confirmed
+**Behaviour:** Iron, waxed copper and wooden doors act alike under power. A redstone block beside the upper half opens both halves in the same tick: the half that hears it sets itself with flag 2 (no neighbour updates), and the other half copies its whole state on the shape update. An observer beside the lower half pulses at +2..+3 on each edge. A piston pushing into the lower half destroys it, and the upper half pops on its shape update from the moving block. Removing the floor under the lower half pops both halves. A door ignores neighbour updates sent by its own block type: beside a redstone block set with `strict`, setting an oak door half next to an oak door leaves it shut, while setting stone above it opens it (powered=true, open=true).
+**Use:** A door is a two-cell observer target and a power indicator. It does not conduct. A door next to a stale power source stays stale through same-type updates, so test its state after any update pass.
+
+### fence_gate_power_and_in_wall
+**Verdict:** confirmed
+**Behaviour:** A fence gate behaves like a trapdoor under power. A delay-1 repeater opens it at +2 (the repeater's tick) and closes it the same way. An observer on it pulses at +4..+5. A piston behind it never extends, so it passes no power. Pushed by a sticky piston beside a redstone block, it opens as it lands; onto an unpowered cell it lands closed. `in_wall` is recomputed only by shape updates along the gate's own line (the axis clockwise of its facing). A gate set with in_wall=true keeps it when a block is set in front of it and loses it when a non-wall block is set beside it.
+**Use:** A pushable, non-conducting open/closed indicator for observers. Walls are not ported in redsim yet, so `in_wall=true` beside a wall is server-proven only through this rule.
+
+### bell_ring_and_support
+**Verdict:** confirmed
+**Behaviour:** A bell takes powered=true from neighbour power with flag 3 and rings on the rising edge (a block event its block entity takes). An observer beside it pulses at +2..+3 on each edge. A ceiling bell drops when the block above it goes, and also drops when a fence gate is set above it (fence gates are in `unstable_bottom_center`). A double-wall bell that loses one wall becomes a single-wall bell facing the other wall. It turns double again when the wall comes back. A piston destroys a bell it pushes. Found by the differential harness: a single-wall bell becomes double-wall when a retracting piston base (a moving block whose collision shape fills that face) appears on its free side.
+**Use:** An observer-visible power indicator that never conducts. A bell's support follows moving blocks' real collision shapes, so a piston line beside a wall bell can change its attachment.
+
+### heads_powered_and_note_instruments
+**Verdict:** differs
+**Behaviour:** Heads and skulls, floor and wall, take powered from neighbour power with flag 2, so an observer beside one pulses at +2..+3 on each edge. The dragon and piglin animation runs on the client only. A floor head on a note block sets its instrument: zombie, skeleton, creeper, dragon, wither_skeleton, piglin, or custom_head for a player head. This wins over the block below. Removing the head gives the instrument of the block below again (smooth stone basedrum, glass hat). A wall head above a note block does nothing: wall heads carry the default harp instrument, which does not work above a note block. This differs from the claim that any head sets the instrument.
+**Use:** Heads are observer-visible power indicators that pop when pushed. For a mob-sound note block, use a floor head.
+
+### big_dripleaf_power_and_stems
+**Verdict:** confirmed
+**Behaviour:** Without entities, a big dripleaf's tilt never moves on its own: a placed tilt=partial stays for 40 gt and more. Any neighbour update while it is powered sets tilt=none with flag 2 (observer +2..+3). A leaf needs a dripleaf, a stem or soil (`supports_big_dripleaf`) below it, and pops at once without one. A leaf set on a leaf turns the lower one into a stem facing the same way. A stem that loses its leaf schedules a tick and breaks 1 gt later.
+**Use:** A 1 gt delayed break (stem without leaf), and a power-reset flag that an observer can watch.
+
+### command_block_searge_chain
+**Verdict:** confirmed
+**Behaviour:** These command blocks have no commands and are read by comparators. An impulse block runs 1 gt after a rising edge and walks its chain in the same tick (comparators reading it step at +3). The built-in command `Searge` succeeds (success count 1, comparator 1) without running anything. An empty command leaves 0. A conditional chain block runs only if the block behind it has a success count above 0, and the chain carries on past one that did not run.
+**Use:** A command-free way to test chain and conditional timing. A command block's analog output wins over its power, so a comparator reads its success count only.
+
+### copper_bulb_waxed_stages
+**Verdict:** confirmed
+**Behaviour:** All four waxed copper bulbs (copper, exposed, weathered, oxidized) toggle alike. lit flips on each rising edge of neighbour power, in the tick the power arrives. A falling edge changes only powered. A comparator reads 15 from a lit bulb (at +2) and 0 from an unlit one. Only the light level differs between stages.
+**Use:** Any waxed stage serves as the T flip-flop; pick by light level.
+
+### tnt_primes_on_power
+**Verdict:** confirmed
+**Behaviour:** Unpowered TNT is a plain, pushable non-conductor: a piston moves it like stone. A redstone block set beside it primes it at once, leaving air in the same tick (with `tnt_explodes` on, a primed TNT entity takes its place). redsim ports the first case and refuses the second, because primed TNT is an entity.
+**Use:** TNT can ride a piston line unprimed. Keep power off its path.
+
+### block_entity_blocks_conduct_inert
+**Verdict:** confirmed
+**Behaviour:** Dry potent sulfur, unlit redstone ore and an uprooted creaking heart are conductors: a repeater into one lights a lamp beside it. A waxed copper grate is not a conductor. Redstone ore stays unlit under power, because only players and entities light it. A comparator reading a strongly powered creaking heart gives 0, because its analog output wins over its power. Potent sulfur and creaking hearts have block entities, so a piston cannot move them. It moves the ore and the grate.
+**Use:** Immovable conductors that need no obsidian (potent sulfur, creaking heart). A grate is a see-through non-conductor.
 
 ---
 

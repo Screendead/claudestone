@@ -1,0 +1,19 @@
+{
+ "profile": "actuators",
+ "seed": 1,
+ "chunks": [
+  0,
+  8
+ ],
+ "per": 250,
+ "sat": "dsat5",
+ "seconds": 110,
+ "cases": 2000,
+ "same": 2000,
+ "differ": 0,
+ "skipped": {},
+ "compared_frames": 122000,
+ "buckets": {},
+ "mismatches": {},
+ "refusals": []
+}

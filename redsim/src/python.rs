@@ -103,6 +103,14 @@ impl Sim {
         out
     }
 
+    /// A state with every property spelled out (unlisted ones at the default's values).
+    #[staticmethod]
+    fn full_state(state: &str) -> PyResult<String> {
+        BlockState::parse(state.trim_start_matches("minecraft:"))
+            .map(|s| s.to_string_full())
+            .ok_or_else(|| PyValueError::new_err(format!("unknown block state {state}")))
+    }
+
     /// The full state string of a state id from `region`.
     #[staticmethod]
     fn state_name(id: u16) -> String {
@@ -115,6 +123,13 @@ impl Sim {
             .ok_or_else(|| PyValueError::new_err(format!("unknown block predicate {predicate}")))?;
         let s = self.level.get_block_state(pos(p));
         Ok(s.block() == b.state.block() && b.defined.iter().all(|(k, v)| s.get(k) == Some(v.as_str())))
+    }
+
+    /// A comparator's block-entity OutputSignal, or None where no comparator stands.
+    fn comparator_output(&self, p: (i32, i32, i32)) -> Option<i32> {
+        let id = *self.level.block_entities.get(&pos(p))?;
+        let be = &self.level.be_arena[id];
+        (!be.removed && be.state.is(crate::blocks::kinds().comparator)).then_some(be.output)
     }
 
     /// A moving piston block entity's saved `progress` (its progressO), or None without one.
