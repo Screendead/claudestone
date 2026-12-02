@@ -312,6 +312,18 @@ pub fn hook_affect_neighbors_after_removal(level: &mut Level, state: BlockState,
     }
 }
 
+// --- AmethystClusterBlock (buds and clusters) ---
+
+/// canSurvive: the block it grows from is sturdy (FULL) on the face it grows out of.
+pub fn cluster_update_shape(level: &Level, state: BlockState, pos: BlockPos, d: Direction) -> BlockState {
+    let f = state.get_dir("facing");
+    if d != f.opposite() {
+        return state;
+    }
+    let p = pos.relative(f.opposite());
+    if face_sturdy(level, p, level.get_block_state(p), f, Support::Full) { state } else { BlockState::AIR }
+}
+
 // --- TripWireBlock ---
 
 fn wire_connects_to(state: BlockState, d: Direction) -> bool {

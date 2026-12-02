@@ -1,0 +1,53 @@
+name: amethyst_cluster_pops_off_support
+description: An amethyst bud or cluster stays only while the block it grows out of is sturdy on that face. Setting that block to air pops it at once, whichever way it grows; one set on a bottom slab drops when the slab is updated; a piston head breaks one in its way.
+traits: [compact, entityless]
+palette:
+  .: air
+  '=': smooth_stone
+  S: stone
+  U: 'amethyst_cluster[facing=up]'
+  E: 'amethyst_cluster[facing=east]'
+  D: 'large_amethyst_bud[facing=down]'
+  s: 'smooth_stone_slab[type=bottom]'
+  i: {input: push}
+  P: {name: piston, block: 'piston[facing=east]'}
+  M: 'small_amethyst_bud[facing=up]'
+layers:
+  0: |
+    ==============
+    ==============
+    ==============
+  1: |
+    ..............
+    .SE..D..s.iPM.
+    ..............
+  2: |
+    ..............
+    .U...S........
+    ..............
+tests:
+- name: buds and clusters stay while their blocks stand
+  steps:
+  - check: if block ~1 ~2 ~1 amethyst_cluster
+  - check: if block ~2 ~1 ~1 amethyst_cluster
+  - check: if block ~5 ~1 ~1 large_amethyst_bud
+  - check: if block ~12 ~1 ~1 small_amethyst_bud
+- name: setting the block to air pops what grows on it
+  steps:
+  - run: setblock ~1 ~1 ~1 air
+  - check: if block ~1 ~2 ~1 air
+  - check: if block ~2 ~1 ~1 air
+  - run: setblock ~5 ~2 ~1 air
+  - check: if block ~5 ~1 ~1 air
+- name: a cluster set on a bottom slab drops when the slab is updated
+  steps:
+  - run: setblock ~8 ~2 ~1 amethyst_cluster[facing=up]
+  - check: if block ~8 ~2 ~1 amethyst_cluster
+  - run: clone ~8 ~1 ~1 ~8 ~1 ~1 ~8 ~1 ~1 replace force
+  - check: if block ~8 ~2 ~1 air
+- name: a piston head breaks a bud in its way
+  steps:
+  - drive: {push: 1}
+  - wait: 3
+  - expect: {piston: 1}
+  - check: if block ~12 ~1 ~1 piston_head

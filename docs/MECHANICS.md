@@ -659,13 +659,18 @@ Control: the same stone one cell past the head leaves the piston extended.
 
 ### sculk_hears_block_events
 **Verdict:** confirmed
-**Behaviour:** A sculk sensor 3 blocks from a piston turns active with power 10 three ticks after the piston extends, and the comparator reading it gives 10 two ticks later (piston extend is frequency 10); the piston retracting is heard as 9. A lever popped by setting its support to air is heard as a block destroyed (12). Cutting a string between two hooks by command is heard as 10 (the hooks' activation); with the hooks equally far from the sensor, it takes the first. The build's placement itself activates the sensor at power 4, 6 ticks in: by its distance (about 6 blocks) the hooks attaching (inferred, not isolated). A sensor in its cooldown (from 30 ticks after activation, for 10 ticks) ignores a piston retracting and is inactive with power 0 afterwards.
+**Behaviour:** A sculk sensor 3 blocks from a piston turns active with power 10 three ticks after the piston extends, and the comparator reading it gives 10 two ticks later (piston extend is frequency 10); the piston retracting is heard as 9. A lever popped by setting its support to air is heard as a block destroyed (12). Cutting a string between two hooks by command is heard as 10 (the hooks' activation). The build's placement itself activates the sensor at power 4, 6 ticks in: by its distance (about 6 blocks) the hooks attaching (inferred, not isolated). A sensor in its cooldown (from 30 ticks after activation, for 10 ticks) ignores a piston retracting and is inactive with power 0 afterwards.
 **Use:** Pistons, popped blocks and tripwire hooks are wireless transmitters with known frequencies; the frequency reaches a comparator 2 ticks after the sensor's power.
 
 ### sculk_shrieker_block_side
 **Verdict:** confirmed
 **Behaviour:** With no player in reach, a sculk shrieker does nothing a block can see: set `shrieking=true` by command it is still shrieking 100 gt later (no tick is scheduled), dust beside it reads 0, and a piston facing it does not extend (its block entity makes it immovable), so a sensor 3 blocks away stays inactive.
 **Use:** In an entity-free build a shrieker is an immovable, inert block.
+
+### amethyst_cluster_pops_off_support
+**Verdict:** confirmed
+**Behaviour:** An amethyst cluster or bud (small, large) stays while the block it grows out of is sturdy on that face, whether it grows up, sideways or down. Setting that block to air pops every one on it at once. A cluster set by command on a bottom slab is placed, and drops as soon as the slab is cloned onto itself. A piston head extending into a bud breaks it.
+**Use:** Buds are pistons' breakable blocks that need a full face; an amethyst block itself is plain until a sculk sensor beside it resonates.
 
 ### sculk_detects_ice_melt
 **Verdict:** confirmed

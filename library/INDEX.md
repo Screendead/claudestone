@@ -429,6 +429,7 @@ to up (9,2,7) |
 
 | variant | size | volume | blocks | delay | traits | summary |
 |---|---|---|---|---|---|---|
+| amethyst_cluster_pops_off_support | 14x3x3 | 126 | 50 | - | compact, entityless | An amethyst bud or cluster stays only while the block it grows out of is sturdy on that face |
 | amethyst_resonance_relay | 21x2x9 | 378 | 30 | - | flat, pistonless, entityless, survival_friendly, tick_accurate | An amethyst block beside an activating sculk sensor re-emits the same frequency (10 from a note block, 9 from a closing trapdoor) from its own position the same tick, reaching a calibrated sensor 13 blocks further on; stone there relays nothing; use: multi-hop frequency-keeping wireless |
 | armor_stand_presses_stone_plate | 9x3x1 | 27 | 17 | - | compact, piston_based | A summoned armor stand presses a stone plate (a Marker one does not; items press oak but not stone), and a piston can shove it off: a killable, pushable weight |
 | arrow_holds_wooden_button | 5x4x1 | 20 | 11 | - | compact, pistonless, lightless | A dispensed arrow stuck in an oak button holds it pressed until the arrow is gone (released at the next 30 gt recheck); a stone button ignores it |

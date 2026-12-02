@@ -74,6 +74,8 @@ pub enum Kind {
     SculkSensor,
     /// The sculk shrieker: its listener answers only players, so with no entities it does nothing.
     Shrieker,
+    /// Amethyst buds and clusters: they pop when the block they grow from goes.
+    AmethystCluster,
     /// Present in the game with behaviour not ported yet: refused by `supported`.
     Unported,
 }
@@ -179,6 +181,8 @@ pub fn kinds() -> &'static Kinds {
                 kind[x] = Kind::Door; // supported() refuses the randomly ticking ones
             } else if name.ends_with("_fence_gate") {
                 kind[x] = Kind::FenceGate;
+            } else if name.ends_with("amethyst_bud") || name == "amethyst_cluster" {
+                kind[x] = Kind::AmethystCluster;
             } else if name.ends_with("_button") {
                 kind[x] = Kind::Button;
             } else if name.ends_with("_pressure_plate") {
@@ -250,7 +254,7 @@ pub fn events_modelled(state: BlockState) -> bool {
         kind(state),
         Plain | RedstoneWire | RedstoneBlock | Piston | StickyPiston | MovingPiston | PistonHead | Diode | Observer | Leaves
             | Trapdoor | Torch | Lamp | NoteBlock | Dispenser | Composter | CopperBulb | Roots | Log | Lever | Button
-            | PressurePlate | Target | LightningRod | TripwireHook | Tripwire | SculkSensor | Shrieker
+            | PressurePlate | Target | LightningRod | TripwireHook | Tripwire | SculkSensor | Shrieker | AmethystCluster
     )
 }
 
@@ -349,6 +353,7 @@ pub fn update_shape(level: &mut Level, state: BlockState, pos: BlockPos, d: Dire
         Kind::PressurePlate => inputs::plate_update_shape(level, state, pos, d),
         Kind::TripwireHook => inputs::hook_update_shape(level, state, pos, d),
         Kind::Tripwire => inputs::string_update_shape(state, d, neighbor_state),
+        Kind::AmethystCluster => inputs::cluster_update_shape(level, state, pos, d),
         _ => state,
     }
 }
@@ -428,6 +433,7 @@ pub fn tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         Kind::Tripwire => inputs::string_tick(level, pos),
         Kind::Lever => {}
         Kind::SculkSensor => crate::vibration::sensor_tick(level, state, pos),
+        Kind::AmethystCluster => {}
         Kind::Shrieker => unimplemented!("a shrieker's tick (scheduled only by a shriek a player causes)"),
         Kind::Plain | Kind::RedstoneWire | Kind::RedstoneBlock | Kind::Piston | Kind::StickyPiston | Kind::MovingPiston | Kind::PistonHead | Kind::Trapdoor | Kind::Log | Kind::NoteBlock => {}
         Kind::Unported => unimplemented!("scheduled tick of {}", state.block().name()),
