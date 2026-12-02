@@ -3,8 +3,11 @@
   python -m scripts.compose case SPEC OUT [--half N]      a door spec's mechanism cells as slots (refill, replay)
   python -m scripts.compose box W H --door x,y,w,h --reader x,y OUT [--open N --close N --half N]
       an empty W x H plane with the doorway's blocks and the input observer placed, every other cell a slot
-  python -m scripts.compose spec PICTURE_OR_CASE "x,y,z=STATE;..." NAME > NAME.redstone.yaml
+  python -m scripts.compose spec CASE "x,y,z=STATE;..." NAME > NAME.redstone.yaml
       the box case with an answer filled in, as a door spec (tools.plane_door's picture underneath)
+  python -m scripts.compose sweep DIR --areas LO HI [--door WxH] [--nodes N] [--seconds S]
+      every box of those areas, doorway place and input place (mirror images once), as cases in DIR with a
+      run.sh for scripts.remote_run: one single-threaded search a CPU, one line a case
 
 docs/research/door_compose.md says what the searcher does.
 """
@@ -62,23 +65,57 @@ def spec_text(pic):
     return out.getvalue()
 
 
-def cmd_box(a):
-    door = tuple(map(int, a.door.split(",")))
-    reader = tuple(map(int, a.reader.split(",")))
+def box_case(out, w, h, door, reader, open_, close, half):
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "door" / "box.redstone.yaml"
         path.parent.mkdir()
-        path.write_text(spec_text(picture(a.w, a.h, door, reader)))
+        path.write_text(spec_text(picture(w, h, door, reader)))
         spec = fileformat.load(path)
     y0 = 1
     fixed = set(spec.build.blocks)
-    slots = [(x, y + y0, 1) for y in range(a.h) for x in range(a.w) if (x, y + y0, 1) not in fixed]
-    case_mod.write_case(spec, Path(a.out), slots, PLANE, cycles=2, half=a.half)
-    rx, ry = reader
-    with open(a.out, "a") as f:
-        f.write(f"goal door {a.open} {a.close}\nbox 0 {a.w - 1} {y0} {a.h - 1 + y0} 1 1\nvolatile {rx} {ry + y0} 2\n")
-        f.write(f"# picture {a.w} {a.h} {a.door} {a.reader}\n")
-    print(f"{a.out}: {len(slots)} slots")
+    slots = [(x, y + y0, 1) for y in range(h) for x in range(w) if (x, y + y0, 1) not in fixed]
+    case_mod.write_case(spec, Path(out), slots, PLANE, cycles=2, half=half)
+    with open(out, "a") as f:
+        f.write(f"goal door {open_} {close}\nbox 0 {w - 1} {y0} {h - 1 + y0} 1 1\nvolatile {reader[0]} {reader[1] + y0} 2\n")
+        f.write(f"# picture {w} {h} {','.join(map(str, door))} {reader[0]},{reader[1]}\n")
+    return len(slots)
+
+
+def cmd_box(a):
+    n = box_case(a.out, a.w, a.h, tuple(map(int, a.door.split(","))), tuple(map(int, a.reader.split(","))), a.open, a.close, a.half)
+    print(f"{a.out}: {n} slots")
+
+
+def cmd_sweep(a):
+    out = Path(a.dir)
+    out.mkdir(parents=True, exist_ok=True)
+    dw, dh = map(int, a.door.split("x"))
+    names = []
+    for area in range(a.areas[0], a.areas[1] + 1):
+        for w in range(dw, area + 1):
+            h, rest = divmod(area, w)
+            if rest or h < dh:
+                continue
+            for dx in range(w - dw + 1):
+                for dy in range(h - dh + 1):
+                    # The hallway's walls stand on the ring round the doorway: the input's repeater may not stand in or on one.
+                    ring = ({(x, y) for x in range(dx, dx + dw) for y in (dy - 1, dy + dh)}
+                            | {(x, y) for x in (dx - 1, dx + dw) for y in range(dy, dy + dh)})
+                    door = {(x, y) for x in range(dx, dx + dw) for y in range(dy, dy + dh)}
+                    for rx in range(w):
+                        for ry in range(h):
+                            if (rx, ry) in ring | door or (rx, ry - 1) in ring:
+                                continue
+                            if (w - dw - dx, w - 1 - rx) < (dx, rx):
+                                continue
+                            name = f"a{area:02d}_{w}x{h}_d{dx}.{dy}_r{rx}.{ry}"
+                            box_case(out / f"{name}.case", w, h, (dx, dy, dw, dh), (rx, ry), a.open, a.close, a.half)
+                            names.append(name)
+    (out / "cases.txt").write_text("\n".join(names) + "\n")
+    (out / "run.sh").write_text(
+        "#!/bin/sh\n# One search a CPU; a line a case. $1: CPUs.\ncd \"$(dirname \"$0\")\"\nchmod +x compose\n"
+        f"xargs -P ${{1:-6}} -I@ sh -c 'echo \"@ $(timeout {a.seconds} ./compose @.case --free --plan --threads 1 --nodes {a.nodes} --quiet 2>/dev/null || echo timeout)\"' < cases.txt\n")
+    print(f"{out}: {len(names)} cases")
 
 
 def cmd_spec(a):
@@ -113,8 +150,17 @@ def main():
     s.add_argument("case")
     s.add_argument("answer")
     s.add_argument("name")
+    w = sub.add_parser("sweep")
+    w.add_argument("dir")
+    w.add_argument("--areas", type=int, nargs=2, required=True)
+    w.add_argument("--door", default="2x2")
+    w.add_argument("--open", type=int, default=20)
+    w.add_argument("--close", type=int, default=20)
+    w.add_argument("--half", type=int, default=30)
+    w.add_argument("--nodes", type=int, default=25)
+    w.add_argument("--seconds", type=int, default=300)
     a = ap.parse_args()
-    {"case": cmd_case, "box": cmd_box, "spec": cmd_spec}[a.cmd](a)
+    {"case": cmd_case, "box": cmd_box, "spec": cmd_spec, "sweep": cmd_sweep}[a.cmd](a)
 
 
 if __name__ == "__main__":
