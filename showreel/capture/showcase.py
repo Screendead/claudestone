@@ -52,7 +52,15 @@ ENTRIES = [
 
 
 def load(e: Entry):
-    return fileformat.load(DATA / f"{e.file}.redstone.yaml")
+    """The build without what only hides it: a door's hallway ring and the extender's floor."""
+    spec = fileformat.load(DATA / f"{e.file}.redstone.yaml")
+    surface = {f"minecraft:{m}" for m in (spec.door or {}).get("surface", [])}
+    fixtures = set(spec.fixtures)
+    spec.build.blocks = {c: s for c, s in spec.build.blocks.items()
+                         if s.split("[")[0] not in surface
+                         and not (c in fixtures and s.startswith("minecraft:quartz_block"))}
+    spec.fixtures = type(spec.fixtures)(c for c in spec.fixtures if c in spec.build.blocks)
+    return spec
 
 
 def layout() -> list[tuple[Entry, object, tuple]]:
