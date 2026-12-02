@@ -3,8 +3,8 @@
 //! WeightedPressurePlateBlock, TargetBlock, LightningRodBlock, TripWireHookBlock and TripWireBlock.
 //!
 //! No entities exist here, so every entity query (arrows on a button, mobs on a plate, anything in
-//! a string) finds none; sounds, particles and game events have no block-side effect while no
-//! vibration listener is ported (SimRig refuses sculk sensors).
+//! a string) finds none. Of the game events, only the hook's reach a block here (a sculk
+//! sensor): the lever's, button's, plate's, target's and rod's come from players and entities.
 
 use super::kinds;
 use super::shape::{face_sturdy, Support};
@@ -208,6 +208,7 @@ pub fn hook_calculate_state(
     let k = kinds();
     let Some(direction) = state.get("facing").and_then(Direction::by_name) else { return };
     let was_attached = state.get("attached") == Some("true");
+    let was_powered = state.get("powered") == Some("true");
     let block = state.block();
     let mut attached = !being_destroyed;
     let mut powered = false;
@@ -251,7 +252,9 @@ pub fn hook_calculate_state(
             hook_on_removed(level, new_state, pos);
             return;
         }
+        hook_emit_state(level, test, attached, powered, was_attached, was_powered);
     }
+    hook_emit_state(level, pos, attached, powered, was_attached, was_powered);
     if !being_destroyed {
         level.set_block_and_update(pos, new_state.set("facing", direction.name()));
         if can_update {
@@ -269,6 +272,23 @@ pub fn hook_calculate_state(
             }
         }
     }
+}
+
+/// TripWireHookBlock.emitState: its sounds, and the game event a sculk sensor hears.
+fn hook_emit_state(level: &mut Level, pos: BlockPos, attached: bool, powered: bool, was_attached: bool, was_powered: bool) {
+    use crate::vibration::{game_event, Ev};
+    let event = if powered && !was_powered {
+        Ev::BlockActivate
+    } else if !powered && was_powered {
+        Ev::BlockDeactivate
+    } else if attached && !was_attached {
+        Ev::BlockAttach
+    } else if !attached && was_attached {
+        Ev::BlockDetach
+    } else {
+        return;
+    };
+    game_event(level, event, pos, None);
 }
 
 pub fn hook_tick(level: &mut Level, state: BlockState, pos: BlockPos) {

@@ -28,7 +28,9 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     let Some(be) = level.get_block_entity(pos) else { return };
     let item = level.be_arena[be].item;
     if item == 0 {
-        return; // levelEvent 1001 and a game event: nothing a block sees
+        let s = level.be_arena[be].state;
+        crate::vibration::game_event(level, crate::vibration::Ev::BlockActivate, pos, Some(s));
+        return;
     }
     let target = pos.relative(state.get_dir("facing"));
     let ts = level.get_block_state(target);
@@ -38,11 +40,13 @@ pub fn dispenser_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
         ITEM_WATER_BUCKET if roots && !wet => {
             // SimpleWaterloggedBlock.placeLiquid; its fluid tick is not modelled (module comment).
             level.set_block_and_update(target, ts.set_bool("waterlogged", true));
+            crate::vibration::game_event(level, crate::vibration::Ev::FluidPlace, target, None);
             ITEM_BUCKET
         }
         ITEM_BUCKET if wet => {
             // pickupBlock; mangrove roots always survive.
             level.set_block_and_update(target, ts.set_bool("waterlogged", false));
+            crate::vibration::game_event(level, crate::vibration::Ev::FluidPickup, target, None);
             ITEM_WATER_BUCKET
         }
         _ => unimplemented!("dispensing item {item} into {}", ts.block().name()),
@@ -87,6 +91,8 @@ pub fn analog_output(level: &Level, state: BlockState, pos: BlockPos, _d: Direct
         state.get_int("level")
     } else if k.copper_bulbs.contains(&state.block()) {
         if level.get_block_state(pos).get_bool("lit") { 15 } else { 0 }
+    } else if crate::vibration::is_sensor(state) {
+        crate::vibration::sensor_analog_output(level, state, pos)
     } else {
         unimplemented!("analog output of {}", state.block().name())
     }

@@ -2,7 +2,9 @@
 
 The `inputs` profile adds levers, buttons, pressure plates, lightning rods and tripwire lines,
 and inputs that flip them by setblock as Rig.use does. A tripwire hook scans 41 cells along its
-row, so its cases stand STRIDE slots (45 cells) apart along that row.
+row, so its cases stand STRIDE slots (45 cells) apart along that row. The `sculk` profile adds
+sculk sensors, calibrated sensors, amethyst and wool to it; a calibrated sensor hears 16 blocks,
+so its cases also stand 30 cells apart vertically and 24 across.
 
 A wall along x and a wall along z are different tests: neighbour updates go west, east,
 down, up, north, south. Every piston, observer and diode faces within the plane, so a case's
@@ -27,6 +29,7 @@ PAYLOADS = {"full": ["stone", "slime_block", "honey_block", "redstone_block", "o
                      "obsidian", "redstone_lamp", "oak_leaves[persistent=true]"],
             "basic": ["stone", "cobblestone", "redstone_block", "glass", "obsidian"]}
 SOLIDS["inputs"], PAYLOADS["inputs"] = SOLIDS["full"], PAYLOADS["full"]
+SOLIDS["sculk"], PAYLOADS["sculk"] = SOLIDS["full"] + ["white_wool", "amethyst_block"], PAYLOADS["full"] + ["white_wool"]
 PULSES = (1, 2, 3, 4, 6, 10, 20)
 WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "cherry", "dark_oak", "pale_oak", "mangrove", "poplar", "bamboo",
          "crimson", "warped"]
@@ -34,7 +37,9 @@ BUTTONS = [f"{w}_button" for w in ["stone", "polished_blackstone", *WOODS]]
 PLATES = [f"{w}_pressure_plate" for w in ["stone", "polished_blackstone", *WOODS, "light_weighted", "heavy_weighted"]]
 RODS = ["waxed_lightning_rod", "waxed_exposed_lightning_rod", "waxed_weathered_lightning_rod", "waxed_oxidized_lightning_rod",
         "oxidized_lightning_rod"]
-STRIDE = {"inputs": 3}
+FAMILY = ("inputs", "sculk")
+# Slots skipped between cases: along the wall, up, across.
+STRIDE = {"inputs": (3, 1, 1), "sculk": (3, 2, 3)}
 
 
 class Plane:
@@ -109,6 +114,22 @@ class Plane:
 
     def solid(self, a: int, b: int) -> bool:
         return self.cells.get((a, b), "").split("[")[0] in SOLIDS["full"] or self.cells.get((a, b)) == "target"
+
+    def sensors(self) -> None:
+        """Sculk sensors and calibrated sensors (facing along the wall), some beside amethyst."""
+        along = AXIS[self.wall]
+        for _ in range(self.rng.randint(1, 3)):
+            if (p := self.spot()) is None:
+                return
+            phase = self.rng.choice(["inactive", "inactive", "inactive", "cooldown"])
+            if self.rng.random() < 0.5:
+                self.cells[p] = f"sculk_sensor[sculk_sensor_phase={phase}]"
+            else:
+                self.cells[p] = f"calibrated_sculk_sensor[facing={self.rng.choice(along)},sculk_sensor_phase={phase}]"
+            a, b = p
+            for da, db in self.rng.sample(list(self.dirs.values()), self.rng.randint(0, 2)):
+                if self.free(a + da, b + db):
+                    self.cells[(a + da, b + db)] = self.rng.choice(["amethyst_block", "white_wool", "redstone_wire"])
 
     def attachments(self) -> None:
         """Levers, buttons, plates and rods on, under and beside solids in the plane."""
@@ -205,16 +226,18 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
     """A random case in a plane along `wall`, with its core's low corner at `origin`."""
     rng = random.Random(f"{seed}/{wall}/{profile}")
     plane = Plane(wall, rng, profile)
-    if profile == "inputs":
+    if profile in FAMILY:
         plane.tripwires()
+    if profile == "sculk":
+        plane.sensors()
     plane.floors()
     plane.pistons()
     plane.surface()
     plane.extras()
-    if profile == "inputs":
+    if profile in FAMILY:
         plane.attachments()
     events = plane.inputs(ticks)
-    if profile == "inputs":
+    if profile in FAMILY:
         flipped = plane.flips(ticks)
         taken = {(t, cell) for t, cell, _ in flipped}
         events = [e for e in events if (e[0], e[1]) not in taken] + flipped
@@ -230,22 +253,24 @@ def case(seed: int, origin, wall: str = "x", profile: str = "full", ticks: int =
             "inputs": sorted([t, *pos(*cell), state, False] for t, cell, state in events), "box": [lo, hi]}
 
 
-def slots(wall: str, stride: int = 1) -> list[tuple[int, int, int]]:
+def slots(wall: str, stride: tuple[int, int, int] = (1, 1, 1)) -> list[tuple[int, int, int]]:
     """Origins for cases along `wall`, in a fixed order: walls along x fill the west half of the
     arena, stacked along z; walls along z the east half, stacked along x. With a stride, only
-    every stride-th slot along the wall."""
+    every stride-th slot along the wall, up and across."""
     (ox, oy, oz), (sx, sy, sz) = ARENA
     edge = MARGIN + 1
     along, up, across = CORE[0] + 2 * MARGIN + GAP, CORE[1] + 2 * MARGIN + GAP, 1 + 2 * MARGIN + GAP
     half = sx // 2
     if wall == "x":
         return [(ox + edge + a * along, oy + edge + b * up, oz + edge + n * across)
-                for n in range(sz // across) for b in range(sy // up) for a in range(0, half // along, stride)]
+                for n in range(0, sz // across, stride[2]) for b in range(0, sy // up, stride[1])
+                for a in range(0, half // along, stride[0])]
     return [(ox + half + edge + n * across, oy + edge + b * up, oz + edge + a * along)
-            for n in range(half // across) for b in range(sy // up) for a in range(0, sz // along, stride)]
+            for n in range(0, half // across, stride[2]) for b in range(0, sy // up, stride[1])
+            for a in range(0, sz // along, stride[0])]
 
 
 def batch(seed: int, count: int, profile: str = "full", ticks: int = 60) -> list[dict]:
     """`count` cases, alternating walls, each in its own slot; the same seed gives the same cases."""
-    free = {wall: iter(slots(wall, STRIDE.get(profile, 1))) for wall in "xz"}
+    free = {wall: iter(slots(wall, STRIDE.get(profile, (1, 1, 1)))) for wall in "xz"}
     return [case(seed * 1_000_003 + i, next(free["xz"[i % 2]]), "xz"[i % 2], profile, ticks) for i in range(count)]
