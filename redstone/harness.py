@@ -135,8 +135,11 @@ def _rcon_up(port: int) -> bool:
 def ensure_server(server: Server = servers.MAIN, timeout=180) -> None:
     if _rcon_up(server.rcon_port):
         return
-    log = open(server.dir / "harness.log", "w")
-    subprocess.Popen(
+    if not (server.dir / "server.jar").exists():
+        raise FileNotFoundError(f"no {server.dir / 'server.jar'}; see the README's Quick start (python -m scripts.servers init)")
+    log_path = server.dir / "harness.log"
+    log = open(log_path, "w")
+    proc = subprocess.Popen(
         ["java", f"-Xmx{server.memory}", "-jar", "server.jar", "nogui"],
         cwd=server.dir, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
         start_new_session=True,
@@ -145,8 +148,13 @@ def ensure_server(server: Server = servers.MAIN, timeout=180) -> None:
     while time.time() < deadline:
         if _rcon_up(server.rcon_port):
             return
+        if proc.poll() is not None:
+            tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-15:])
+            raise RuntimeError(f"{server.name}'s server exited ({proc.returncode}) before opening RCON; "
+                               f"the end of {log_path}:\n{tail}")
         time.sleep(0.5)
-    raise TimeoutError(f"{server.name} did not open RCON")
+    raise TimeoutError(f"{server.name} did not open RCON on port {server.rcon_port} (enable-rcon, rcon.port in "
+                       f"{server.dir / 'server.properties'}?)")
 
 
 def clear_commands(origin: Pos, size: Pos) -> list[str]:

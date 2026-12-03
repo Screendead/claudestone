@@ -461,7 +461,9 @@ tests:
   `depth` cells each side, so the doorway starts at y >= 1. The hallway's two ends stay
   open; anything else in view that is air, a piston head, a moving piston or another block
   is circuitry and costs the seamless tier. Lint checks the geometry, the fixture and that
-  the hallway is clear.
+  the hallway is clear, on through the whole build: the hallway the door is installed in runs
+  past `depth`, so nothing may stand in the doorway's prism. A prototype that breaks this
+  says so with `walk_through: false` (lint then requires something to stand there).
 - Every tick of an operation the harness reads the hallway and the cells beside it (960
   cells for a 16x16 at depth 1), never the whole build, until the hallway has been static
   for 40 ticks. Times are reported under three readings of the rules, since Squid's is

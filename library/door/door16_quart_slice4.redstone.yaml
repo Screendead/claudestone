@@ -1159,6 +1159,7 @@ door:
   blocks: closed
   input: door_in
   repeater: rep
+  walk_through: false
 tests:
 - name: input on opens every pair and rebuilds every queue, input off closes them, every block ends as placed
   steps:

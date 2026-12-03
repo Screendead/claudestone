@@ -3,6 +3,21 @@ name = "redstone-ai"
 version = "0.1.0"
 requires-python = ">=3.12"
 license = "MIT"
+# Only what the harness, lint and the offline tests need; the extras are per tool.
+dependencies = ["pyyaml", "pytest"]
+
+[project.optional-dependencies]
+render = ["pillow", "matplotlib", "numpy"]   # scripts.render, scripts.timing --png
+search = ["python-sat", "numpy"]             # scripts.synth_solve, gpu/ CPU twins
+parallel = ["pytest-xdist"]                  # pytest -n N
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+# Nothing is installed as a package: every tool runs as `python -m` from the repo root.
+[tool.setuptools]
+packages = []
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

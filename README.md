@@ -136,18 +136,16 @@ Real lines from the Claude agents' session transcripts, quoted verbatim:
 
 ## Quick start
 
-You need Python 3.12+, Java 25+ and a Minecraft Java 26.3 `server.jar` in `server/` (not included). RCON is
-configured from `server/server.properties`.
+You need macOS or Linux (the harness uses POSIX file locks; on Windows use WSL), Python 3.12+ and, to run
+builds, Java 25+.
 
 ```sh
-python3 -m venv .venv && source .venv/bin/activate && pip install pyyaml pytest
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e .                          # pyyaml and pytest; extras: pip install -e '.[render,search,parallel]'
 git config core.hooksPath githooks       # pre-commit: lint staged specs, check library/INDEX.md
 
 python -m scripts.lint                   # offline checks of the whole library
-pytest tests/test_generated.py tests/test_devices.py tests/test_traits.py   # no server needed
-python -m scripts.try t2_a_qc_breaker    # lint, then every test of one spec on a server
-pytest                                   # everything; starts the server if RCON is down
-python -m scripts.package two_digit_adder   # dist/two_digit_adder/ and a .zip data pack
+pytest tests/test_generated.py tests/test_devices.py tests/test_traits.py tests/test_spec_offline.py   # no server needed
 ```
 
 Offline checks, as they run today:
@@ -155,9 +153,31 @@ Offline checks, as they run today:
 ```
 $ python -m scripts.lint
 lint ok
-$ pytest tests/test_devices.py tests/test_traits.py tests/test_spec_offline.py -q
-499 passed in 12.17s
+$ pytest tests/test_generated.py tests/test_devices.py tests/test_traits.py tests/test_spec_offline.py -q
+804 passed in 19.03s
 ```
+
+**A server to test on.** The Minecraft server jar is Mojang's and is not included.
+
+1. `python -m scripts.servers init` writes `server/server.properties`: a flat world, RCON with a new random
+   password and the settings the harness relies on. It never overwrites an existing file.
+2. Download the Java Edition **26.3** server jar from <https://www.minecraft.net/en-us/download/server> and save
+   it as `server/server.jar`.
+3. Read the [Minecraft EULA](https://aka.ms/MinecraftEULA); if you accept it, put `eula=true` in `server/eula.txt`.
+4. Run `python -m scripts.servers init` again: it starts the server, which generates the world, and sets the
+   world's gamerules. After that, tests start the server themselves when it is down.
+
+```sh
+python -m scripts.try t2_a_qc_breaker    # lint, then every test of one spec on the server
+pytest                                   # everything; starts the server if RCON is down
+python -m scripts.servers start          # optional: six local satellite servers, so plots test in parallel
+python -m scripts.package two_digit_adder   # dist/two_digit_adder/ and a .zip data pack
+```
+
+Everything else is optional and off unless set up: Docker satellites on a second machine
+(`docker/satellite/README.md`), `redsim/` (Rust, `cargo`), `game/` (a JDK and the server's `libraries/`),
+`gpu/` (CUDA), the VS Code extension (`vscode-redstone/`, Node) and the filming client
+(`tools/client_bridge/`). Without them, tests run on the main server and local satellites.
 
 To add a design, start with [`docs/AUTHORING.md`](docs/AUTHORING.md). `CLAUDE.md` describes the whole
 system in detail.
