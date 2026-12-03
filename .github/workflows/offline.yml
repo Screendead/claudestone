@@ -1,0 +1,17 @@
+name: offline checks
+on:
+  push:
+    branches: [master]
+  pull_request:
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - run: python -m scripts.lint
+      - run: python -m scripts.index --tracked && git diff --exit-code library/INDEX.md
+      - run: pytest -q tests/test_generated.py tests/test_devices.py tests/test_traits.py tests/test_spec_offline.py

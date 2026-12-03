@@ -1552,6 +1552,7 @@ door:
   blocks: closed
   input: door_in
   repeater: rep
+  walk_through: false
 tests:
 - name: lever on opens both pairs and rebuilds both queues, lever off closes them, every block ends as placed
   steps:

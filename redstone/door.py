@@ -36,7 +36,7 @@ INITIAL = ("closed", "open")
 READINGS = ("R", "H1", "R1")
 TIER_RANK = {"SUPER": 4, "FULL": 3, "SEMI": 2, "QUART": 1}
 DOOR_KEYS = {"doorway", "depth", "blocks", "surface", "input", "repeater", "lever", "device", "outer_surface", "tier",
-             "initial"}
+             "initial", "walk_through"}
 DOORWAY_KEYS = {"origin", "width", "height", "facing"}
 CYCLE_KEYS = {"cycles", "reading", "tier", "max_open", "max_close", "max_open_visible", "max_close_visible",
               "max_volume", "max_ticks", "quiet"}
@@ -247,8 +247,13 @@ def problems(spec, plot_size: Pos) -> list[str]:
     lo, hi = spec.build.bounds()
     fixed = set(getattr(spec, "fixtures", None) or ())
     corridor = {_add(p, _unit(normal, k)) for p in frame for k in range(lo[normal] - p[normal], hi[normal] - p[normal] + 1)}
-    out += [f"cell {p} holds {blocks[p]} in the hallway beyond depth {door.get('depth', 1)}"
-            for p in sorted(corridor - hallway - fixed) if p in blocks]
+    blocked = sorted(p for p in corridor - hallway - fixed if p in blocks)
+    if door.get("walk_through", True) is True:
+        out += [f"cell {p} holds {blocks[p]} in the hallway beyond depth {door.get('depth', 1)}" for p in blocked]
+    elif door["walk_through"] is not False:
+        out.append(f"walk_through {door['walk_through']!r} is not true or false")
+    elif not blocked:
+        out.append("walk_through: false, but nothing stands in the doorway's prism past depth; drop it")
     if initial == "closed":
         out += [f"doorway cell {p} holds {blocks[p]}, not door material" for p in frame
                 if p in blocks and door.get("blocks", "closed") != "closed"

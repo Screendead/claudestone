@@ -106,6 +106,8 @@
       device: lever              # optional: the player's input device, left out of volume
       outer_surface: [[[0, 0, 0], [9, 3, 0]]]   # optional boxes of outer wall, not circuitry
       initial: closed            # the state as placed, with the input off (default closed)
+      walk_through: false        # optional: blocks stand in the doorway's prism past depth,
+                                 # so no hallway runs through (a prototype; default true)
       tier: FULL                 # optional: the seamless tier door_cycle checks
 
     holes:                       # optional: a sketch's unknown cells, for scripts.fill;

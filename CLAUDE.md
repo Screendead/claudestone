@@ -19,7 +19,7 @@ traits, mechanics, wins, harness rules) and the suite stays fast. The `constitut
 ## Commands
 
 ```sh
-source .venv/bin/activate
+source .venv/bin/activate              # pip install -e . (extras: render, search, parallel)
 pytest                                   # everything; starts the server if RCON is down
 pytest "tests/test_library.py::test_spec[latch::holds a 1 when locked]"   # one spec test
 REDSTONE_PLOT=main pytest tests/test_library.py   # every test in main instead of each spec's plot
@@ -44,6 +44,7 @@ python -m scripts.pulses <spec> [--toggle] [--max-ops N] [--width 2] [--no-holds
 python -m scripts.route <spec> --schedule F.json [--grow N] [--seconds S] [--jobs N] [--seeded] [--write [PATH]]   # wire a door's pistons to a firing schedule (observer lines, note blocks, trapdoors, repeaters), proven on redsim; --strip/--check
 python -m scripts.render <spec> [--layers] [--iso] [--front] [--frames <test> [--sim]] [--colour duty --duty FILE] [--side-by-side A B]   # PNG/GIF pictures of a build for a vision model (renders/, offline)
 python -m scripts.journal {add,search,list,show}   # design notebook: ideas tried and why they failed (database set by $REDSTONE_JOURNAL)
+python -m scripts.servers init               # a fresh clone's server/server.properties (never overwrites), then starts main once jar and EULA are in
 python -m scripts.servers {start,stop,status} [laptop|docker|all]   # satellites
 python -m redstone.docker_sats {start,stop,status} [dsatN]...   # Docker satellites only
 python -m scripts.satellite_image        # rebuild the Docker satellite image on the desktop
