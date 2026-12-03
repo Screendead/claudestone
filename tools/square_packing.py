@@ -69,6 +69,7 @@ def check():
 
 
 def display(block, cx, cz, a, sx, sz, y, thick):
+    # 26.3 reads block_state as a plain id; the old {Name:...} compound is stored as air.
     """A block_display whose unit cube becomes an sx x thick x sz slab centred on (cx, cz),
     turned by a about the vertical (packing y maps to world z)."""
     c, s = math.cos(a), math.sin(a)
@@ -81,7 +82,7 @@ def display(block, cx, cz, a, sx, sz, y, thick):
     m[11] = cz - (s * sx / 2 + c * sz / 2)
     mat = ",".join(f"{v:.6f}f" for v in m)
     return (f"summon block_display {ORIGIN[0]} {y} {ORIGIN[2]} {{Tags:[\"{TAG}\"],"
-            f"block_state:{{Name:\"minecraft:{block}\"}},transformation:[{mat}],view_range:4f}}")
+            f"block_state:\"minecraft:{block}\",transformation:[{mat}],view_range:4f}}")
 
 
 def commands():
