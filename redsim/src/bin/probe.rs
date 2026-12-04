@@ -6,6 +6,9 @@
 //!        add --shard I/N to run one of N processes over the same draws (merged by scripts.probe fit)
 //!        probe CASE --reference         print the original door's doorway trace
 //!        probe CASE --eval 'x,y,z=STATE;...'   one assignment: the first tick that differs
+//!        probe CASE --k K --touch-stats --draws D [--per-draw C] [--verify N]   per candidate: holes the run touched by its stop
+//!        probe CASE --k K --leaves-check --draws D   exhaustive: an exact touch walk's leaves against the sampled estimate
+//!        probe CASE --k K --merge-stats --draws S [--near]   one touched hole through the alphabet: behaviour classes
 //!        probe CASE --k K --positions [--seed S] [--every] [--threads T]   "DRAW POS" lines on stdin, a
 //!            blank line ending each batch: the outcome of each (works, the tick that differs, refused)
 //!
@@ -157,21 +160,33 @@ impl Case {
     /// Run commands from..end with `sub` (cmd index -> alphabet index) and trace the doorway.
     /// Stops at the first tick that differs from `reference`, if given: Err(tick).
     fn run(&self, mut level: Level, from: usize, sub: &[(usize, usize)], reference: Option<&[Vec<Block>]>) -> Result<Vec<Vec<Block>>, usize> {
+        self.run_in(&mut level, from, sub, reference, None, |_| {})
+    }
+
+    /// `run` on a level the caller keeps. `touch`: a box whose TouchLog starts once the build is
+    /// placed (placement writes every hole). `each_tick` sees the level after every tick.
+    fn run_in(&self, level: &mut Level, from: usize, sub: &[(usize, usize)], reference: Option<&[Vec<Block>]>, touch: Option<(BlockPos, BlockPos)>, mut each_tick: impl FnMut(&Level)) -> Result<Vec<Vec<Block>>, usize> {
+        let level = &mut *level;
         for (i, (p, b, strict, _)) in self.cmds.iter().enumerate().skip(from) {
             let b = sub.iter().find(|s| s.0 == i).map(|s| &self.alpha[s.1].1).unwrap_or(b);
-            place(&mut level, self.abs(*p), b, *strict);
+            place(level, self.abs(*p), b, *strict);
+        }
+        if let Some((lo, hi)) = touch {
+            level.touch = Some(Box::new(redsim::level::TouchLog::new(lo, hi, level.game_time)));
         }
         for _ in 0..self.settle {
             level.tick();
+            each_tick(level);
         }
         let input = self.abs(self.input);
         let (on, off) = (BlockInput::parse("redstone_block").unwrap(), BlockInput::parse("air").unwrap());
         let mut rows = Vec::new();
         for _ in 0..self.cycles {
             for drive in [&on, &off] {
-                setblock(&mut level, input, drive, false);
+                setblock(level, input, drive, false);
                 for _ in 0..self.half {
                     level.tick();
+                    each_tick(level);
                     let row: Vec<Block> = self.watch.iter().map(|w| level.get_block_state(self.abs(*w)).block()).collect();
                     if let Some(r) = reference {
                         if r[rows.len()] != row {
@@ -420,6 +435,21 @@ fn main() {
     let a = case.alpha.len() as u128;
     let space = a.pow(k as u32);
 
+    let mode = ["--touch-stats", "--leaves-check", "--merge-stats"].into_iter().find(|m| args.iter().any(|a| a == m));
+    if let Some(mode) = mode {
+        let abs: Vec<BlockPos> = case.cmds.iter().map(|c| case.abs(c.0)).collect();
+        let lo = BlockPos::new(abs.iter().map(|p| p.x).min().unwrap(), abs.iter().map(|p| p.y).min().unwrap(), abs.iter().map(|p| p.z).min().unwrap());
+        let hi = BlockPos::new(abs.iter().map(|p| p.x).max().unwrap(), abs.iter().map(|p| p.y).max().unwrap(), abs.iter().map(|p| p.z).max().unwrap());
+        let c = measure::Ctx { case: &case, ground: &ground, reference: &reference, lo, hi };
+        let per: u64 = arg(&args, "--per-draw").map_or(500, |v| v.parse().unwrap());
+        let verify: u64 = arg(&args, "--verify").map_or(0, |v| v.parse().unwrap());
+        match mode {
+            "--touch-stats" => measure::touch_stats(&c, k, draws, per, seed, threads, verify),
+            "--leaves-check" => measure::leaves_check(&c, k, draws, seed, threads),
+            _ => measure::merge_stats(&c, k, draws, seed, threads, args.iter().any(|a| a == "--near")),
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--positions") {
         serve_positions(&case, &ground, &reference, k, seed, every, threads);
         return;
@@ -499,5 +529,202 @@ fn main() {
         .unwrap();
         writeln!(out, "{line}").unwrap();
         out.flush().unwrap();
+    }
+}
+
+/// Pruning measurements (--touch-stats, --leaves-check, --merge-stats): how much of a refill
+/// an exact walk that branches only on holes the run reads could skip, and how many letters of
+/// one read hole behave alike.
+mod measure {
+    use super::*;
+    use std::collections::HashSet;
+
+    pub struct Ctx<'a> {
+        pub case: &'a Case,
+        pub ground: &'a Level,
+        pub reference: &'a [Vec<Block>],
+        pub lo: BlockPos,
+        pub hi: BlockPos,
+    }
+
+    /// Outcome of one candidate: the row it stops at, -1 works, -2 refused; and the holes
+    /// (positions in `sub`) touched by then.
+    pub fn touched_run(c: &Ctx, from: usize, sub: &[(usize, usize)]) -> (i64, Vec<usize>) {
+        let mut level = c.ground.clone();
+        for (p, b, strict, _) in &c.case.cmds[..from] {
+            place(&mut level, c.case.abs(*p), b, *strict);
+        }
+        let r = catch_unwind(AssertUnwindSafe(|| {
+            let r = c.case.run_in(&mut level, from, sub, Some(c.reference), Some((c.lo, c.hi)), |_| {});
+            let log = level.touch.take().unwrap();
+            let t: Vec<usize> = (0..sub.len()).filter(|&h| log.first(c.case.abs(c.case.cmds[sub[h].0].0)).is_some()).collect();
+            (r, t)
+        }));
+        match r {
+            Ok((Ok(_), t)) => (-1, t),
+            Ok((Err(f), t)) => (f as i64, t),
+            Err(_) => (-2, vec![]),
+        }
+    }
+
+    fn random_sub(d: &Draw, rng: &mut Rng) -> Vec<(usize, usize)> {
+        let pos = ((rng.next() as u128) << 64 | rng.next() as u128) % d.space;
+        d.sub(pos)
+    }
+
+    fn door_hole(c: &Ctx, sub: &[(usize, usize)]) -> bool {
+        sub.iter().any(|s| c.case.watch.contains(&c.case.cmds[s.0].0))
+    }
+
+    fn par<T: Send>(n: u64, threads: usize, f: impl Fn(u64) -> T + Sync) -> Vec<T> {
+        let next = AtomicU64::new(0);
+        let out: Vec<Mutex<Option<T>>> = (0..n).map(|_| Mutex::new(None)).collect();
+        std::thread::scope(|s| {
+            for _ in 0..threads {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    if i >= n {
+                        break;
+                    }
+                    *out[i as usize].lock().unwrap() = Some(f(i));
+                });
+            }
+        });
+        out.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect()
+    }
+
+    /// One line per candidate: "draw cand k touched stop door", then a soundness check on stderr:
+    /// every `verify`th candidate with untouched holes is rerun with those holes re-drawn, and must
+    /// stop at the same row having touched the same holes.
+    pub fn touch_stats(c: &Ctx, k: usize, draws: u64, per_draw: u64, seed: u64, threads: usize, verify: u64) {
+        let lines = par(draws, threads, |draw| {
+            let d = Draw::new(c.case, k, draw, seed, false);
+            let mut rng = Rng(seed ^ 0xA5A5_5A5A ^ draw.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let door = door_hole(c, &d.sub(0)) as u8;
+            let (mut out, mut checked, mut bad) = (String::new(), 0u64, 0u64);
+            for cand in 0..per_draw {
+                let sub = random_sub(&d, &mut rng);
+                let (stop, t) = touched_run(c, d.from, &sub);
+                writeln!(out, "{draw} {cand} {k} {} {stop} {door}", t.len()).unwrap();
+                if verify > 0 && cand % verify == 0 && stop != -2 && t.len() < k {
+                    let mut sub2 = sub.clone();
+                    for h in 0..k {
+                        if !t.contains(&h) {
+                            sub2[h].1 = rng.below(d.a as u64) as usize;
+                        }
+                    }
+                    let (stop2, t2) = touched_run(c, d.from, &sub2);
+                    checked += 1;
+                    if stop2 != stop || t2 != t {
+                        bad += 1;
+                        eprintln!("MISMATCH draw {draw} cand {cand}: {sub:?} stop {stop} touched {t:?} / {sub2:?} stop {stop2} touched {t2:?}");
+                    }
+                }
+            }
+            (out, checked, bad)
+        });
+        let (mut checked, mut bad) = (0, 0);
+        let mut so = std::io::stdout().lock();
+        for (o, ch, b) in lines {
+            so.write_all(o.as_bytes()).unwrap();
+            checked += ch;
+            bad += b;
+        }
+        eprintln!("verify: {checked} candidates re-drawn on their untouched holes, {bad} mismatches");
+    }
+
+    /// Every candidate of each draw: the distinct leaves (touched holes and their letters) of an
+    /// exact walk against space * mean(A^-untouched). "draw leaves predicted refused".
+    pub fn leaves_check(c: &Ctx, k: usize, draws: u64, seed: u64, threads: usize) {
+        for draw in 0..draws {
+            let d = Draw::new(c.case, k, draw, seed, false);
+            let res = par(d.space as u64, threads, |pos| {
+                let sub = d.sub(pos as u128);
+                let (stop, t) = touched_run(c, d.from, &sub);
+                (stop, t.iter().map(|&h| sub[h]).collect::<Vec<_>>(), k - t.len())
+            });
+            let a = d.a as f64;
+            let refused = res.iter().filter(|r| r.0 == -2).count();
+            let leaves: HashSet<Vec<(usize, usize)>> = res.iter().filter(|r| r.0 != -2).map(|r| r.1.clone()).collect();
+            let predicted: f64 = res.iter().filter(|r| r.0 != -2).map(|r| a.powi(-(r.2 as i32))).sum();
+            println!("{draw} {} {predicted:.3} {refused}", leaves.len());
+        }
+    }
+
+    /// For each sample: a candidate (random letters, or with `near` every hole at its original
+    /// letter), one hole it touched, and that hole run through the whole alphabet to the end of the
+    /// schedule. Classes: the trace of every other cell of the box (full; up to the variant's own
+    /// stop row with the row), the stop row alone, and works/fails. A refused letter is one class.
+    /// "sample hole_letter_count trace_full trace_to_stop stop_row passfail refused stop door"
+    pub fn merge_stats(c: &Ctx, k: usize, samples: u64, seed: u64, threads: usize, near: bool) {
+        let grow = 4;
+        let (lo, hi) = (BlockPos::new(c.lo.x - grow, (c.lo.y - grow).max(c.case.floor.1[4]), c.lo.z - grow), BlockPos::new(c.hi.x + grow, c.hi.y + grow, c.hi.z + grow));
+        let lines = par(samples, threads, |i| {
+            let d = Draw::new(c.case, k, i, seed, false);
+            let mut rng = Rng(seed ^ 0x5EED ^ i.wrapping_mul(0x2545F4914F6CDD1D));
+            let sub: Vec<(usize, usize)> = if near { d.cmd_of.iter().zip(&d.original).map(|(&ci, &o)| (ci, o)).collect() } else { random_sub(&d, &mut rng) };
+            let (stop, t) = touched_run(c, d.from, &sub);
+            if t.is_empty() {
+                return format!("{i} none - - - - - {stop} {}", door_hole(c, &sub) as u8);
+            }
+            let h = t[rng.below(t.len() as u64) as usize];
+            let hp = c.case.abs(c.case.cmds[sub[h].0].0);
+            let mut base = c.ground.clone();
+            for (p, b, strict, _) in &c.case.cmds[..d.from] {
+                place(&mut base, c.case.abs(*p), b, *strict);
+            }
+            let (mut full, mut to_stop, mut rows, mut pf) = (HashSet::new(), HashSet::new(), HashSet::new(), HashSet::new());
+            let mut refused = 0;
+            for letter in 0..c.case.alpha.len() {
+                let mut s2 = sub.clone();
+                s2[h].1 = letter;
+                let mut level = base.clone();
+                let mut snaps: Vec<u64> = vec![];
+                let mut last = (u64::MAX, 0u64);
+                let r = catch_unwind(AssertUnwindSafe(|| {
+                    c.case.run_in(&mut level, d.from, &s2, None, None, |l| {
+                        if l.writes != last.0 {
+                            let mut hsh: u64 = 0xcbf29ce484222325;
+                            for y in lo.y..=hi.y {
+                                for z in lo.z..=hi.z {
+                                    for x in lo.x..=hi.x {
+                                        let p = BlockPos::new(x, y, z);
+                                        if p != hp {
+                                            hsh = (hsh ^ l.peek(p).0 as u64).wrapping_mul(0x100000001b3);
+                                        }
+                                    }
+                                }
+                            }
+                            last = (l.writes, hsh);
+                        }
+                        snaps.push(last.1);
+                    })
+                }));
+                let rows_out = match r {
+                    Ok(Ok(rows)) => rows,
+                    _ => {
+                        refused += 1;
+                        full.insert(vec![u64::MAX]);
+                        to_stop.insert(vec![u64::MAX]);
+                        rows.insert(-2i64);
+                        pf.insert(-2i64);
+                        continue;
+                    }
+                };
+                let stop_row = rows_out.iter().zip(c.reference).position(|(a, b)| a != b).map_or(-1, |x| x as i64);
+                rows.insert(stop_row);
+                pf.insert((stop_row == -1) as i64);
+                let cut = if stop_row < 0 { snaps.len() } else { c.case.settle as usize + stop_row as usize + 1 };
+                let mut v = snaps[..cut].to_vec();
+                v.push(stop_row as u64);
+                to_stop.insert(v);
+                full.insert(snaps);
+            }
+            format!("{i} {} {} {} {} {} {refused} {stop} {}", c.case.alpha.len(), full.len(), to_stop.len(), rows.len(), pf.len(), door_hole(c, &sub) as u8)
+        });
+        let mut so = std::io::stdout().lock();
+        for l in lines {
+            writeln!(so, "{l}").unwrap();
+        }
     }
 }
