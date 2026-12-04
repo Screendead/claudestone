@@ -6,6 +6,7 @@
 //!        add --shard I/N to run one of N processes over the same draws (merged by scripts.probe fit)
 //!        probe CASE --reference         print the original door's doorway trace
 //!        probe CASE --eval 'x,y,z=STATE;...'   one assignment: the first tick that differs
+//!        probe CASE --alphabet          the alphabet in index order, one state a line (what hit_list indexes)
 //!
 //! Each draw picks k slots at random and walks the |alphabet|^k assignments in a random order
 //! (an affine bijection of the index), up to B candidates (all of them without --budget). A
@@ -221,6 +222,12 @@ fn names(row: &[Block]) -> String {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let case = load_case(&args[1]);
+    if args.iter().any(|a| a == "--alphabet") {
+        for a in &case.alpha {
+            println!("{}", a.0);
+        }
+        return;
+    }
     std::panic::set_hook(Box::new(|_| {}));
     let ground = case.ground();
     let reference = case.run(ground.clone(), 0, &[], None).expect("reference run");
