@@ -30,6 +30,14 @@
   #control .st { display:flex; align-items:center; gap:8px; font-weight:600; }
   #control .dot { width:10px; height:10px; border-radius:50%; background:var(--dim); }
   #control button { margin-top:10px; width:100%; padding:9px; border-radius:6px; border:0; font:600 14px ui-sans-serif,sans-serif; cursor:pointer; }
+  #control .lane { display:flex; align-items:center; gap:8px; margin-top:12px; }
+  #control .lane label { color:var(--dim); font-size:13px; }
+  #control .lane input { flex:1; min-width:0; padding:6px 8px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--text); font:14px ui-monospace,monospace; }
+  #control .lane button { margin:0; width:auto; padding:6px 12px; background:var(--line); color:var(--text); }
+  #control .note { color:var(--dim); font-size:12px; margin-top:4px; line-height:1.4; }
+  #control .note.err { color:var(--bad); }
+  #control #export { display:block; margin-top:12px; padding:8px; text-align:center; border:1px solid var(--line); border-radius:6px; color:var(--text); text-decoration:none; font:600 14px ui-sans-serif,sans-serif; }
+  #control #export:hover { border-color:var(--dim); }
   #control button.go { background:var(--good); color:#0b1a0d; } #control button.halt { background:#3a2020; color:#ffb4a8; }
   #cdetail { color:var(--dim); font-size:12px; margin-top:4px; word-break:break-all; }
   #gpu { display:none; }
@@ -47,6 +55,14 @@
       <div class="st"><span class="dot" id="cdot"></span><span id="cstatus">–</span></div>
       <div id="cdetail"></div>
       <button id="cbtn" class="go">Start</button>
+      <div class="lane">
+        <label for="lane">Lane</label>
+        <input id="lane" placeholder="all draws" spellcheck="false" autocomplete="off">
+        <button id="laneset">Set</button>
+      </div>
+      <div id="lanemsg" class="note">Machines sharing a plan each take a different lane: 1/3, 2/3 and 3/3 split every step's draws three ways, none run twice.</div>
+      <a id="export" href="/results" download>Export results</a>
+      <div class="note">A file of every finished draw, to send to whoever collects them.</div>
     </div>
     <div class="label" style="margin-top:0">Candidates checked per second</div>
     <div class="big" id="rate">–</div>
@@ -119,6 +135,15 @@ function decode(pos) {
 
 let WANT = 'stopped';
 $('cbtn').onclick = () => fetch(WANT === 'running' ? '/stop' : '/start', {method:'POST'});
+let laneShown = null;
+async function setLane() {
+  const r = await fetch('/lane', {method:'POST', body:$('lane').value.trim()});
+  const msg = $('lanemsg');
+  if (r.ok) { msg.className = 'note'; msg.textContent = $('lane').value.trim() ? `Lane set: this machine runs its share from the next draw.` : 'Lane cleared: this machine runs every draw.'; }
+  else { msg.className = 'note err'; msg.textContent = await r.text(); }
+}
+$('laneset').onclick = setLane;
+$('lane').onkeydown = e => { if (e.key === 'Enter') setLane(); };
 function onLine(s) {
   let r; try { r = JSON.parse(s); } catch { return; }
   if (r.state) {
@@ -127,6 +152,7 @@ function onLine(s) {
     $('cstatus').textContent = st.want === 'running' && st.status !== 'running' ? 'Starting…' : st.want === 'stopped' && st.status === 'running' ? 'Stopping…' : label;
     $('cdot').style.background = st.status === 'running' ? 'var(--good)' : st.status === 'failed' ? 'var(--bad)' : 'var(--dim)';
     $('cdetail').textContent = st.detail ? (st.status === 'running' ? 'chunk: ' : '') + st.detail : '';
+    if (st.lane !== laneShown && document.activeElement !== $('lane')) { $('lane').value = st.lane || ''; laneShown = st.lane; }
     const b = $('cbtn'); b.textContent = st.want === 'running' ? 'Stop' : 'Start'; b.className = st.want === 'running' ? 'halt' : 'go';
     return;
   }

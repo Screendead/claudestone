@@ -34,12 +34,15 @@ Its files are in `tools/search_viz/data/`:
 ### Several machines on one plan
 
 Every machine with the same plan would run the same draws: a draw's holes and walk come from its seed, k and
-number. To share a plan, give each machine the same `plan.txt` plus its own `lane I/N` line, before its first
-Start (a running chunk finishes its draws before the next chunk reads the plan). With `lane 2/3` a machine
+number. To share a plan, give each machine the same `plan.txt` and its own lane, typed into the page's Lane
+box (or a `lane I/N` line in `plan.txt`), before its first Start; setting it while running restarts the
+chunk, so it applies from the next draw. With `lane 2/3` a machine
 runs only draws 1, 4, 7, ... of each step (draw % 3 + 1 = 2); three machines with lanes 1/3, 2/3 and 3/3 run
 every draw once between them, with no connection to each other. A faster machine can take two lanes:
-`lane 2,3/5` beside a slower one's `lane 1/5`. Each machine's results stay in its own `data/log`; to pool
-them, collect the logs and run `python -m scripts.probe fit LOG...`, which merges draws by (k, seed, draw).
+`lane 2,3/5` beside a slower one's `lane 1/5`. Each machine's results stay in its own `data/log`. The page's
+Export results button downloads them as one file (the plan as `#` lines, then each chunk line and its
+result lines); to pool them, collect the files and run `python -m scripts.probe fit FILE...`, which merges
+draws by (k, seed, draw).
 
 `SEARCH_VIZ_PORT=8766 docker compose up -d` serves on another port. `docker compose down` removes the service
 and leaves `data/` alone. After `git pull`, `docker compose up -d --build` rebuilds it.
