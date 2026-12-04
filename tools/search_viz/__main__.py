@@ -1,5 +1,6 @@
 """Live picture of a refill search (gpu/g3_search.py or redsim's probe run with --feed S).
 
+    python -m tools.search_viz --serve DIR [--bind 0.0.0.0]  # the resident service: runs DIR's plan, Start/Stop on the page
     python -m tools.search_viz --job g3_compact            # a scripts.jobs job's log, followed
     python -m tools.search_viz --log FILE [--case CASE.txt]...   # any log, followed
     python -m tools.search_viz --replay FILE [--case CASE.txt]... [--speed X] [--once]   # a saved log
@@ -56,7 +57,7 @@ class Hub:
         self.cases, self.case_dirs = cases, case_dirs
         self.lock = threading.Condition()
         self.seq = 0
-        self.head: list[tuple[int, str]] = []
+        self.head: dict[str, tuple[int, str]] = {}  # the latest case, unit, state and gpu lines
         self.lines: list[tuple[int, str]] = []
         self.parsed: dict[str, dict | None] = {}
 
@@ -77,10 +78,14 @@ class Hub:
             return
         with self.lock:
             if line.startswith('{"feed":"unit"'):
-                self.head = [self._add(self.case(json.loads(line).get("case", ""))), self._add(line)]
+                self.head["case"] = self._add(self.case(json.loads(line).get("case", "")))
+                self.head["unit"] = self._add(line)
             elif line.startswith("chunk "):  # g3_search_resident.sh's "chunk CASE K": the case for feed-less logs
-                self.head = [self._add(self.case(line.split()[1] + ".txt"))]
+                self.head["case"] = self._add(self.case(line.split()[1] + ".txt"))
+                self.head.pop("unit", None)
                 self._add(line)
+            elif line.startswith(('{"state"', '{"gpu"')):
+                self.head[line[2:7]] = self._add(line)
             else:
                 self._add(line)
             del self.lines[:-300]
@@ -90,7 +95,7 @@ class Hub:
         with self.lock:
             if self.seq <= seq:
                 self.lock.wait(timeout)
-            lines = self.lines if seq else sorted(set(self.head) | set(self.lines))
+            lines = self.lines if seq else sorted(set(self.head.values()) | set(self.lines))
             return [(s, l) for s, l in lines if s > seq]
 
 
@@ -150,7 +155,7 @@ def replay(hub: Hub, path: Path, speed: float, once: bool, gap: float = 1.5):
         time.sleep(2)
 
 
-def handler(hub: Hub):
+def handler(hub: Hub, control=None):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -179,6 +184,14 @@ def handler(hub: Hub):
                 self.wfile.write((HERE / "index.html").read_bytes())
             else:
                 self.send_error(404)
+
+        def do_POST(self):
+            if control is None or self.path not in ("/start", "/stop"):
+                self.send_error(404)
+                return
+            threading.Thread(target=control.start if self.path == "/start" else control.stop, daemon=True).start()
+            self.send_response(204)
+            self.end_headers()
     return H
 
 
@@ -188,12 +201,14 @@ def main(argv=None):
     src.add_argument("--job", help="a scripts.jobs job: its log, followed, and its dir for case files")
     src.add_argument("--log", type=Path, help="a log to follow")
     src.add_argument("--replay", type=Path, help="a saved log to play back")
+    src.add_argument("--serve", type=Path, help="a staged job dir to run as a service (start and stop on the page)")
     src.add_argument("--demo", action="store_true", help="the committed door_3x3_plane replay")
     ap.add_argument("--case", type=Path, action="append", default=[], help="a case file (CASE.txt); repeatable")
     ap.add_argument("--cases", type=Path, action="append", default=[], help="a dir of case files; repeatable")
     ap.add_argument("--speed", type=float, default=1.0, help="replay speed")
     ap.add_argument("--once", action="store_true", help="replay once instead of looping")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--bind", default="127.0.0.1", help="0.0.0.0 in a container, published on the host's 127.0.0.1 only")
     a = ap.parse_args(argv)
 
     cases = {p.name: p for p in a.case}
@@ -207,13 +222,22 @@ def main(argv=None):
     if a.demo:
         a.replay = DEMO / "door_3x3_plane.log"
         dirs.append(DEMO)
+    control = None
+    if a.serve:
+        dirs.append(a.serve)
+        a.log = a.serve / "log"
+        a.log.touch()
     hub = Hub(cases, dirs)
+    if a.serve:
+        from tools.search_viz.service import Controller
+        control = Controller(a.serve, hub.push)
+        hub.push(json.dumps({"state": control.state()}))
     if a.replay:
         target = lambda: replay(hub, a.replay, a.speed, a.once)  # noqa: E731
     else:
         target = lambda: follow(hub, a.log)  # noqa: E731
     threading.Thread(target=target, daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(hub))
+    srv = ThreadingHTTPServer((a.bind, a.port), handler(hub, control))
     srv.daemon_threads = True
     print(f"search_viz: http://127.0.0.1:{a.port}/  ({a.replay or a.log})", file=sys.stderr)
     try:

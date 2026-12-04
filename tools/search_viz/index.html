@@ -26,6 +26,13 @@
   #key { display:grid; grid-template-columns:1fr 1fr; gap:3px 10px; font-size:12px; color:var(--dim); margin-top:6px; }
   #key i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
   .ok { color:var(--good); } .no { color:var(--bad); }
+  #control { display:none; margin-bottom:16px; padding:12px; border:1px solid var(--line); border-radius:8px; }
+  #control .st { display:flex; align-items:center; gap:8px; font-weight:600; }
+  #control .dot { width:10px; height:10px; border-radius:50%; background:var(--dim); }
+  #control button { margin-top:10px; width:100%; padding:9px; border-radius:6px; border:0; font:600 14px ui-sans-serif,sans-serif; cursor:pointer; }
+  #control button.go { background:var(--good); color:#0b1a0d; } #control button.halt { background:#3a2020; color:#ffb4a8; }
+  #cdetail { color:var(--dim); font-size:12px; margin-top:4px; word-break:break-all; }
+  #gpu { display:none; }
 </style>
 </head>
 <body>
@@ -36,6 +43,11 @@
     <canvas id="strip"></canvas>
   </div>
   <div id="side">
+    <div id="control">
+      <div class="st"><span class="dot" id="cdot"></span><span id="cstatus">–</span></div>
+      <div id="cdetail"></div>
+      <button id="cbtn" class="go">Start</button>
+    </div>
     <div class="label" style="margin-top:0">Candidates checked per second</div>
     <div class="big" id="rate">–</div>
     <div class="row" id="rate2row" style="display:none"><span>covered / s (incl. pruned)</span><span id="rate2">–</span></div>
@@ -61,6 +73,12 @@
     <div class="row"><span>last feed line</span><span id="lag">–</span></div>
     <div class="row"><span>decoder check</span><span id="dcheck">–</span></div>
     <div id="banner"></div>
+    <div id="gpu">
+      <div class="label">GPU</div>
+      <div class="row"><span id="gname">–</span><span id="gutil">–</span></div>
+      <div class="row"><span>temperature · power</span><span id="gtemp">–</span></div>
+      <div class="row"><span>memory</span><span id="gmem">–</span></div>
+    </div>
 
     <div class="label">Blocks</div>
     <div id="key"></div>
@@ -99,8 +117,25 @@ function decode(pos) {
   return out;
 }
 
+let WANT = 'stopped';
+$('cbtn').onclick = () => fetch(WANT === 'running' ? '/stop' : '/start', {method:'POST'});
 function onLine(s) {
   let r; try { r = JSON.parse(s); } catch { return; }
+  if (r.state) {
+    const st = r.state; WANT = st.want; $('control').style.display = 'block';
+    const label = {running:'Running', stopped:'Stopped', done:'Plan finished', failed:'Failed'}[st.status] || st.status;
+    $('cstatus').textContent = st.want === 'running' && st.status !== 'running' ? 'Starting…' : st.want === 'stopped' && st.status === 'running' ? 'Stopping…' : label;
+    $('cdot').style.background = st.status === 'running' ? 'var(--good)' : st.status === 'failed' ? 'var(--bad)' : 'var(--dim)';
+    $('cdetail').textContent = st.detail ? (st.status === 'running' ? 'chunk: ' : '') + st.detail : '';
+    const b = $('cbtn'); b.textContent = st.want === 'running' ? 'Stop' : 'Start'; b.className = st.want === 'running' ? 'halt' : 'go';
+    return;
+  }
+  if (r.gpu) {
+    const g = r.gpu; $('gpu').style.display = 'block';
+    $('gname').textContent = g.name; $('gutil').textContent = g.util + ' % busy';
+    $('gtemp').textContent = `${g.temp} °C · ${Math.round(+g.watts)} W`; $('gmem').textContent = `${(g.mem/1024).toFixed(1)} / ${(g.memtotal/1024).toFixed(0)} GB`;
+    return;
+  }
   if (r.case !== undefined && r.for !== undefined) {
     CASE = r.case;
     $('casename').textContent = r.for.replace(/\.txt$/, '') + (CASE ? '' : ' (case file not found)');
