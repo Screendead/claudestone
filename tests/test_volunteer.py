@@ -2,6 +2,8 @@
 committed in step with redsim's search revision, and only searches made from scratch in the public repo."""
 import ast
 import json
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -61,3 +63,13 @@ def test_paste_round_trip(tmp_path, monkeypatch):
     (out,) = tmp_path.glob("results-b-*.txt")
     data = worker.read_paste(out.read_text())
     assert data["results"] == [{"unit": "u1", "checksum": "00"}] and data["failed"] == [{"unit": "u2", "chunk": 0}]
+
+
+def test_every_tracked_path_checks_out_on_windows():
+    paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=KIT.parent.parent, text=True).split("\0")
+    reserved = re.compile(r"(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?")
+    bad = [p for p in paths if p and any(re.search(r'[<>:"|?*\\]', part) or part.endswith((".", " "))
+                                         or reserved.fullmatch(part) for part in p.split("/"))]
+    lower = [p.lower() for p in paths if p]
+    assert not bad, f"Windows cannot check these out, so volunteers cannot clone the repo: {bad[:5]}"
+    assert len(set(lower)) == len(lower), "two tracked paths differ only in case"
