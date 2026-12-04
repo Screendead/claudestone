@@ -66,4 +66,5 @@ extern "C" __global__ void reference(g3_case *C, const unsigned short *ground, g
   while (g3_advance(L, C, &row))
     if (row >= 0) for (int w = 0; w < C->nwatch; w++) C->ref[row * G3_MAXWATCH + w] = (unsigned char)KIND(AT(L, C->watch[w]));
   *flags = L->flags;
-}\n'''
+}
+'''
