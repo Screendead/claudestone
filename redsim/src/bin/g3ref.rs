@@ -1,0 +1,635 @@
+//! G3's reference side (gpu/g3.h): turns a probe case (scripts/probe) into G3's numeric case, draws
+//! the probe's candidates, and judges G3 against redsim on them.
+//!
+//!   g3ref props                                  every G3 cell code with redsim's properties of its state
+//!   g3ref compile CASE OUT                       the case as gpu/g3_twin.c and gpu/g3_gpu.py read it
+//!   g3ref draw CASE --k K --draws D [--first D0] [--seed S] [--budget B] OUT
+//!                                                the candidates `probe` runs for the same arguments,
+//!                                                one line each: draw, then (cmd index, alphabet index) pairs
+//!   g3ref judge CASE CANDS OUT [--threads T]     each candidate (and the original door, as line 0 of OUT)
+//!                                                run on redsim for the whole schedule; per frame, a hash of
+//!                                                every cell G3 may write, in G3's codes (u64 LE)
+//!   g3ref frames CASE 'i=a;...' [--from F --to T]   the cells that change, per frame, in G3's codes
+//!
+//! Frames: 0 after the build is placed, then one after each settle tick, then per half cycle one
+//! after the input's setblock and one after each tick.
+
+use redsim::commands::{setblock, BlockInput};
+use redsim::core::{BlockPos, Direction};
+use redsim::level::Level;
+use redsim::state::{Block, BlockState, PushReaction};
+use std::io::Write as _;
+
+const KINDS: [&str; 18] = [
+    "air", "stone", "sandstone", "white_concrete", "smooth_quartz", "glass", "obsidian", "slime_block", "honey_block",
+    "redstone_block", "note_block", "observer", "piston", "sticky_piston", "piston_head", "moving_piston", "repeater",
+    "iron_trapdoor",
+];
+const K_NOTE: u16 = 10;
+const K_OBSERVER: u16 = 11;
+const K_PISTON: u16 = 12;
+const K_STICKY: u16 = 13;
+const K_HEAD: u16 = 14;
+const K_MOVING: u16 = 15;
+const K_REPEATER: u16 = 16;
+const K_TRAPDOOR: u16 = 17;
+/// redsim's INSTRUMENTS order; G3 keeps the index.
+const INSTRUMENTS: [&str; 27] = [
+    "harp", "basedrum", "bass", "snare", "hat", "guitar", "bell", "iron_xylophone", "flute", "cow_bell", "pling",
+    "didgeridoo", "bit", "skeleton", "wither_skeleton", "zombie", "custom_head", "creeper", "dragon", "piglin", "banjo",
+    "chime", "xylophone", "trumpet", "trumpet_exposed", "trumpet_weathered", "trumpet_oxidized",
+];
+pub const UNSUPPORTED: u16 = 0xFFFF;
+
+fn dir_index(name: &str) -> u16 {
+    ["down", "up", "north", "south", "west", "east"].iter().position(|&d| d == name).unwrap() as u16
+}
+
+/// A redsim state as G3's cell code, or None when G3 has no code for it.
+fn encode(s: BlockState) -> Option<u16> {
+    let name = s.block().name();
+    let kind = KINDS.iter().position(|&k| k == name)? as u16;
+    let f = |p: &str| dir_index(s.get(p).unwrap()) << 5;
+    let b = |p: &str| s.get_bool(p) as u16;
+    Some(match kind {
+        0..=9 => kind,
+        K_NOTE => {
+            if s.get_int("note") != 0 {
+                return None;
+            }
+            let i = INSTRUMENTS.iter().position(|&n| Some(n) == s.get("instrument"))? as u16;
+            kind | b("powered") << 8 | i << 9
+        }
+        K_OBSERVER => kind | f("facing") | b("powered") << 8,
+        K_PISTON | K_STICKY => kind | f("facing") | b("extended") << 8,
+        K_HEAD => kind | f("facing") | ((s.get("type") == Some("sticky")) as u16) << 8 | b("short") << 9,
+        K_MOVING => kind | f("facing") | ((s.get("type") == Some("sticky")) as u16) << 8,
+        K_REPEATER => kind | f("facing") | b("powered") << 8 | b("locked") << 9 | (s.get_int("delay") as u16 - 1) << 10,
+        K_TRAPDOOR => {
+            if s.get_bool("waterlogged") {
+                return None;
+            }
+            kind | f("facing") | b("powered") << 8 | b("open") << 9 | ((s.get("half") == Some("top")) as u16) << 10
+        }
+        _ => unreachable!(),
+    })
+}
+
+fn decode(c: u16) -> BlockState {
+    let kind = c & 31;
+    let mut s = Block::by_name(KINDS[kind as usize]).unwrap().default_state();
+    let dir = |c: u16| ["down", "up", "north", "south", "west", "east"][(c >> 5 & 7) as usize];
+    let bit = |n: u16| if c >> n & 1 != 0 { "true" } else { "false" };
+    match kind {
+        K_NOTE => s = s.set("powered", bit(8)).set("instrument", INSTRUMENTS[(c >> 9 & 31) as usize]),
+        K_OBSERVER => s = s.set("facing", dir(c)).set("powered", bit(8)),
+        K_PISTON | K_STICKY => s = s.set("facing", dir(c)).set("extended", bit(8)),
+        K_HEAD => s = s.set("facing", dir(c)).set("type", if c >> 8 & 1 != 0 { "sticky" } else { "normal" }).set("short", bit(9)),
+        K_MOVING => s = s.set("facing", dir(c)).set("type", if c >> 8 & 1 != 0 { "sticky" } else { "normal" }),
+        K_REPEATER => {
+            s = s.set("facing", dir(c)).set("powered", bit(8)).set("locked", bit(9)).set_int("delay", (c >> 10 & 3) as i32 + 1)
+        }
+        K_TRAPDOOR => {
+            s = s.set("facing", dir(c)).set("powered", bit(8)).set("open", bit(9)).set("half", if c >> 10 & 1 != 0 { "top" } else { "bottom" })
+        }
+        _ => {}
+    }
+    s
+}
+
+/// Every code G3 can hold (a moving piston's block-entity bits aside).
+fn all_codes() -> Vec<u16> {
+    let mut v: Vec<u16> = (0..10).collect();
+    for i in 0..27u16 {
+        for p in 0..2 {
+            v.push(K_NOTE | p << 8 | i << 9);
+        }
+    }
+    for f in 0..6u16 {
+        for b in 0..2 {
+            v.push(K_OBSERVER | f << 5 | b << 8);
+            v.push(K_PISTON | f << 5 | b << 8);
+            v.push(K_STICKY | f << 5 | b << 8);
+            v.push(K_MOVING | f << 5 | b << 8);
+            for sh in 0..2 {
+                v.push(K_HEAD | f << 5 | b << 8 | sh << 9);
+            }
+        }
+    }
+    for f in 2..6u16 {
+        for bits in 0..16u16 {
+            v.push(K_REPEATER | f << 5 | bits << 8);
+        }
+        for bits in 0..8u16 {
+            v.push(K_TRAPDOOR | f << 5 | bits << 8);
+        }
+    }
+    v
+}
+
+fn cmd_props() {
+    for c in all_codes() {
+        let s = decode(c);
+        assert_eq!(encode(s), Some(c), "code {c:#x} does not round-trip ({})", s.to_string_full());
+        let push = match s.push_reaction() {
+            PushReaction::PushPull => 0,
+            PushReaction::Push => 1,
+            PushReaction::Popped => 2,
+            PushReaction::Immoveable => 3,
+            PushReaction::IgnoreEntity => 4,
+        };
+        let (inst, above) = s.instrument();
+        let inst = INSTRUMENTS.iter().position(|&n| n == inst).unwrap();
+        println!(
+            "{c} cond {} push {} unbreakable {} be {} rigid_up {} inst {} above {} sticky {}",
+            s.is_redstone_conductor() as u8,
+            push,
+            (s.destroy_speed() == -1.0) as u8,
+            s.has_block_entity() as u8,
+            s.is_face_sturdy_rigid(Direction::Up) as u8,
+            inst,
+            above as u8,
+            (s.block().name() == "slime_block" || s.block().name() == "honey_block") as u8
+        );
+    }
+}
+
+// ---- the probe's case, as probe.rs reads it -------------------------------------------------
+
+struct Placed {
+    input: BlockInput,
+    text: String,
+}
+
+struct Case {
+    origin: (i32, i32, i32),
+    floor: (String, [i32; 6]),
+    flush: u32,
+    cmds: Vec<((i32, i32, i32), Placed, bool)>,
+    input: (i32, i32, i32),
+    settle: u32,
+    cycles: u32,
+    half: u32,
+    watch: Vec<(i32, i32, i32)>,
+    slots: Vec<((i32, i32, i32), usize)>,
+    alpha: Vec<Placed>,
+}
+
+fn rel(w: &[&str]) -> (i32, i32, i32) {
+    let n = |s: &str| s.trim_start_matches('~').parse::<i32>().unwrap_or(0);
+    (n(w[0]), n(w[1]), n(w[2]))
+}
+
+fn placed(s: &str) -> Placed {
+    assert!(!s.contains('{'), "block-entity data is not in G3: {s}");
+    Placed { input: BlockInput::parse(s.trim_start_matches("minecraft:")).unwrap_or_else(|| panic!("unknown state {s}")), text: s.to_string() }
+}
+
+fn load_case(path: &str) -> Case {
+    let text = std::fs::read_to_string(path).expect("case file");
+    let mut c = Case {
+        origin: (0, 0, 0),
+        floor: (String::new(), [0; 6]),
+        flush: 0,
+        cmds: vec![],
+        input: (0, 0, 0),
+        settle: 0,
+        cycles: 0,
+        half: 0,
+        watch: vec![],
+        slots: vec![],
+        alpha: vec![],
+    };
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        match w[0] {
+            "origin" => c.origin = rel(&w[1..4]),
+            "floor" => {
+                let v: Vec<i32> = w[2..8].iter().map(|s| s.parse().unwrap()).collect();
+                c.floor = (w[1].to_string(), [v[0], v[1], v[2], v[3], v[4], v[5]]);
+            }
+            "flush" => c.flush = w[1].parse().unwrap(),
+            "cmd" => {
+                assert_eq!(w[1], "setblock");
+                c.cmds.push((rel(&w[2..5]), placed(w[5]), w.get(6) == Some(&"strict")));
+            }
+            "input" => c.input = rel(&w[1..4]),
+            "schedule" => {
+                c.settle = w[1].parse().unwrap();
+                c.cycles = w[2].parse().unwrap();
+                c.half = w[3].parse().unwrap();
+            }
+            "watch" => c.watch.push(rel(&w[1..4])),
+            "slot" => {
+                let p = rel(&w[1..4]);
+                let i = c.cmds.iter().position(|x| x.0 == p).unwrap();
+                c.slots.push((p, i));
+                if !c.alpha.iter().any(|a| a.text == w[4]) {
+                    c.alpha.push(placed(w[4]));
+                }
+            }
+            "alpha" => {
+                let s = w[1].split('{').next().unwrap();
+                let ok = BlockState::parse(s.trim_start_matches("minecraft:")).is_some_and(redsim::blocks::supported);
+                if ok && !c.alpha.iter().any(|a| a.text == w[1]) {
+                    c.alpha.push(placed(w[1]));
+                }
+            }
+            "refcmd" => panic!("cut cases (refcmd) are not in G3"),
+            _ => panic!("case line: {line}"),
+        }
+    }
+    assert!(c.cmds.iter().all(|x| x.2), "G3 builds with setblock ... strict only");
+    c
+}
+
+/// G3's box: the build's bounds grown by MOVE (room to move) joined with the floor, then READ more
+/// cells of air each way, which G3 reads but never writes.
+const MOVE: i32 = 3;
+const READ: i32 = 4;
+
+struct Boxed {
+    lo: (i32, i32, i32),
+    dims: (i32, i32, i32),
+    allow_lo: (i32, i32, i32),
+    allow_hi: (i32, i32, i32),
+}
+
+fn boxed(c: &Case) -> Boxed {
+    let mut lo = (i32::MAX, i32::MAX, i32::MAX);
+    let mut hi = (i32::MIN, i32::MIN, i32::MIN);
+    for (p, _, _) in &c.cmds {
+        lo = (lo.0.min(p.0), lo.1.min(p.1), lo.2.min(p.2));
+        hi = (hi.0.max(p.0), hi.1.max(p.1), hi.2.max(p.2));
+    }
+    lo = (lo.0 - MOVE, lo.1 - MOVE, lo.2 - MOVE);
+    hi = (hi.0 + MOVE, hi.1 + MOVE, hi.2 + MOVE);
+    let f = c.floor.1;
+    let (o0, o1, o2) = c.origin;
+    lo = (lo.0.min(f[0] - o0), lo.1.min(f[4] - o1), lo.2.min(f[2] - o2));
+    hi = (hi.0.max(f[1] - o0), hi.1.max(f[5] - o1), hi.2.max(f[3] - o2));
+    let blo = (lo.0 - READ, lo.1 - READ, lo.2 - READ);
+    Boxed { lo: blo, dims: (hi.0 - lo.0 + 1 + 2 * READ, hi.1 - lo.1 + 1 + 2 * READ, hi.2 - lo.2 + 1 + 2 * READ), allow_lo: lo, allow_hi: hi }
+}
+
+impl Boxed {
+    fn index(&self, p: (i32, i32, i32)) -> usize {
+        let (x, y, z) = (p.0 - self.lo.0, p.1 - self.lo.1, p.2 - self.lo.2);
+        assert!(x >= 0 && y >= 0 && z >= 0 && x < self.dims.0 && y < self.dims.1 && z < self.dims.2);
+        ((y * self.dims.2 + z) * self.dims.0 + x) as usize
+    }
+    /// Relative positions G3 may write, in cell order.
+    fn allowed(&self) -> Vec<(usize, (i32, i32, i32))> {
+        let mut v = vec![];
+        for y in self.allow_lo.1..=self.allow_hi.1 {
+            for z in self.allow_lo.2..=self.allow_hi.2 {
+                for x in self.allow_lo.0..=self.allow_hi.0 {
+                    v.push((self.index((x, y, z)), (x, y, z)));
+                }
+            }
+        }
+        v
+    }
+}
+
+fn code_of(p: &Placed) -> u16 {
+    encode(p.input.state).unwrap_or(UNSUPPORTED)
+}
+
+fn cmd_compile(case_path: &str, out: &str) {
+    let c = load_case(case_path);
+    let b = boxed(&c);
+    let mut s = String::new();
+    use std::fmt::Write as _;
+    writeln!(s, "g3case 1").unwrap();
+    writeln!(s, "dims {} {} {}", b.dims.0, b.dims.1, b.dims.2).unwrap();
+    writeln!(s, "abs {} {} {}", c.origin.0 + b.lo.0, c.origin.1 + b.lo.1, c.origin.2 + b.lo.2).unwrap();
+    let a = |p: (i32, i32, i32)| (p.0 - b.lo.0, p.1 - b.lo.1, p.2 - b.lo.2);
+    let (l, h) = (a(b.allow_lo), a(b.allow_hi));
+    writeln!(s, "allow {} {} {} {} {} {}", l.0, h.0, l.1, h.1, l.2, h.2).unwrap();
+    writeln!(s, "flush {}", c.flush).unwrap();
+    let f = c.floor.1;
+    let fc = code_of(&placed(&c.floor.0));
+    assert_ne!(fc, UNSUPPORTED, "floor block not in G3");
+    let mut floor = vec![];
+    for x in f[0]..=f[1] {
+        for z in f[2]..=f[3] {
+            for y in f[4]..=f[5] {
+                floor.push(b.index((x - c.origin.0, y - c.origin.1, z - c.origin.2)));
+            }
+        }
+    }
+    write!(s, "floor {} {}", fc, floor.len()).unwrap();
+    for i in &floor {
+        write!(s, " {i}").unwrap();
+    }
+    writeln!(s).unwrap();
+    writeln!(s, "cmds {}", c.cmds.len()).unwrap();
+    for (p, pl, _) in &c.cmds {
+        writeln!(s, "{} {}", b.index(*p), code_of(pl)).unwrap();
+    }
+    writeln!(s, "input {}", b.index(c.input)).unwrap();
+    writeln!(s, "schedule {} {} {}", c.settle, c.cycles, c.half).unwrap();
+    write!(s, "watch {}", c.watch.len()).unwrap();
+    for w in &c.watch {
+        write!(s, " {}", b.index(*w)).unwrap();
+    }
+    writeln!(s).unwrap();
+    write!(s, "alpha {}", c.alpha.len()).unwrap();
+    for p in &c.alpha {
+        write!(s, " {}", code_of(p)).unwrap();
+    }
+    writeln!(s).unwrap();
+    std::fs::write(out, s).unwrap();
+    let unsupported = c.alpha.iter().filter(|p| code_of(p) == UNSUPPORTED).count();
+    eprintln!("{out}: box {:?} ({} cells), {} commands, alphabet {} ({} not in G3)", b.dims, b.dims.0 * b.dims.1 * b.dims.2, c.cmds.len(), c.alpha.len(), unsupported);
+}
+
+// ---- draws, as probe.rs makes them -----------------------------------------------------------
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E3779B97F4A7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+        z ^ (z >> 31)
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        (self.next() as u128 * n as u128 >> 64) as u64
+    }
+}
+
+fn gcd(a: u128, b: u128) -> u128 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter().rposition(|a| a == name).map(|i| args[i + 1].clone())
+}
+
+/// probe's enumeration for one draw: the candidates in the order it walks them.
+fn draw_candidates(c: &Case, k: usize, draw: u64, seed: u64, budget: Option<u128>) -> Vec<Vec<(usize, usize)>> {
+    let mut rng = Rng(seed ^ (k as u64) << 48 ^ draw.wrapping_mul(0x2545F4914F6CDD1D));
+    let mut pool: Vec<usize> = (0..c.slots.len()).collect();
+    let mut chosen = vec![];
+    for _ in 0..k {
+        let j = rng.below(pool.len() as u64) as usize;
+        chosen.push(pool.swap_remove(j));
+    }
+    chosen.sort_by_key(|&s| c.slots[s].1);
+    let cmd_of: Vec<usize> = chosen.iter().map(|&s| c.slots[s].1).collect();
+    let a = c.alpha.len() as u128;
+    let space = a.pow(k as u32);
+    let mut mul = (rng.next() as u128 % space.max(1)) | 1;
+    while gcd(mul, space) != 1 {
+        mul = (mul + 2) % space.max(2);
+    }
+    let add = rng.next() as u128 % space.max(1);
+    let total = budget.map_or(space, |b| b.min(space));
+    (0..total)
+        .map(|pos| {
+            let mut idx = (mul * pos + add) % space;
+            cmd_of
+                .iter()
+                .map(|&ci| {
+                    let s = (ci, (idx % a) as usize);
+                    idx /= a;
+                    s
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn cmd_draw(args: &[String]) {
+    let c = load_case(&args[2]);
+    let k: usize = arg(args, "--k").expect("--k").parse().unwrap();
+    let draws: u64 = arg(args, "--draws").map_or(1, |v| v.parse().unwrap());
+    let first: u64 = arg(args, "--first").map_or(0, |v| v.parse().unwrap());
+    let seed: u64 = arg(args, "--seed").map_or(1, |v| v.parse().unwrap());
+    let budget: Option<u128> = arg(args, "--budget").map(|v| v.parse::<f64>().unwrap() as u128);
+    let out = args.last().unwrap();
+    let mut w = std::io::BufWriter::new(std::fs::File::create(out).unwrap());
+    let mut n = 0;
+    for d in first..first + draws {
+        for cand in draw_candidates(&c, k, d, seed, budget) {
+            write!(w, "{d} {}", cand.len()).unwrap();
+            for (ci, ai) in cand {
+                write!(w, " {ci} {ai}").unwrap();
+            }
+            writeln!(w).unwrap();
+            n += 1;
+        }
+    }
+    eprintln!("{out}: {n} candidates");
+}
+
+fn read_cands(path: &str) -> Vec<Vec<(usize, usize)>> {
+    std::fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let v: Vec<usize> = l.split_whitespace().map(|x| x.parse().unwrap()).collect();
+            (0..v[1]).map(|i| (v[2 + 2 * i], v[3 + 2 * i])).collect()
+        })
+        .collect()
+}
+
+// ---- runs on redsim ---------------------------------------------------------------------------
+
+fn mix(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    z ^ (z >> 31)
+}
+
+impl Case {
+    fn abs(&self, p: (i32, i32, i32)) -> BlockPos {
+        BlockPos::new(self.origin.0 + p.0, self.origin.1 + p.1, self.origin.2 + p.2)
+    }
+
+    fn ground(&self) -> Level {
+        let mut level = Level::new();
+        let fl = BlockInput::parse(&self.floor.0).unwrap();
+        let [x0, x1, z0, z1, y0, y1] = self.floor.1;
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                for y in y0..=y1 {
+                    setblock(&mut level, BlockPos::new(x, y, z), &fl, true);
+                }
+            }
+        }
+        for _ in 0..self.flush {
+            level.tick();
+        }
+        level
+    }
+
+    /// The whole schedule with `sub` substituted; `frame` sees the level after each frame.
+    fn run(&self, mut level: Level, sub: &[(usize, usize)], mut frame: impl FnMut(&Level, usize)) {
+        for (i, (p, b, strict)) in self.cmds.iter().enumerate() {
+            let b = sub.iter().find(|s| s.0 == i).map(|s| &self.alpha[s.1]).unwrap_or(b);
+            setblock(&mut level, self.abs(*p), &b.input, *strict);
+        }
+        let mut f = 0;
+        frame(&level, f);
+        for _ in 0..self.settle {
+            level.tick();
+            f += 1;
+            frame(&level, f);
+        }
+        let input = self.abs(self.input);
+        let (on, off) = (BlockInput::parse("redstone_block").unwrap(), BlockInput::parse("air").unwrap());
+        for _ in 0..self.cycles {
+            for drive in [&on, &off] {
+                setblock(&mut level, input, drive, false);
+                f += 1;
+                frame(&level, f);
+                for _ in 0..self.half {
+                    level.tick();
+                    f += 1;
+                    frame(&level, f);
+                }
+            }
+        }
+    }
+
+    fn frames(&self) -> usize {
+        1 + self.settle as usize + self.cycles as usize * 2 * (1 + self.half as usize)
+    }
+}
+
+/// G3's view of one cell: its code, and a moving piston's block-entity fields. None: no G3 code.
+fn cell_view(level: &Level, p: BlockPos) -> Option<(u16, Option<u64>)> {
+    let s = level.peek(p);
+    let c = encode(s)?;
+    if c & 31 != K_MOVING {
+        return Some((c, None));
+    }
+    let be = match level.block_entities.get(&p) {
+        Some(&id) if !level.be_arena[id].removed => level.be_arena[id].piston,
+        _ => None,
+    };
+    Some((c, match be {
+        None => None,
+        Some(d) => Some(
+            encode(d.moved_state)? as u64
+                | (d.extending as u64) << 16
+                | (d.source as u64) << 17
+                | ((d.progress * 2.0) as u64) << 18
+                | ((d.progress_o * 2.0) as u64) << 20
+                | (d.direction as u64) << 22,
+        ),
+    }))
+}
+
+/// The frame hash gpu/g3.h computes (g3_frame_hash): over the cells G3 may write, in cell order.
+fn frame_hash(level: &Level, cells: &[(usize, BlockPos)]) -> u64 {
+    let mut h: u64 = 0x6A09E667F3BCC909;
+    for &(i, p) in cells {
+        match cell_view(level, p) {
+            None => return 0, // a state G3 cannot hold: never equal to G3's hash
+            Some((0, _)) => {}
+            Some((c, be)) => {
+                h = mix(h ^ (c as u64 | (i as u64) << 16));
+                if let Some(e) = be {
+                    h = mix(h ^ e ^ 1 << 63);
+                }
+            }
+        }
+    }
+    h
+}
+
+fn cmd_judge(args: &[String]) {
+    let c = load_case(&args[2]);
+    let mut cands = read_cands(&args[3]);
+    cands.insert(0, vec![]);
+    let out = &args[4];
+    let threads: usize = arg(args, "--threads").map_or(1, |v| v.parse().unwrap());
+    let b = boxed(&c);
+    let cells: Vec<(usize, BlockPos)> = b.allowed().into_iter().map(|(i, p)| (i, c.abs(p))).collect();
+    let ground = c.ground();
+    let nf = c.frames();
+    let mut hashes = vec![0u64; cands.len() * nf];
+    let refused = std::sync::atomic::AtomicU64::new(0);
+    std::panic::set_hook(Box::new(|_| {}));
+    let chunk = cands.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        for (ci, out) in cands.chunks(chunk).zip(hashes.chunks_mut(chunk * nf)) {
+            let (c, cells, ground, refused) = (&c, &cells, &ground, &refused);
+            s.spawn(move || {
+                for (j, cand) in ci.iter().enumerate() {
+                    let row = &mut out[j * nf..(j + 1) * nf];
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        c.run(ground.clone(), cand, |l, f| row[f] = frame_hash(l, cells));
+                    }));
+                    if r.is_err() {
+                        refused.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        row.iter_mut().for_each(|h| *h = u64::MAX);
+                    }
+                }
+            });
+        }
+    });
+    let mut w = std::io::BufWriter::new(std::fs::File::create(out).unwrap());
+    for h in &hashes {
+        w.write_all(&h.to_le_bytes()).unwrap();
+    }
+    eprintln!("{out}: {} runs (the original door first) x {nf} frames, {} refused by redsim", cands.len(), refused.into_inner());
+}
+
+fn cmd_frames(args: &[String]) {
+    let c = load_case(&args[2]);
+    let mut sub = vec![];
+    for part in args[3].split(';').filter(|p| !p.is_empty()) {
+        let (i, a) = part.split_once('=').unwrap();
+        sub.push((i.parse().unwrap(), a.parse().unwrap()));
+    }
+    let from: usize = arg(args, "--from").map_or(0, |v| v.parse().unwrap());
+    let to: usize = arg(args, "--to").map_or(usize::MAX, |v| v.parse().unwrap());
+    let b = boxed(&c);
+    let cells: Vec<(usize, BlockPos)> = b.allowed().into_iter().map(|(i, p)| (i, c.abs(p))).collect();
+    let mut prev: Vec<Option<(u16, Option<u64>)>> = vec![None; cells.len()];
+    c.run(c.ground(), &sub, |l, f| {
+        let mut line = String::new();
+        for (j, &(i, p)) in cells.iter().enumerate() {
+            let v = cell_view(l, p);
+            if v != prev[j] {
+                prev[j] = v;
+                if f >= from && f <= to {
+                    match v {
+                        None => line += &format!(" {i}=?{}", l.peek(p).to_string_full()),
+                        Some((code, be)) => {
+                            line += &format!(" {i}={code}");
+                            if let Some(e) = be {
+                                line += &format!("/{e:x}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if f >= from && f <= to && !line.is_empty() {
+            println!("{f}{line}");
+        }
+    });
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("props") => cmd_props(),
+        Some("compile") => cmd_compile(&args[2], &args[3]),
+        Some("draw") => cmd_draw(&args),
+        Some("judge") => cmd_judge(&args),
+        Some("frames") => cmd_frames(&args),
+        _ => {
+            eprintln!("usage: g3ref {{props | compile CASE OUT | draw CASE --k K --draws D [--budget B] OUT | judge CASE CANDS OUT | frames CASE 'i=a;...'}}");
+            std::process::exit(2);
+        }
+    }
+}
