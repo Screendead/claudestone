@@ -41,8 +41,8 @@ def ticks(geo) -> int:
     return 2 * full(geo)[3]
 
 
-def _g(geo):
-    return (ctypes.c_int * 6)(*full(geo))
+def _g(geo, mat=0, deep=0):
+    return (ctypes.c_int * 8)(*full(geo), mat, deep)
 
 
 def lib():

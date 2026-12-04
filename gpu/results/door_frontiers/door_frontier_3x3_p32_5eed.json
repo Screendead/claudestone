@@ -1,0 +1,29 @@
+{
+ "geo": [
+  3,
+  3,
+  4,
+  32,
+  24,
+  0
+ ],
+ "mat": 0,
+ "deep": 0,
+ "seed": 24301,
+ "lim": [
+  3000,
+  8000
+ ],
+ "from": null,
+ "perturb": 0,
+ "chains": 41984,
+ "seconds": 300.0,
+ "evaluations": 195456512,
+ "hit_evaluations": 0,
+ "chains_hit": 0,
+ "restarts": 70843,
+ "best_energy": 4128,
+ "overflow": 0,
+ "longest_launch_ms": 66.8,
+ "frontier": []
+}

@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 mkdir -p twin
 cp kin_expand.h sched.h sched_twin.c sched_ref.py kin_bfs_scale.c g1.h g1_twin.c door.h door_twin.c twin/
 mkdir -p gpurun
-cp cudaenv.py requirements.txt g1.h g1_gpu.py g1.py door.h door.py door_gpu.py seeds/door_2x2.json gpurun/
+cp cudaenv.py requirements.txt g1.h g1_gpu.py g1.py door.h door.py door_gpu.py seeds/door_2x2.json seeds/door_3x3_hand.json door_matrix.sh door_resident.sh door_resident.py gpurun/
 printf "ziglang\nnumpy\n" > twin/requirements.txt
 cat > twin/run.sh <<'EOS'
 set -e
