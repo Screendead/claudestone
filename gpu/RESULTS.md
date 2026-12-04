@@ -704,3 +704,59 @@ gpu/build/door_twin 16384 256 6 gpu/build/twin_2x2_seeded.bin 2 2 4 1000 8000 16
 gpu/build/door_twin 16384 256 6 gpu/build/twin_3x3.bin 3 3 4 1000 8000 24 20
 python gpu/door_authority.py FRONTIER.json --oracle . --sat dsat6 --planes flat wall_x wall_z --tag NAME
 ```
+
+# G3 S0 speed spike: the 3x3 door's refill, before building G3 (2026-12-04)
+
+The gate in `docs/research/gpu_full_repertoire.md`: on `door_3x3_plane`'s refill case, a G1-style engine
+covering what the door uses must run the probe's candidates at **4x redsim per thread** on the CPU twin,
+and at **5x the 12-thread twin** on the 3090. Either one missed and nothing more is built.
+
+**What G3 is now.**
+- `g3.h`: redsim's tick as dense arrays over a fixed box, one header for the twin (`g3_twin.c`) and the
+  kernel (`g3_gpu.py`, NVRTC). A cell is a 16-bit code (kind, facing, a few state bits).
+- Blocks: stone, sandstone, white concrete, smooth quartz, glass, obsidian, slime, honey, redstone
+  block, note block (instrument from the block below), observer, piston, sticky piston, piston head,
+  moving piston (with its block entity), repeater, iron trapdoor.
+- Machinery, each as redsim does it: setblock flags, the collecting neighbour updater, shape updates in
+  their order, scheduled ticks by (priority, sub-tick) with redsim's dedupe, block events in queue
+  order, block-entity tickers in list order, the piston structure resolver, `moveBlocks` with the
+  vacated cells in Java `HashMap` order (bucket of the `Vec3i` hash; a bucket that would treeify or
+  resize flags), landing two ticks after the move, short retraction.
+- The harness side: placement as `setblock ... strict` in the case's order, the input as a non-strict
+  setblock, the probe's schedule (60 settle ticks, 2 cycles of 40 ticks a half), the probe's early
+  exit at the first doorway row that differs from the original door's.
+- **Flags, never a guess:** a state outside the list above (dust, torches, comparators, anything with
+  block-entity data); a write outside the box; a queue overflow; a repeater whose support is a moving
+  piston (redsim drops it by a rule G3 does not follow); a hash bucket of 9 or more; an overdue tick.
+- `g3ref` (redsim, `redsim/src/bin/g3ref.rs`): compiles a probe case for G3, `trim`s its alphabet to
+  what G3 encodes, draws exactly the candidates `probe` runs for the same arguments, and judges: per
+  frame, a hash of every cell G3 may write, in G3's codes. `gpu/g3_judge.py` compares two judge files.
+
+**The case.** `python -m scripts.probe case door_3x3_plane` gives 82 slots and a 71-state alphabet.
+15 of the 71 are dust, torches and comparators, which the door does not use and G3 flags, so the
+speed gate runs on the case `g3ref trim` leaves: the same slots, 56 states, used by `probe` and by G3
+alike. Box: 23 x 24 x 17 cells (the build's bounds grown by 3 for moves, then 4 for reads).
+
+## Twin against redsim (pass)
+- Every cell code's properties (push reaction, solidity, conductivity, signal source, ...): the twin's
+  and redsim's lists are identical (`g3_twin props` against `g3ref props`, 232 codes).
+- The original door: all 225 frames equal.
+- Refill candidates as `probe` draws them (seed 1), every cell G3 may write, every frame of the whole
+  schedule (no early exit), each with the original door first:
+
+| Candidates | Runs | Flagged | Unflagged that differ |
+|---|---|---|---|
+| k = 2, 10 draws x 300 | 3,001 | 6 | **0** |
+| k = 2, 40 draws x 1,000 (6,937 of them probe hits) | 40,001 | 84 | **0** |
+| k = 3, 20 draws x 250 | 5,001 | 89 | **0** |
+
+  The flagged runs agree up to their flag's frame. Every flag in them is a repeater on a moving piston.
+- **The probe's own figures match.** On the first two sets, the twin in probe mode gives `probe`'s
+  hits, first hit and fail-tick histogram per draw, the flagged candidates excepted.
+- **The judge is live.** Mutated twins on the 3,001: shape updates in `Direction` value order instead
+  of update order, 91 differ; observers waiting 3 ticks instead of 2, all 3,001 differ.
+- **Followed but not exercised by this case (INFERRED from 0 differences):** three mutants also gave 0
+  differences: vacated cells in insertion order instead of hash order (also 0 on the 40,001 and the
+  5,001), repeaters at another tick priority, and no short retraction. The code follows redsim for all
+  three, but nothing in this door's refills tells them apart, so they are unproven here. The hash
+  order is what a door with slime or honey blocks beside observed cells would test.
