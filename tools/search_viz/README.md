@@ -8,16 +8,40 @@ is a real candidate. The page takes the walk position the search has reached at 
 feed line, advanced at the measured rate) and decodes it, so frames step about rate/60 candidates apart.
 The strip at the bottom adds one column per frame, one row per hole, coloured by the block in it.
 
+## On the GPU machine (the normal way)
+
+The search runs as a resident service on the machine with the GPU, like a folding client: a page on that
+machine's own `http://localhost:8765` with Start and Stop, and the live view. Nothing runs or relays from
+another computer. Install it once from a checkout that can reach the machine's Docker:
+
 ```sh
-python -m tools.search_viz --job g3_compact        # follow a scripts.jobs job (its log; cases from its dir)
+sh gpu/g3_search_make.sh DIR CASE.txt...      # stage the search and its cases
+echo "CASE K DRAWS BUDGET" > DIR/plan.txt     # steps, worked in order (gpu/g3_search_resident.py)
+python -m tools.search_viz.deploy DIR         # container search-viz, volume search-viz-job
+```
+
+The container (image `redstone-satellite:26.3`, the GPU, 2 CPUs, 4 GB) restarts with Docker and serves on
+the machine's 127.0.0.1 only. Start runs plan.txt through `g3_search_resident.py` and `g3_search_resident.sh`
+(chunks of 600 s, `--feed 1`). Stop kills the running chunk, and its unfinished draw runs again on the next
+Start. The log, plan and Start/Stop state live on the volume, so a restart or a redeploy (new cases, a new
+plan.txt) keeps them, and the service comes back running or stopped as it was left. Results are the `{"k"`
+lines in `/job/log` on the volume. The page also shows the GPU's load, temperature and power, so another job
+on the GPU is visible.
+
+The service does not take `scripts.remote_run`'s GPU lock, which lives on the computer that started a run.
+While the service runs, a `remote_run --gpus` job started elsewhere shares the GPU with it.
+
+## Elsewhere
+
+```sh
 python -m tools.search_viz --log FILE --case CASE.txt   # follow any log
+python -m tools.search_viz --job NAME              # a scripts.jobs job's log on this computer
 python -m tools.search_viz --replay FILE --case CASE.txt [--speed 4] [--once]
 python -m tools.search_viz --demo                  # a recorded G3 run on door_3x3_plane, looped
 ```
 
-Then open http://127.0.0.1:8765/ (`--port` to change it). The server is the standard library only. It
-tails the log and passes its lines to the page as server-sent events. A log without feed lines (a search
-started without `--feed`) still shows each unit as it finishes: its rate and its hits.
+Each serves http://127.0.0.1:8765/ (`--port` to change it), with the standard library only. A log without
+feed lines still shows each unit as it finishes, with its rate and hits.
 
 ## The feed
 
