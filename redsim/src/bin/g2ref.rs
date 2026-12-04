@@ -12,6 +12,8 @@
 //! ticks not counted).
 //! With --rest, the case is placed, every block is cloned onto itself (each gets an update) and
 //! the pending tick count is reported in the E line, before the run starts again from a fresh level.
+//! With --bench, nothing is read back: each case is placed and run with its inputs, and the total
+//! seconds spent placing and ticking are printed at the end (gpu/bench_vs_redsim.py).
 
 use redsim::commands::{clone_self, setblock, setblock_with, BlockInput};
 use redsim::core::BlockPos;
@@ -142,8 +144,26 @@ impl Pending for Level {
     }
 }
 
+fn bench(case: &Case) {
+    let mut level = place(case);
+    let (ox, oy, oz) = case.origin;
+    let mut at = 0;
+    for k in 0..case.ticks {
+        while at < case.inputs.len() && case.inputs[at].0 == k {
+            let (_, x, y, z, s) = &case.inputs[at];
+            let input = BlockInput::parse(s).unwrap_or_else(|| panic!("unknown block state {s}"));
+            setblock(&mut level, BlockPos::new(ox + x, oy + y, oz + z), &input, false);
+            at += 1;
+        }
+        level.tick();
+    }
+    std::hint::black_box(&level);
+}
+
 fn main() {
     let rest = std::env::args().any(|a| a == "--rest");
+    let timing = std::env::args().any(|a| a == "--bench");
+    let mut spent = std::time::Duration::ZERO;
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
@@ -171,10 +191,19 @@ fn main() {
             "I" => case.as_mut().unwrap().inputs.push((w[1].parse().unwrap(), n(2), n(3), n(4), w[5].to_string())),
             "E" => {
                 let c = case.take().unwrap();
+                if timing {
+                    let t = std::time::Instant::now();
+                    bench(&c);
+                    spent += t.elapsed();
+                    continue;
+                }
                 writeln!(out, "C {}", c.id).unwrap();
                 run(&c, rest, &mut out);
             }
             _ => panic!("bad line {line}"),
         }
+    }
+    if timing {
+        writeln!(out, "T {}", spent.as_secs_f64()).unwrap();
     }
 }
