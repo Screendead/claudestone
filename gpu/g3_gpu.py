@@ -4,9 +4,10 @@ compiles the same text). The case is `g3ref compile`'s, the candidates `g3ref dr
   python3 g3_gpu.py verify CASE CANDS OUT        the 16-byte result of every candidate (cmp with g3_twin verify)
   python3 g3_gpu.py bench CASE CANDS [--reps R]  candidates/s, with the probe's early exit
 
---sched static: each thread runs whole candidates, grid-stride. --sched refill (default): each thread
-runs one frame per pass and takes the next candidate from a shared counter when its own ends, so a
-warp's lanes stay busy while one of them runs a door that works to the end of the schedule.
+--sched static (default): each thread runs whole candidates, grid-stride. --sched refill: each thread
+runs one frame per pass and takes the next candidate from a shared counter when its own ends.
+Static with a grid of several times the resident threads is the fastest measured (gpu/RESULTS.md, G3):
+the block scheduler then balances the load a block at a time.
 --level local keeps each thread's level in local memory, --level global one per lane in a device buffer.
 bench takes comma lists for --sched, --level, --block and --blocks-per-sm and runs every combination.
 Timing excludes the NVRTC compile and a warm-up launch, and synchronises before each clock read."""
@@ -22,9 +23,9 @@ ap.add_argument('case')
 ap.add_argument('cands')
 ap.add_argument('out', nargs='?')
 ap.add_argument('--reps', type=int, default=3)
-ap.add_argument('--block', default='128', help='threads per block; bench takes a comma list')
-ap.add_argument('--blocks-per-sm', default='8', help='bench takes a comma list')
-ap.add_argument('--sched', default='refill', help='static or refill; bench takes a comma list')
+ap.add_argument('--block', default='512', help='threads per block; bench takes a comma list')
+ap.add_argument('--blocks-per-sm', default='16', help='bench takes a comma list')
+ap.add_argument('--sched', default='static', help='static or refill; bench takes a comma list')
 ap.add_argument('--level', default='local',
                 help="local: each thread's level in local memory; global: one per lane in a device buffer")
 ap.add_argument('--stack', type=int, default=0, help='cudaLimitStackSize in bytes; 0: the kernel frame plus 16384')
