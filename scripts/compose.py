@@ -90,7 +90,8 @@ def cmd_case(a):
         box = [(x, y, z) for x in range(lo[0], hi[0] + 1) for y in range(lo[1], hi[1] + 1) for z in range(lo[2], hi[2] + 1)]
         slots = sorted(p for p in box if p[axis] in layers and p not in fixed)
         # Nothing may stand in the removed face or outside the door's box on any tick.
-        shell = {(x, y, z) for x in range(lo[0] - 1, hi[0] + 2) for y in range(lo[1] - 1, hi[1] + 2)
+        # Below y 0 is the floor, never air, so the shell stops at the surface.
+        shell = {(x, y, z) for x in range(lo[0] - 1, hi[0] + 2) for y in range(max(lo[1] - 1, 0), hi[1] + 2)
                  for z in range(lo[2] - 1, hi[2] + 2)} - set(box)
         face_layer = {p for p in box if p[axis] == face}
         forbid = sorted((face_layer | shell) - set(spec.fixtures) - {inp} - (set(occupied) - drop))
