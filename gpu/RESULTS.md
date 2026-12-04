@@ -1400,3 +1400,77 @@ done
   figure and the GPU / 12-thread ratios above.
 - A search driver that streams draws to the GPU in launches of about one candidate per thread, with
   per-launch upload and readback overlapped. That would measure the INFERRED claim that I/O keeps the rate.
+
+# G3 search: `scripts.probe`'s searcher on the 3090 (2026-12-04)
+
+`gpu/g3_search.py` runs a probe case (`scripts.probe case`) with the same draws as redsim's `probe` and
+prints the same per-draw JSON line. Each candidate runs in G3 on the GPU; one that G3 flags is run by
+redsim (`probe --positions`, fed "DRAW POS" lines) on the CPU and counted as `probe` counts it. A draw's
+line is printed only after redsim has answered all of its flagged candidates, so none is dropped.
+
+- **Candidates are made on the GPU.** Probe walks position `pos` of a draw as `(mul * pos + add) mod a^k`.
+  The driver computes the walk's index `s0` at each launch's first position with Python ints. Thread `i`
+  adds `i * mul` to `s0` digit by digit in base `a`, so no 128-bit arithmetic and no per-launch upload.
+  The draw's RNG, slot choice and `mul`/`add` are ported to Python; they give `g3ref draw`'s candidates
+  line for line at k = 2, 3 and 7.
+- **Per launch the GPU returns** the fail-tick histogram, the hit positions (with a mask of the slots set
+  to air) and the flagged positions. Redsim answers a launch's flagged candidates while the next launch
+  runs.
+- **Extra output.** The line adds `backend` and `to_redsim` (candidates G3 flagged). Every hit that puts air
+  in a slot, a refill with fewer blocks, gets its own `{"fewer": ...}` line with the cells it changes.
+- `G3_MAXK` is now an `#ifndef` default (4); the search builds with 16.
+- `scripts.probe case --plane` keeps only the slots in the doorway's plane. On a one-plane door the other
+  slots are hallway walls, and removing those leaves the doorway trace unchanged: 900 of the 16,243 k = 6
+  hits on the whole `door_3x3_plane` case below are such removals.
+
+## Equality with redsim's probe (pass, MEASURED)
+`door_3x3_plane`'s case, every draw's line compared field by field with `probe`'s, `seconds` excepted
+(`gpu/probe_same.py`): slots, original, space, evaluated, complete, first_hit, hits, refused, the first 200
+hits and the fail-tick histogram. Redsim ran on the laptop, G3 on the 3090.
+
+| Set | Draws | Candidates | Hits | G3 sent to redsim | Draws that differ |
+|---|---|---|---|---|---|
+| k = 2, budget 1,000 | 40 | 40,000 | 6,513 | 0 | 0 |
+| the same, G3 built with `G3_MAXST=8` to force flags | 40 | 40,000 | 6,513 | 805 | 0 |
+| k = 1, `--every`, whole space | 82 | 5,822 | 1,811 | 0 | 0 |
+| k = 6, budget 100,000 | 100 | 10,000,000 | 658 | 0 | 0 |
+| k = 8, budget 100,000 | 50 | 5,000,000 | 0 | 0 | 0 |
+| k = 6, `G3_MAXST=8` | 20 | 2,000,000 | 8 | 68,092 | 0 |
+
+The forced sets check the fallback: with the scheduled-tick list cut to 8 entries, G3 flags 2% (k = 2)
+and 3.4% (k = 6) of the candidates for overflow, redsim runs them, and the merged lines equal `probe`'s.
+At the default capacities no candidate of these sets is flagged.
+
+## Speed (MEASURED, desktop)
+The same case, in one 2-CPU GPU container; redsim's `probe` (musl build) in the same container:
+
+| | k = 6 | k = 2 |
+|---|---|---|
+| G3 search on the 3090 | **2.96e6/s** (200,000,000 candidates, 10 draws of 2e7, 67.5 s, 0 to redsim) | 2.0e5/s (50,410 candidates, too few to fill the GPU) |
+| redsim `probe`, 1 thread | 1.38e4/s (400,000) | 7.3e3/s (40,000) |
+| redsim `probe`, 2 threads | 3.16e4/s (400,000) | |
+
+- **215x one redsim thread at k = 6**, as the search runs it: draw setup, launches of 671,744 (512 x 16 per SM),
+  per-launch readback and the hit bookkeeping all inside the time.
+- At k = 6 most candidates differ in the first doorway row, so a candidate is mostly the 60 settle ticks.
+  S1's 1.16e6/s at k = 2 is the rate when more candidates run the whole schedule.
+
+## How to rerun
+```
+python -m scripts.probe case door_3x3_plane case.txt
+sh gpu/g3_search_make.sh DIR case.txt          # g3.h, the driver, probe for linux-musl, case.g3
+P=redsim/target/release/probe
+$P case.txt --k 2 --draws 40 --budget 1000 --threads 8 > A.jsonl
+$P case.txt --k 1 --every --draws 82 --threads 8 > E.jsonl
+$P case.txt --k 6 --draws 100 --budget 100000 --threads 8 > C.jsonl
+$P case.txt --k 8 --draws 50 --budget 100000 --threads 8 > D.jsonl
+$P case.txt --k 6 --draws 20 --budget 100000 --threads 8 > F.jsonl
+# in DIR/proof.sh, run by: python -m scripts.remote_run DIR --gpus --jobs 2 -- sh proof.sh
+#   python3 g3_search.py case.txt case.g3 --k 2 --draws 40 --budget 1000 --out A.jsonl
+#   ... the same for E, C, D, F; B and F again with --cflags=-DG3_MAXST=8
+python3 gpu/probe_same.py A.jsonl DIR/A.jsonl  # and each other set
+```
+A resident search: a `plan.txt` of `CASE K DRAWS BUDGET` lines in DIR, then
+`python -m scripts.jobs start NAME DIR --jobs 2 --gpus --resume 'python3 g3_search_resident.py' -- sh g3_search_resident.sh`.
+Chunks of about 600 s, so the GPU lock passes to other GPU jobs between them; the resume step reads the
+log for the draws done.
