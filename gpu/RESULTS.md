@@ -1513,3 +1513,56 @@ A resident search: a `plan.txt` of `CASE K DRAWS BUDGET` lines in DIR, then
 `python -m scripts.jobs start NAME DIR --jobs 2 --gpus --resume 'python3 g3_search_resident.py' -- sh g3_search_resident.sh`.
 Chunks of about 600 s, so the GPU lock passes to other GPU jobs between them; the resume step reads the
 log for the draws done.
+
+# G3 tree walk: redsim's exact pruned refill walk on the 3090 (2026-12-04)
+
+`g3_search.py --walk tree` decides a draw's |A|^k candidates as redsim's `probe --walk tree` does
+(`docs/research/door_compose.md`, "The refill tree walk"): every hole starts pending, a run branches on the
+first pending hole it touches, and a verdict reached with holes still pending stands for all their legal
+completions. It runs on the GPU (`g3_tree_gpu.py`) or on the CPU twin (`g3_twin tree`), and prints redsim's
+line. The affine walk stays the default and is unchanged.
+
+- **One accessor.** Every game-logic read or write of a cell in `g3.h` goes through `AT`, which under
+  `G3_TREE` flags the first touch of a pending cell (code 30) and halts the step; block entities are reached
+  through `AT` too. `RAW` (no hook) is left only for placement, reset, snapshots, the frame hash and the
+  doorway check, which redsim also makes as a harness read: a watched cell that is not pending and differs
+  fails the row whatever the pending holes hold, else the walk branches on the first pending watched cell.
+  No read path was found that could not be hooked.
+- **A node** loads its parent's frame-start snapshot (scalars, queues and the cells written since the
+  ground), places its letter, and runs to a verdict, a flag or a touch. On a touch it runs again from the
+  snapshot to the start of the touching frame and saves that as its children's snapshot. A node whose
+  written cells overflow the snapshot (`G3_SNAPC` 384) becomes a flagged leaf; flagged leaves' legal
+  completions go to redsim (`probe --positions`), as the affine walk's flagged candidates do.
+- **Support legality** is redsim's: its per-draw unary sets and pair tables (`probe --support-table`) are
+  read, not derived. Every allowed letter makes a child; pairs between pending holes are counted exactly
+  at the leaf (`g3_count`), as redsim counts them.
+- **On the GPU** a draw is walked depth first by batches of up to 65,536 nodes (one per thread): the deepest
+  level with nodes waiting gives the next batch, and a branching node's children (one per allowed letter, in
+  letter order) become the next level's waiting nodes. A level's snapshot pool is rewritten only when every
+  node below it is done, so memory is k pools of 65,536 snapshots (6 KB each) whatever the draw's size.
+  Counters are integer sums and leaves are sorted by path, so the output is the twin's to the byte.
+- **Checkpoints.** With `--split-depth s` the walk takes one node at a time above depth s and can stop there
+  (`--draw-seconds`, `--cap-nodes`): the line has `"resume"`, the letters along the path to the first node not
+  run, and `--resume` runs the rest; the chunks' counters, hit lists and verdict hashes add up to the whole
+  draw's. Nothing is kept per candidate.
+- **Alphabet.** `door_3x3_plane`'s case has A = 71, not 57: the 57 alphabet lines plus the slots' own states
+  (redsim counts them the same way). Its `--plane` case has 70.
+- `gpu/hostcuda/` is the part of CuPy the drivers use, on the CPU: the CUDA source compiled as C++ with the
+  keywords stubbed, one thread. With it the GPU driver's host logic was checked against the twin (cmp) at
+  k = 2 and 3, with batches of 256 and 512 nodes, before any GPU run.
+
+## Gates (pass, MEASURED)
+`door_3x3_plane`'s case (A = 71), support on unless stated; the GPU and its twin in one 2-CPU container on
+the desktop, redsim on the laptop.
+
+| Gate | Set | Result |
+|---|---|---|
+| Line for line with redsim's `probe --walk tree` (every field but `simulated` and `seconds`, and the `fewer` lines) | twin, k = 2 (40 draws), 3 (8), 4 (6) | 0 draws differ; at k = 4: 430,090 leaves, 39,640,971 covered, 112,829,115 filtered, 203,761 hits |
+| Kernel = twin (`cmp` of the output lines) | GPU, k = 2 (40 draws), 3 (20), 4 (6), with verdict hashes | identical |
+| Tree hits = affine hits minus the support-filtered, covered + filtered = space | GPU tree against the GPU affine walk's verdict of every candidate (`--outcomes`), k = 2 (40 draws, 201,640 candidates), 3 (20, 7,158,220), 4 (6, 152,470,086) | 0 draws differ: filtered count, hits, the exact hit set, fail-tick histogram and verdict hash |
+| Metamorphic (a verdict with holes pending must hold for any letters there, through the same frames) | GPU, 2 x 1,000,000 tests at k = 4; twin on the first 50,000 of each (`cmp`); twin on `g3_fuzz`'s seven profiles, 33,600 tests | 0 differ (282,210 verdicts with pending holes per million on the GPU); GPU = twin |
+| Chunks of a stopped and resumed draw add up to the whole draw | GPU, k = 4, draws 0-3, 2-4 chunks each | equal |
+| G3 S1 (`g3_s1.sh`, unchanged) | affine kernel = twin on c1m and c2m, whole, chunked and refill | identical; S1's stream bench, master's `g3.h` against this one interleaved: 1.074-1.084e6/s against 1.078-1.082e6/s, same checksum |
+
+The k = 4 hit sets were expanded pattern by pattern to their legal completions and compared with the
+affine walk's hits as a set.
