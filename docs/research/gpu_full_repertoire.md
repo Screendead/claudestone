@@ -54,12 +54,12 @@ queues (INFERRED): 1e5 resident candidates take under 1 GB.
 
 **Coverage, in stages** (redsim's `src/blocks/` families):
 
-| Stage | Blocks | Covers |
-|---|---|---|
-| S0 speed spike | the grid core, plain blocks, redstone block, pistons and sticky pistons whole (slime, honey, spit, 0-tick), observers, repeaters, note blocks, trapdoors | enough of `door_3x3_plane` to time it against redsim |
-| S1 | dust (legacy evaluator, hash order), comparators (both modes, analog), torches (burnout), lamps, targets, levers, buttons | every door and logic spec in the library with no container or entity |
-| S2 | containers and hoppers, droppers, dispensers' deterministic cases, composters, crafters, every analog source redsim reads | storage, item logic, clocks |
-| S3 | sculk sensors and vibrations, tripwire, pressure plates, lightning rods, copper bulbs, leaves and logs, fluids, the plain blocks' shape families | the rest of what redsim ports |
+| Stage | Blocks | Covers | State |
+|---|---|---|---|
+| S0 speed spike | the grid core, plain blocks, redstone block, pistons and sticky pistons whole (slime, honey, spit, 0-tick), observers, repeaters, note blocks, trapdoors | enough of `door_3x3_plane` to time it against redsim | built (2026-12-03); speed gate in `gpu/RESULTS.md` |
+| S1 | dust (legacy evaluator, hash order), comparators (both modes, analog), torches (burnout), lamps, targets, levers, buttons | every door and logic spec in the library with no container or entity | built (2026-12-04): twin = redsim on the door case, the family fuzz and 964 library tests (0 differ), kernel = twin; server sample to come (`gpu/RESULTS.md`) |
+| S2 | containers and hoppers, droppers, dispensers' deterministic cases, composters, crafters, every analog source redsim reads | storage, item logic, clocks | not started |
+| S3 | sculk sensors and vibrations, tripwire, pressure plates, lightning rods, copper bulbs, leaves and logs, fluids, the plain blocks' shape families | the rest of what redsim ports | not started |
 
 **The search interface.** One evaluator API with backends `redsim | g3-cpu | g3-gpu`: a base case, its tests (inputs
 and checks by tick) and a batch of mutations in; per candidate pass or first failing check and tick, score, flags,

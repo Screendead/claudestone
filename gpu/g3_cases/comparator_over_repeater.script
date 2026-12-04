@@ -1,0 +1,13 @@
+set 370 55 210 sandstone strict
+set 371 55 210 sandstone strict
+set 372 55 210 sandstone strict
+set 370 55 211 sandstone strict
+set 371 55 211 sandstone strict
+set 372 55 211 sandstone strict
+tick 3
+set 371 56 210 repeater[delay=4,facing=north] update
+tick 2
+set 371 56 210 comparator[facing=north] update
+tick 4
+set 371 56 211 redstone_block update
+tick 6

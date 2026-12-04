@@ -1071,3 +1071,332 @@ order, the repeater's tick priority, short retraction off.
 - The repeater on a moving piston (every flag in the judged runs above) followed instead of flagged.
 - Launches sized to about one candidate per thread (a `--chunk` in `g3_gpu.py`), and the 12-thread twin
   timed on a 2,000,000 stream, to replace the inferred figures above.
+
+# G3 S1: twin = redsim (2026-12-04)
+
+S1 adds these to `g3.h`, each ported from redsim with redsim as the judge: redstone dust (the legacy evaluator, its
+seven-cell update in Java HashSet order), torches (burnout), comparators (both modes, analog reads through a
+block), lamps, targets, levers and stone and oak buttons. It also covers plain full blocks, which carry the note
+block instrument they give, and a moving piston's face support (taken from its block entity's boxes, not
+flagged). A twin run that leaves what G3 follows sets a flag and stops. It never guesses. The flag bits are
+unsupported, outside the box, overflow, moved shape, hash bin and overdue.
+
+**Props (MEASURED).** `g3_twin props` and `g3ref props` print the same table for all 1,658 codes: conductor,
+push reaction, block entity, the full, center and rigid face masks, instrument, sticky, signal source, analog
+and full box.
+
+**Door gate, the full alphabet (MEASURED).** `door_3x3_plane`'s probe case, untrimmed: alphabet 71, of which 0
+are not in G3. Every frame of the whole schedule (225 frames) is compared with `g3_judge.py`, the original
+door included:
+
+| Candidates | Runs | Differ | Flagged | Header |
+|---|---|---|---|---|
+| k = 2, 10 draws x 300 | 3,001 | 0 | 0 | final (the mutant run's unmutated row) |
+| k = 2, 40 draws x 1,000 | 40,001 | 0 | 42, all outside the box | `a1206bf` |
+| k = 3, 20 draws x 250 | 5,001 | 0 | 3, all outside the box | `a1206bf` |
+
+The final header differs from `a1206bf` only by the `#ifndef` around its capacities.
+
+A run flagged "outside" pushes a block past the box's 3-cell margin. The twin stops it there and redsim runs
+on, so it goes to redsim in a search. On the k = 2 set, 37.6% of the candidates that S0 flagged now run to the
+end in G3. On k = 3 the figure is 49.7%.
+
+**Random cases per family (MEASURED, the final header; `1b8239e` gave the same counts).** `gpu/g3_fuzz.py`: 50 bases per profile, each a 6 x 3 x 7
+region above a sandstone floor filled from the profile's palette, with every cell a slot. Each base is drawn
+at k = 3 (50 candidates) and run in four variants: at origins (370, 56, 210), (-1234, 56, -777) and
+(53, 56, -4001), and mirrored in x at the second. That gives 10,200 runs per profile, every frame compared.
+
+| Profile | Runs | Differ | Flagged | Refused by redsim |
+|---|---|---|---|---|
+| dust | 10,200 | 0 | 30 overflow | 0 |
+| torch | 10,200 | 0 | 1 overflow | 0 |
+| comparator | 10,200 | 0 | 0 | 0 |
+| lamp_target | 10,200 | 0 | 0 | 0 |
+| lever_button | 10,200 | 0 | 0 | 0 |
+| moving_support | 10,200 | 0 | 4 outside the box | 0 |
+| mixed | 10,200 | 0 | 4 moved shape (redsim refused the same 4) | 4 |
+
+The fuzzer found one real bug before these runs. When a push destroys dust, the dust beside it diagonally was
+not updated (redsim's `updateIndirectNeighbourShapes`, missing from the destroy loop of `g3_move_blocks`). It
+gave 24 differing runs and was fixed in `1b8239e`. Three targeted cases in `gpu/g3_cases/` keep it, the
+torch burnout window and a pushed powered target covered.
+
+**Overflow.** The 31 overflow flags mean a fixed capacity ran out: the update stack (`G3_MAXU`, 256), the
+scheduled ticks, block events or the torch burnout list (32). All 31 come from the dust and torch profiles.
+The library gate below shows which capacities run out in larger builds. These runs go to redsim. A larger capacity costs memory in
+every GPU thread, so the capacities stay until a search shows that the flagged share matters (INFERRED).
+
+**Library gate (MEASURED).** `gpu/g3_specs.py` covers every library spec built only from blocks G3 has codes for
+and without entities: 368 of the 758 specs, 1,101 tests. Each test runs once through `spec._run` on SimRig,
+with redsim's `Sim` replaced by a recorder. The recorder keeps every command that changes the level as a
+script: the floor and its flush, the build's setblocks and self-clones, the drivers, lever and button use,
+`run` steps, and the ticks. The script is then replayed twice:
+- on redsim (`g3ref script-judge`);
+- on the twin (`g3_twin script`, through `g3_cmd_setblock` and `g3_cmd_clone_self`, the commands as the
+  harness runs them).
+
+After each command and each tick, the two sides hash every cell G3 may write. The box is the cells the
+commands touch, grown by 6 (by 3 when 6 would pass G3's 65,535 cells), plus 4 cells it only reads. That
+compares more than a trace: every cell of the box on every tick, not only the named cells.
+
+| Tests | Count |
+|---|---|
+| equal on every frame | 964 |
+| differ | 0 |
+| flagged (overflow), equal up to the flag | 15 |
+| skipped: a block G3 has no code for, set by a test step | 66 |
+| skipped: a command SimRig or the recorder does not model (`fill`, `summon`, a non-self `clone`, `gamerule`, `execute if blocks`) | 28 |
+| skipped: box over 65,535 cells | 22 |
+| skipped: door_cycle (the door gate covers doors) | 3 |
+| skipped: SimRig's light-check steps (`light_checks_torch_not_dust`) | 3 |
+
+By spec:
+- 322 specs are equal on every test.
+- 22 are equal on every test that ran, with the rest skipped.
+- 4 have a flagged test: `cpu_out_display`, `cpu_out_display_compact`, `seg_dec_bcd` and
+  `ref_mattbatwings_basic_pixel_display_8x8`.
+- 20 are skipped whole.
+
+The 3-cell margin first used for scripts flagged the four `extender_up4_*` specs, which push blocks past
+it. At 6 cells they are equal.
+
+**Overflow: which capacity, and that more is still exact (MEASURED).** Rebuilding the twin with one capacity
+raised at a time shows which one ran out:
+- `seg_dec_bcd` runs out of the torch burnout list (`G3_MAXTOG`, 32 entries).
+- The 8x8 pixel display and both CPU output displays run out of scheduled ticks (`G3_MAXST`, 96), then of a
+  second capacity.
+
+The capacities are now `#ifndef` defaults, so a build can raise them. With `--cflags "-DG3_MAXST=1024
+-DG3_MAXTK=1024 -DG3_MAXU=2048 -DG3_MAXTOG=256"` the gate gives 975 equal, 4 flagged and 0 differ. The 4
+flagged are tests of the 8x8 pixel display.
+
+The defaults stay as they are: they are sized for the GPU's memory per thread, and a flagged run goes to
+redsim.
+
+**Hash order of vacated cells (MEASURED).** `gpu/g3_cases/vacated_observer_order.txt` pushes two powered
+observers in one move. Each observer is the only power for a sticky piston, and both pistons can pull the
+same stone. The observer removed first wins the stone, so the outcome follows the Java HashMap bin order of
+the vacated cells. At origin (370, 56, 210) redsim's order removes the second observer first. In
+`vacated_observer_order_flipped.txt`, at (374, 56, 210), the order and the outcome reverse. The twin matches
+redsim at both origins, and so does the case at (-1234, 56, -777).
+
+**Mutants (MEASURED, the final header).** `gpu/g3_mutants.py` makes 24 mutants. Each changes one rule of `g3.h`
+by one exact text replacement, and the twin built from the copy is judged against redsim on every set:
+- door: 3,001 runs.
+- the seven fuzz profiles: 10,200 runs each.
+- the hand-made cases: 5 probe cases and 1 command script.
+- the 964 equal library tests, as scripts.
+
+A mutant counts as caught when a run differs before any flag. The unmutated header differs nowhere. 23 of the
+24 are caught. The one that is not cannot be reached by anything G3 runs. Run time: 12 min 52 s on the laptop,
+6 jobs.
+
+| Mutant | Caught by |
+|---|---|
+| `dust_set_insertion_order` | door, dust, torch, comparator, lamp_target, moving_support, mixed, specs |
+| `dust_incoming_no_diagonals` | dust, torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `dust_no_line_fixup` | door, dust, torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `dust_no_indirect` | dust, torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `dust_sees_own_power` | door, dust, torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `dust_no_neighbouring_wires` | dust, torch, comparator, lamp_target, lever_button, moving_support, mixed |
+| `torch_burnout_9` | torch, comparator, lamp_target, mixed, cases, specs |
+| `torch_delay_3` | torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `torch_prune_59` | torch, cases |
+| `comparator_subtract_as_compare` | comparator, mixed, specs |
+| `comparator_side_diodes_only` | comparator, moving_support, mixed, specs |
+| `comparator_priority_swapped` | door, comparator, moving_support, mixed, specs |
+| `comparator_output_kept_across_block_change` | cases (`comparator_over_repeater.script`, run separately with `--sets cases`) |
+| `comparator_output_reset_on_same_block` | comparator, moving_support, mixed, specs |
+| `lamp_off_delay_2` | torch, comparator, lamp_target, lever_button, moving_support, mixed, specs |
+| `repeater_locked_by_repeaters_only` | comparator, moving_support, specs |
+| `wall_torch_powers_support` | door, torch, comparator, lamp_target, lever_button, moving_support, mixed, specs |
+| `moving_face_always_sturdy` | door, lamp_target, lever_button, moving_support, mixed |
+| `moving_face_never_sturdy` | door, lever_button, moving_support, mixed, specs |
+| `lever_button_direct_all_sides` | lamp_target, lever_button, moving_support, mixed, specs |
+| `button_tick_no_support_update` | not caught (below) |
+| `target_no_on_place_reset` | lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `vacated_insertion_order` | cases |
+| `observer_delay_3` | door, dust, torch, lamp_target, moving_support, mixed, specs |
+
+`comparator_output_kept_across_block_change` shows only when a comparator is set over a block whose code uses
+bits 10 to 13. No probe case, fuzz run or library test does that. `gpu/g3_cases/comparator_over_repeater.script`
+sets one over a repeater of delay 4. The twin matches redsim there, and the mutant differs at that frame.
+`button_tick_no_support_update` breaks the button's own release
+tick, which G3 keeps for completeness: the harness, on the server and on SimRig, releases a pressed button
+with a setblock, and the probe's alphabet places buttons raw.
+
+**How to rerun the S1 gates.** These need the redsim Python extension built for the venv's Python (redsim's README).
+```
+redsim/target/release/g3ref props | diff - <(./g3_twin props)          # a twin built for any box
+python -m scripts.probe case door_3x3_plane case.txt
+redsim/target/release/g3ref compile case.txt case.g3                     # box 23 x 24 x 17
+redsim/target/release/g3ref draw case.txt --k 2 --draws 40 --budget 1000 cf2.txt
+redsim/target/release/g3ref judge case.txt cf2.txt ref.bin --threads 6
+./g3_twin judge case.g3 cf2.txt twin.bin && python3 gpu/g3_judge.py ref.bin twin.bin 225
+python3 gpu/g3_fuzz.py --jobs 6                     # 7 profiles x 10,200 runs
+python3 gpu/g3_specs.py --jobs 4                    # the library gate; --cflags to raise capacities
+python3 gpu/g3_mutants.py --jobs 6                  # every mutant on door, fuzz, cases and specs sets
+```
+
+# G3 S1: the full alphabet on the GPU (2026-12-04)
+
+S1 puts dust, torches, comparators, lamps, targets, levers and buttons in `g3.h`, so the probe's
+untrimmed `door_3x3_plane` case runs in G3 with nothing flagged. Twin = redsim on it is shown elsewhere
+(0 differences on 45,000 whole-schedule runs). This section covers the kernel against the twin, and speed.
+The header and twin measured are those at commit `1b8239e`. Kernel = twin was rerun on `a1206bf`'s header, which adds plain blocks and the commands and differs
+from the final one only in `#ifndef` lines. Three runs on the 1,000,000 candidates: one launch, launches of
+671,744, and refill in launches of 671,744. All three gave `cmp` identical, checksum `8ba11c58d6f5b81c`, 110,439
+hits and 0 flagged (MEASURED, the c1m steps of `g3_s1.sh`).
+
+**The case.** `python -m scripts.probe case door_3x3_plane case.txt`, then `g3ref compile`: box 23 x 24 x 17,
+alphabet 71, "0 not in G3". Candidates come from `g3ref draw case.txt --k 2 --budget 1000` with seed 1:
+`c1m.txt` (1,000 draws, 1,000,000 candidates) and `c2m.txt` (2,000 draws, 2,000,000 candidates). The first
+1,000,000 lines of `c2m.txt` are `c1m.txt`. None of the 3,040,000 candidates timed here is flagged, by
+the twin or the kernel.
+
+## Kernel against twin (pass, MEASURED)
+- 1,000,000 candidates (`c1m.txt`): the GPU's 16-byte result per candidate is byte-identical (`cmp`) to
+  the twin's `verify`, built in the same container. Four configurations:
+  - static, 512 x 16, one launch;
+  - static, 512 x 16, in launches of 671,744;
+  - static, 512 x 16, in launches of 250,000;
+  - refill, 128 x 8, in launches of 671,744.
+
+  Checksum `8ba11c58d6f5b81c`, 110,439 hits, 0 flagged.
+- 2,000,000 candidates (`c2m.txt`), static, 512 x 16, in launches of 671,744: `cmp` identical to the twin.
+  Checksum `7f8b6dea3a0f2b6f`, 194,809 hits, 0 flagged. The same checksum and counts come from every bench
+  run below, one launch included, and from the desktop twin on 1 and 2 threads.
+- **The probe's own figures match (MEASURED, laptop).** On 40,000 candidates (k = 2, 40 draws x 1,000),
+  the twin in probe mode gives `probe`'s figures on every draw: hits, first hit, candidates evaluated
+  and the fail-tick histogram. 6,513 hits, 0 flagged, 0 refused.
+- **NVRTC still compiles the header** with the large functions out of line (`G3_BIG`). The header grew,
+  and these figures grew with it:
+
+  | | S1 | S0 |
+  |---|---|---|
+  | `sizeof(g3_level)` | 33,524 bytes | 27,948 |
+  | Stack limit (kernel frame plus 16 KB, read back) | 50,128 | 44,544 |
+  | Registers, `run_static` | 120 | 112 |
+  | Registers, `run_refill` | 106 | |
+  | Local bytes | 33,744 | |
+  | Compile, first process in a fresh container | 11.7 s | 3.4 s |
+
+  Later processes in the same container compile in 0.2 s, because CuPy caches the kernel.
+  CuPy warns that it cannot read the NVRTC version; the warning is harmless.
+
+## Speed
+All rates count candidates per second with the probe's early exit.
+
+**GPU, streamed launches (MEASURED).** `g3_gpu.py --chunk N` runs the list as successive launches of N
+candidates. The timing covers every launch:
+- The candidates are uploaded once, before timing starts.
+- The launches are queued back to back on one stream, with one synchronise at the end.
+- Bench downloads no results.
+
+So "per-launch host work" here means launch overhead only, not a per-launch upload or download. The GPU
+was otherwise idle at the start: 1.2 GB of 24 GB used by others, 0%. The table is the 2,000,000 stream,
+static, local, 3 reps each:
+
+| Block x blocks per SM (threads) | Launch size | Launches | Candidates/s |
+|---|---|---|---|
+| 512 x 16 (671,744) | 2,000,000 | 1 | 9.20e5 - 9.22e5 |
+| 512 x 16 | 1,343,488 | 2 | 1.08e6 - 1.09e6 |
+| 512 x 16 | 1,000,000 | 2 | 1.10e6 |
+| 512 x 16 | **671,744** (one per thread) | 3 | **1.16e6** |
+| 512 x 16 | 500,000 | 4 | 1.14e6 - 1.16e6 |
+| 512 x 16 | 335,872 | 6 | 1.12e6 - 1.13e6 |
+| 512 x 16 | 250,000 | 8 | 1.11e6 |
+| 256 x 24 (503,808) | 2,000,000 | 1 | 8.68e5 - 8.74e5 |
+| 256 x 24 | **503,808** (one per thread) | 4 | **1.18e6 - 1.19e6** |
+| 256 x 24 | 251,904 | 8 | 1.13e6 - 1.14e6 |
+
+- **Chunking at about one candidate per thread is 26% faster than one launch at 512 x 16** (1.16e6
+  against 9.2e5), and 36% faster at 256 x 24 (1.18e6 against 8.7e5). Smaller launches lose a little,
+  probably to the tail of each launch (INFERRED).
+- On `c1m.txt` at 512 x 16: one launch gives 1.07e6/s, and launches of 671,744 give 1.10e6 - 1.11e6/s.
+- Under S0 on the trimmed alphabet, one launch of 500,000 ran at 1.51e6/s. The full alphabet is about
+  30% slower per candidate on the GPU. The twin also slows on it (below), so INFERRED: the cost is in
+  the work per candidate, not in the kernel's shape.
+- **INFERRED, not measured:** a real search would upload candidates and read results each launch. That
+  costs 12 + 16 bytes per candidate over PCIe, so it should keep close to this rate if it overlaps
+  the launches. The bench does not include it.
+
+**Twin on the desktop (MEASURED while busy).** The 12-thread run could not be taken. Other jobs held the
+desktop's search CPUs the whole time:
+- the cpu-fleet job held 10 of the 12 search slots;
+- a 2-CPU bench job ran beside it;
+- the resident GPU job's 2 CPUs ran beside it too.
+
+The twin ran with `remote_run --jobs 2` (a 2-CPU container; VM load average 11.6 to 12.3 over 14 CPUs).
+On the 2,000,000 stream:
+
+| Threads | Run 1 | Run 2 | Run 3 | Mean |
+|---|---|---|---|---|
+| 2 | 2.949e4 | 2.937e4 | 2.990e4 | 2.959e4 |
+| 1 | 1.561e4 | 1.565e4 | 1.596e4 | **1.574e4** |
+
+- The 1-thread rate is about what a quiet desktop would give, so the load probably did not depress it
+  much (INFERRED). On the trimmed case S0 measured 2.517e4/s on the quiet desktop and 4.16e4/s on the
+  laptop, a ratio of 0.605. The laptop's full-alphabet rate below (2.66e4/s) times 0.605 gives 1.61e4/s.
+- **12-thread twin: about 1.24e5/s (INFERRED).** That is 1.574e4 times S0's measured 12-thread/1-thread
+  scaling of 7.9x, on the same desktop and binary family.
+
+**The 3090 against the twin:**
+
+| Comparison | Factor | Label |
+|---|---|---|
+| GPU, 512 x 16, launches of 671,744 (1.16e6) against the 1-thread desktop twin (1.574e4) | **74x** | MEASURED, the twin while busy |
+| The same GPU figure against the 12-thread twin | **9.3x** | INFERRED, since the 12-thread rate is inferred |
+| GPU at 256 x 24 in launches of 503,808 (1.18e6) against the 12-thread twin | 9.5x | INFERRED |
+| GPU in one launch of 2,000,000 (9.2e5) against the 12-thread twin | 7.4x | INFERRED |
+
+S0's gate was 5x on the trimmed alphabet. The inferred figures clear that bar on the full alphabet, but
+the 12-thread twin still needs a quiet desktop to be MEASURED.
+
+**Twin against redsim per thread on the laptop (MEASURED).**
+- Setup: 40,000 candidates (`cf2.txt`, k = 2, 40 draws x 1,000), 1 thread each. Load level full, so
+  there was no `taskpolicy`.
+- Order: interleaved, in two sets of three.
+- Measures: `probe` is timed by wall time, the twin by its own timer. `probe`'s own `seconds` field
+  agrees with its wall time to within 0.2 s.
+- Load: the laptop was heavily loaded by other work throughout, with a load average between 62 and 118.
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | Mean |
+|---|---|---|---|---|---|---|---|
+| redsim `probe` | 3,279 | 3,311 | 3,460 | 3,328 | 3,281 | 3,298 | 3,326/s |
+| G3 twin, 1 thread | 26,280 | 27,620 | 26,900 | 26,410 | 26,360 | 25,960 | 26,590/s |
+
+- **8.0x per thread on the full alphabet** (COMPUTED from the means). Interleaving exposes both programs
+  to the same load, so the ratio is the figure to keep. The absolute rates are depressed:
+  - S0 measured redsim at 4,278/s on the same kind of 40,000 candidates, under `taskpolicy -c utility`
+    on a quieter laptop.
+  - S0's 10.6x was on the trimmed alphabet, under gentle and utility.
+- Against S0's INFERRED 2.3x blend for the untrimmed case (G3 plus redsim for what it flagged), S1
+  removes the fallback. The whole alphabet now runs at 8.0x redsim per thread, past the 4x bar.
+
+## How to rerun G3 S1
+```
+python -m scripts.probe case door_3x3_plane case.txt
+redsim/target/release/g3ref compile case.txt case.g3
+redsim/target/release/g3ref draw case.txt --k 2 --draws 1000 --budget 1000 c1m.txt
+redsim/target/release/g3ref draw case.txt --k 2 --draws 2000 --budget 1000 c2m.txt
+redsim/target/release/g3ref draw case.txt --k 2 --draws 40 --budget 1000 cf2.txt
+# the GPU: kernel = twin (c1m whole and chunked, refill chunked, c2m chunked), then the stream bench
+sh gpu/g3_make.sh case.g3 c1m.txt c1m.txt c2m.txt
+python -m scripts.remote_run gpu/g3run --gpus --jobs 2 --memory 4g -- sh run.sh sh g3_s1.sh
+# the desktop twin on the 2,000,000 (with 12 search CPUs free: --jobs 12 and "bench case.g3 c2m.txt 12 3")
+python -m scripts.remote_run gpu/g3twin --jobs 2 --memory 4g -- sh run.sh sh -c './g3_twin bench case.g3 c2m.txt 2 3 && ./g3_twin bench case.g3 c2m.txt 1 3'
+# the laptop, one thread each, interleaved
+cc -O3 -march=native -pthread -DG3_DX=23 -DG3_DY=24 -DG3_DZ=17 -o g3_twin gpu/g3_twin.c
+for r in 1 2 3; do
+  /usr/bin/time -p redsim/target/release/probe case.txt --k 2 --draws 40 --budget 1000 > probe_full_$r.jsonl
+  ./g3_twin bench case.g3 cf2.txt 1 1
+done
+./g3_twin probe case.g3 cf2.txt > twin_full.jsonl   # compare hits, first_hit, evaluated, fail_tick per draw with probe_full_1.jsonl
+```
+
+## Next
+- The 12-thread twin on the 2,000,000 stream with 12 search CPUs free, to replace the inferred 12-thread
+  figure and the GPU / 12-thread ratios above.
+- A search driver that streams draws to the GPU in launches of about one candidate per thread, with
+  per-launch upload and readback overlapped. That would measure the INFERRED claim that I/O keeps the rate.
