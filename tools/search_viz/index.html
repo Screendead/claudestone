@@ -107,7 +107,7 @@ let CASE = null;          // {name, cmds:[[x,y,z],state], alpha:[state]}
 let UNIT = null;          // the {"feed":"unit"} line, mul/add/space as BigInt
 let SHARDS = {};          // shard -> {done, sim, cov, t}
 let est = {done:0, t:0, rate:0};  // the unit's walk position at time t, advancing at rate
-let rateEma = 0, rate2Ema = 0, lastFeed = 0, speed = 1;
+let rateEma = 0, rate2Ema = 0, lastFeed = 0;
 let hitsTotal = 0, unitsDone = 0, unitsSeen = new Set();
 const rateHist = [];        // [t, rate]
 let fallback = null;       // a result line when the log has no feed
@@ -181,10 +181,9 @@ function onLine(s) {
   }
   if (r.feed === 'tick') {
     if (!UNIT || r.draw !== UNIT.draw) return;
-    speed = r.speed || 1;
     const sh = r.shard || 0, prev = SHARDS[sh];
     if (prev && r.t > prev.t) {
-      const dt = (r.t - prev.t) * speed;
+      const dt = r.t - prev.t;
       const rs = (r.simulated - prev.sim) / dt, rc = (r.covered - prev.cov) / dt;
       // a shard's rate counts once; the unit's rate is the sum over its shards
       prev.rs = rs; prev.rc = rc;
@@ -348,7 +347,7 @@ const strip = $('strip'), sctx = strip.getContext('2d');
 let lastFrame = performance.now(), framePos = 0, frames = 0, fpsT = performance.now(), fps = 0;
 function walkPos(now) {   // where the walk is now: the last tick's position advanced at the measured rate
   if (!UNIT || UNIT.nofeed) return null;
-  const p = est.done + est.rate * speed * Math.max(0, now / 1000 - est.t);
+  const p = est.done + est.rate * Math.max(0, now / 1000 - est.t);
   return Math.min(Math.max(0, UNIT.size - 1), Math.floor(p));
 }
 function frame(now) {
@@ -419,11 +418,11 @@ function stats() {
   const frac = Math.min(1, pos / UNIT.size);
   $('upct').textContent = (frac * 100).toFixed(1) + ' %';
   $('ubar').style.width = (frac * 100) + '%';
-  $('ueta').textContent = UNIT.nofeed ? '–' : fmtDur((UNIT.size - pos) / rate / speed);
+  $('ueta').textContent = UNIT.nofeed ? '–' : fmtDur((UNIT.size - pos) / rate);
   const total = UNIT.draws, at = UNIT.index ?? UNIT.draw - UNIT.first, idx = at + frac;
   $('rbar').style.width = (100 * idx / total) + '%';
   $('runits').textContent = `${at + 1} of ${total}` + (UNIT.lane ? ` (lane ${UNIT.lane})` : ` (units ${UNIT.first}–${UNIT.first + total - 1})`);
-  $('reta').textContent = UNIT.nofeed ? '–' : fmtDur(((total - idx) * UNIT.size) / rate / speed);
+  $('reta').textContent = UNIT.nofeed ? '–' : fmtDur(((total - idx) * UNIT.size) / rate);
   drawSpark();
 }
 const spark = $('spark'), kctx = spark.getContext('2d');

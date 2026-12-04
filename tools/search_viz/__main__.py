@@ -3,11 +3,9 @@
     python -m tools.search_viz --serve DIR [--bind 0.0.0.0]  # the resident service: runs DIR's plan, Start/Stop on the page
     python -m tools.search_viz --job g3_compact            # a scripts.jobs job's log, followed
     python -m tools.search_viz --log FILE [--case CASE.txt]...   # any log, followed
-    python -m tools.search_viz --replay FILE [--case CASE.txt]... [--speed X] [--once]   # a saved log
-    python -m tools.search_viz --demo                     # the committed door_3x3_plane replay
 
-Serves http://127.0.0.1:PORT (default 8765) and opens nothing itself. The page draws, at up to 60
-frames a second, the candidate the search reaches at that moment, decoded from the unit's affine walk
+Serves http://127.0.0.1:PORT (default 8765) and opens nothing itself. The page draws, 30 times a
+second while it moves, the candidate the search reaches at that moment, decoded from the unit's affine walk
 (tools/search_viz/README.md has the feed). A unit's case file is found by the name in its feed line:
 --case files, then --cases DIRs, then the job's own dir (job.json).
 """
@@ -21,7 +19,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEMO = HERE / "demo"
 
 
 def jobs_root() -> Path:
@@ -130,31 +127,6 @@ def follow(hub: Hub, path: Path, back: int = 1 << 20):
                 hub.push(l.decode(errors="replace"))
 
 
-def replay(hub: Hub, path: Path, speed: float, once: bool, gap: float = 1.5):
-    """The saved log again, paced by its feed lines' t; t is rewritten to the replay's clock."""
-    lines = path.read_text(errors="replace").splitlines()
-    while True:
-        t_log = None
-        offset = 0.0
-        for l in lines:
-            if l.startswith('{"feed"'):
-                r = json.loads(l)
-                if t_log is None:
-                    t_log, offset = r["t"], time.time() - r["t"]
-                wait = min((r["t"] - t_log) / speed, gap)
-                time.sleep(max(0.0, wait))
-                offset += wait - (r["t"] - t_log)  # gaps squeezed and speed both move the clock
-                t_log = r["t"]
-                r["t"] = round(r["t"] + offset, 3)
-                if r["feed"] == "tick" and speed != 1:
-                    r["speed"] = speed
-                l = json.dumps(r, separators=(",", ":"))
-            hub.push(l)
-        if once:
-            return
-        time.sleep(2)
-
-
 def results(log: Path, plan: Path | None) -> bytes:
     """The log's results only, to send to whoever pools them (scripts.probe fit reads it, and so does
     g3_search_resident.py as a log): the plan as # lines, then each chunk line and its {"k"/{"fewer" lines."""
@@ -236,13 +208,9 @@ def main(argv=None):
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--job", help="a scripts.jobs job: its log, followed, and its dir for case files")
     src.add_argument("--log", type=Path, help="a log to follow")
-    src.add_argument("--replay", type=Path, help="a saved log to play back")
     src.add_argument("--serve", type=Path, help="a staged job dir to run as a service (start and stop on the page)")
-    src.add_argument("--demo", action="store_true", help="the committed door_3x3_plane replay")
     ap.add_argument("--case", type=Path, action="append", default=[], help="a case file (CASE.txt); repeatable")
     ap.add_argument("--cases", type=Path, action="append", default=[], help="a dir of case files; repeatable")
-    ap.add_argument("--speed", type=float, default=1.0, help="replay speed")
-    ap.add_argument("--once", action="store_true", help="replay once instead of looping")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--bind", default="127.0.0.1", help="0.0.0.0 in a container, published on the host's 127.0.0.1 only")
     a = ap.parse_args(argv)
@@ -255,9 +223,6 @@ def main(argv=None):
             raise SystemExit(f"search_viz: no job {a.job} in {jd.parent}")
         dirs.append(Path(json.loads((jd / "job.json").read_text())["dir"]))
         a.log = jd / "log"
-    if a.demo:
-        a.replay = DEMO / "door_3x3_plane.log"
-        dirs.append(DEMO)
     control = None
     if a.serve:
         dirs.append(a.serve)
@@ -268,14 +233,10 @@ def main(argv=None):
         from tools.search_viz.service import Controller
         control = Controller(a.serve, hub.push)
         hub.push(json.dumps({"state": control.state()}))
-    if a.replay:
-        target = lambda: replay(hub, a.replay, a.speed, a.once)  # noqa: E731
-    else:
-        target = lambda: follow(hub, a.log)  # noqa: E731
-    threading.Thread(target=target, daemon=True).start()
-    srv = ThreadingHTTPServer((a.bind, a.port), handler(hub, control, None if a.replay else a.log))
+    threading.Thread(target=follow, args=(hub, a.log), daemon=True).start()
+    srv = ThreadingHTTPServer((a.bind, a.port), handler(hub, control, a.log))
     srv.daemon_threads = True
-    print(f"search_viz: http://127.0.0.1:{a.port}/  ({a.replay or a.log})", file=sys.stderr)
+    print(f"search_viz: http://127.0.0.1:{a.port}/  ({a.log})", file=sys.stderr)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
