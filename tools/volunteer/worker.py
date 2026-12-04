@@ -97,10 +97,17 @@ def write_json(path: Path, data) -> None:
     os.replace(tmp, path)
 
 
+def _nice() -> None:
+    try:
+        os.nice(19)
+    except OSError:
+        pass
+
+
 def low_priority(gentle: bool) -> dict:
     if sys.platform == "win32":
         return {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS if gentle else 0}
-    return {"preexec_fn": (lambda: os.nice(19))} if gentle else {}
+    return {"preexec_fn": _nice} if gentle else {}
 
 
 def pe_stack_reserve(path: Path) -> int:
@@ -148,7 +155,7 @@ def stamped_binaries(st: dict) -> dict[str, Path]:
 
 def cmd_setup(a) -> int:
     now = checkout()
-    print(f"Building compose and probe from redsim at {now['commit'][:12]} (a few minutes the first time).")
+    print(f"Building compose and probe from redsim at {now['commit'][:12]} (a few minutes the first time).", flush=True)
     built = cargo_build(gentle=a.gentle)
     (WORK / "bin").mkdir(parents=True, exist_ok=True)
     st = now | {"platform": platform_key(), "binaries": {}}
@@ -248,7 +255,10 @@ CHILDREN_LOCK = threading.Lock()
 def run_chunk(binary: Path, root: Path, chunk: dict, gentle: bool, limit: float) -> dict:
     cmd = [str(binary), str(root / chunk["case"]), *chunk["args"]]
     started = time.time()
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **low_priority(gentle))
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **low_priority(gentle))
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ChunkFailed(f"could not start {binary.name}: {e}")
     with CHILDREN_LOCK:
         CHILDREN.add(p)
     try:
