@@ -3,8 +3,8 @@
 //!
 //!   g3ref props                                  every G3 cell code with redsim's properties of its state
 //!   g3ref compile CASE OUT                       the case as gpu/g3_twin.c and gpu/g3_gpu.py read it
-//!   g3ref trim CASE OUT                          the case without the alphabet entries G3 flags (dust,
-//!                                                torches, comparators, block-entity data)
+//!   g3ref trim CASE OUT                          the case without the alphabet entries G3 flags (states
+//!                                                it has no code for, block-entity data)
 //!   g3ref draw CASE --k K --draws D [--first D0] [--seed S] [--budget B] OUT
 //!                                                the candidates `probe` runs for the same arguments,
 //!                                                one line each: draw, then (cmd index, alphabet index) pairs
@@ -22,10 +22,11 @@ use redsim::level::Level;
 use redsim::state::{Block, BlockState, PushReaction};
 use std::io::Write as _;
 
-const KINDS: [&str; 18] = [
+const KINDS: [&str; 27] = [
     "air", "stone", "sandstone", "white_concrete", "smooth_quartz", "glass", "obsidian", "slime_block", "honey_block",
     "redstone_block", "note_block", "observer", "piston", "sticky_piston", "piston_head", "moving_piston", "repeater",
-    "iron_trapdoor",
+    "iron_trapdoor", "redstone_wire", "redstone_torch", "redstone_wall_torch", "comparator", "redstone_lamp", "target",
+    "lever", "stone_button", "oak_button",
 ];
 const K_NOTE: u16 = 10;
 const K_OBSERVER: u16 = 11;
@@ -35,6 +36,18 @@ const K_HEAD: u16 = 14;
 const K_MOVING: u16 = 15;
 const K_REPEATER: u16 = 16;
 const K_TRAPDOOR: u16 = 17;
+const K_WIRE: u16 = 18;
+const K_TORCH: u16 = 19;
+const K_WTORCH: u16 = 20;
+const K_COMPARATOR: u16 = 21;
+const K_LAMP: u16 = 22;
+const K_TARGET: u16 = 23;
+const K_LEVER: u16 = 24;
+const K_BUTTON: u16 = 25;
+const K_WBUTTON: u16 = 26;
+const SIDES: [&str; 4] = ["north", "east", "south", "west"];
+const WIRE_SIDE: [&str; 3] = ["none", "side", "up"];
+const FACES: [&str; 3] = ["floor", "wall", "ceiling"];
 /// redsim's INSTRUMENTS order; G3 keeps the index.
 const INSTRUMENTS: [&str; 27] = [
     "harp", "basedrum", "bass", "snare", "hat", "guitar", "bell", "iron_xylophone", "flute", "cow_bell", "pling",
@@ -73,6 +86,20 @@ fn encode(s: BlockState) -> Option<u16> {
             }
             kind | f("facing") | b("powered") << 8 | b("open") << 9 | ((s.get("half") == Some("top")) as u16) << 10
         }
+        K_WIRE => {
+            let mut conn = 0u16;
+            for (i, side) in SIDES.iter().enumerate() {
+                conn += WIRE_SIDE.iter().position(|&v| Some(v) == s.get(side)).unwrap() as u16 * 3u16.pow(i as u32);
+            }
+            kind | (s.get_int("power") as u16) << 5 | conn << 9
+        }
+        K_TORCH | K_LAMP => kind | b("lit") << 8,
+        K_WTORCH => kind | f("facing") | b("lit") << 8,
+        K_COMPARATOR => kind | f("facing") | b("powered") << 8 | ((s.get("mode") == Some("subtract")) as u16) << 9,
+        K_TARGET => kind | (s.get_int("power") as u16) << 8,
+        K_LEVER | K_BUTTON | K_WBUTTON => {
+            kind | f("facing") | b("powered") << 8 | (FACES.iter().position(|&v| Some(v) == s.get("face")).unwrap() as u16) << 9
+        }
         _ => unreachable!(),
     })
 }
@@ -94,6 +121,19 @@ fn decode(c: u16) -> BlockState {
         K_TRAPDOOR => {
             s = s.set("facing", dir(c)).set("powered", bit(8)).set("open", bit(9)).set("half", if c >> 10 & 1 != 0 { "top" } else { "bottom" })
         }
+        K_WIRE => {
+            let mut conn = c >> 9;
+            s = s.set_int("power", (c >> 5 & 15) as i32);
+            for side in SIDES {
+                s = s.set(side, WIRE_SIDE[(conn % 3) as usize]);
+                conn /= 3;
+            }
+        }
+        K_TORCH | K_LAMP => s = s.set("lit", bit(8)),
+        K_WTORCH => s = s.set("facing", dir(c)).set("lit", bit(8)),
+        K_COMPARATOR => s = s.set("facing", dir(c)).set("powered", bit(8)).set("mode", if c >> 9 & 1 != 0 { "subtract" } else { "compare" }),
+        K_TARGET => s = s.set_int("power", (c >> 8 & 15) as i32),
+        K_LEVER | K_BUTTON | K_WBUTTON => s = s.set("facing", dir(c)).set("powered", bit(8)).set("face", FACES[(c >> 9 & 3) as usize]),
         _ => {}
     }
     s
@@ -126,6 +166,33 @@ fn all_codes() -> Vec<u16> {
             v.push(K_TRAPDOOR | f << 5 | bits << 8);
         }
     }
+    for p in 0..16u16 {
+        for conn in 0..81u16 {
+            v.push(K_WIRE | p << 5 | conn << 9);
+        }
+    }
+    for b in 0..2u16 {
+        v.push(K_TORCH | b << 8);
+        v.push(K_LAMP | b << 8);
+    }
+    for f in 2..6u16 {
+        for bits in 0..4u16 {
+            v.push(K_COMPARATOR | f << 5 | bits << 8);
+        }
+        for b in 0..2u16 {
+            v.push(K_WTORCH | f << 5 | b << 8);
+        }
+        for face in 0..3u16 {
+            for b in 0..2u16 {
+                for k in [K_LEVER, K_BUTTON, K_WBUTTON] {
+                    v.push(k | f << 5 | b << 8 | face << 9);
+                }
+            }
+        }
+    }
+    for p in 0..16u16 {
+        v.push(K_TARGET | p << 8);
+    }
     v
 }
 
@@ -142,16 +209,22 @@ fn cmd_props() {
         };
         let (inst, above) = s.instrument();
         let inst = INSTRUMENTS.iter().position(|&n| n == inst).unwrap();
+        let mask = |f: &dyn Fn(Direction) -> bool| Direction::VALUES.iter().enumerate().map(|(i, &d)| (f(d) as u8) << i).sum::<u8>();
         println!(
-            "{c} cond {} push {} unbreakable {} be {} rigid_up {} inst {} above {} sticky {}",
+            "{c} cond {} push {} unbreakable {} be {} full {} center {} rigid {} inst {} above {} sticky {} source {} analog {} fullbox {}",
             s.is_redstone_conductor() as u8,
             push,
             (s.destroy_speed() == -1.0) as u8,
             s.has_block_entity() as u8,
-            s.is_face_sturdy_rigid(Direction::Up) as u8,
+            mask(&|d| s.is_face_sturdy(d)),
+            mask(&|d| s.is_face_sturdy_center(d)),
+            mask(&|d| s.is_face_sturdy_rigid(d)),
             inst,
             above as u8,
-            (s.block().name() == "slime_block" || s.block().name() == "honey_block") as u8
+            (s.block().name() == "slime_block" || s.block().name() == "honey_block") as u8,
+            s.is_signal_source() as u8,
+            s.has_analog_output_signal() as u8,
+            s.is_collision_shape_full_block() as u8,
         );
     }
 }
@@ -295,7 +368,8 @@ impl Boxed {
 }
 
 fn code_of(p: &Placed) -> u16 {
-    if p.text.contains('{') {
+    // A comparator's block entity starts at 0, as placed() leaves it; any other data is not in G3.
+    if p.text.contains('{') && !(p.input.state.block().name() == "comparator" && p.text.ends_with("{OutputSignal:0}")) {
         return UNSUPPORTED;
     }
     encode(p.input.state).unwrap_or(UNSUPPORTED)
@@ -529,6 +603,13 @@ impl Case {
 fn cell_view(level: &Level, p: BlockPos) -> Option<(u16, Option<u64>)> {
     let s = level.peek(p);
     let c = encode(s)?;
+    if c & 31 == K_COMPARATOR {
+        let out = match level.block_entities.get(&p) {
+            Some(&id) if !level.be_arena[id].removed => level.be_arena[id].output,
+            _ => 0,
+        };
+        return Some((c | (out as u16) << 10, None));
+    }
     if c & 31 != K_MOVING {
         return Some((c, None));
     }

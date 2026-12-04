@@ -146,7 +146,7 @@ static unsigned long long run_all(int threads, g3_out *out) {
 
 static void props(void) {
   // the codes g3ref props enumerates, in its order, with the same fields
-  unsigned short v[512];
+  static unsigned short v[2048];
   int n = 0;
   for (int k = 0; k < 10; k++) v[n++] = (unsigned short)k;
   for (int i = 0; i < 27; i++) for (int p = 0; p < 2; p++) v[n++] = (unsigned short)(K_NOTE | p << 8 | i << 9);
@@ -162,11 +162,26 @@ static void props(void) {
     for (int bits = 0; bits < 16; bits++) v[n++] = (unsigned short)(K_REPEATER | f << 5 | bits << 8);
     for (int bits = 0; bits < 8; bits++) v[n++] = (unsigned short)(K_TRAPDOOR | f << 5 | bits << 8);
   }
+  for (int p = 0; p < 16; p++) for (int conn = 0; conn < 81; conn++) v[n++] = (unsigned short)(K_WIRE | p << 5 | conn << 9);
+  for (int b = 0; b < 2; b++) { v[n++] = (unsigned short)(K_TORCH | b << 8); v[n++] = (unsigned short)(K_LAMP | b << 8); }
+  for (int f = 2; f < 6; f++) {
+    for (int bits = 0; bits < 4; bits++) v[n++] = (unsigned short)(K_COMPARATOR | f << 5 | bits << 8);
+    for (int b = 0; b < 2; b++) v[n++] = (unsigned short)(K_WTORCH | f << 5 | b << 8);
+    for (int face = 0; face < 3; face++)
+      for (int b = 0; b < 2; b++) {
+        v[n++] = (unsigned short)(K_LEVER | f << 5 | b << 8 | face << 9);
+        v[n++] = (unsigned short)(K_BUTTON | f << 5 | b << 8 | face << 9);
+        v[n++] = (unsigned short)(K_WBUTTON | f << 5 | b << 8 | face << 9);
+      }
+  }
+  for (int p = 0; p < 16; p++) v[n++] = (unsigned short)(K_TARGET | p << 8);
   for (int i = 0; i < n; i++) {
     unsigned short c = v[i];
-    int k = KIND(c);
-    printf("%u cond %d push %d unbreakable %d be %d rigid_up %d inst %d above 0 sticky %d\n", c, g3_conductor(c),
-           g3_push_reaction(c), k == K_MOVING, k == K_MOVING, g3_rigid_up(c), g3_instrument(c), g3_sticky_block(c));
+    int k = KIND(c), m[3] = {0, 0, 0};
+    for (int s = 0; s < 3; s++) for (int d = 0; d < 6; d++) m[s] |= g3_sturdy_static(c, d, s) << d;
+    printf("%u cond %d push %d unbreakable %d be %d full %d center %d rigid %d inst %d above 0 sticky %d source %d analog 0 fullbox %d\n",
+           c, g3_conductor(c), g3_push_reaction(c), k == K_MOVING, k == K_MOVING || k == K_COMPARATOR, m[0], m[1], m[2],
+           g3_instrument(c), g3_sticky_block(c), g3_source(c), g3_full_box(c));
   }
 }
 
