@@ -68,6 +68,14 @@ class Support:
                 self.unary[hole[rd]] &= row
         self.pairs = {p: r for p, r in self.pairs.items() if any(x != full for x in r)}
 
+    def domain(self, letters, h):
+        """Pending hole h's letters given the holes with letters (-1: pending)."""
+        d = self.unary[h]
+        for (dep, sup), rows in self.pairs.items():
+            if dep == h and letters[sup] >= 0: d &= sum(1 << l for l in range(self.a) if rows[l] >> letters[sup] & 1)
+            if sup == h and letters[dep] >= 0: d &= rows[letters[dep]]
+        return d
+
     def legal(self, letters):
         return all(self.unary[h] >> l & 1 for h, l in enumerate(letters)) and \
             all(rows[letters[d]] >> letters[s] & 1 for (d, s), rows in self.pairs.items())
