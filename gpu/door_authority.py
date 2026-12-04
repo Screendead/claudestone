@@ -93,7 +93,7 @@ def main(argv) -> int:
             t = door.trim(geo, d)
             r = door.score(geo, t)
             e.update(box=r["box"], pistons=r["pistons"], open_t=r["open_t"], close_t=r["close_t"], cand=door.to_json(geo, t),
-                     picture=door.picture(geo, t, (r["r0"], r["c0"], r["r1"], r["c1"])), commands=door.commands(t))
+                     picture=door.picture(geo, t, (r["r0"], r["c0"], r["r1"], r["c1"])), commands=door.commands(t, geo))
     out = []
     for e in entries:
         rp = replay(e)

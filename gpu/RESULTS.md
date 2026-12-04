@@ -705,6 +705,185 @@ gpu/build/door_twin 16384 256 6 gpu/build/twin_3x3.bin 3 3 4 1000 8000 24 20
 python gpu/door_authority.py FRONTIER.json --oracle . --sat dsat6 --planes flat wall_x wall_z --tag NAME
 ```
 
+# Door screen widened: door-block material, two-stage pullers, long phases (2026-12-04)
+
+**Question.** The screen found no 3x3 or 4x4 door in about 1.2e9 candidates each. The section above named
+four untested things that might change that (INFERRED). Three of them are now options of the screen,
+and the 3090 ran each on its own at 3x3.
+
+**Options** (`door.h`'s `door_geo` gains `mat` and `deep`; `door_gpu.py --mat K --deep 1 --phase P`):
+- **Door blocks** (`--mat`): 0 stone (as before), 1 slime, 2 honey, 3 one of the three per candidate, 4 one per
+  cell. Modes 3 and 4 add a move that redraws the doorway's material (one move in 16). Nothing else in the
+  model changed: G1 already moved slime and honey, and `door_fix` already kept them in a doorway.
+- **Two-stage pullers** (`--deep 1`): in a seeded restart, each doorway edge cell that is not a corner gets a
+  line of two sticky pistons straight out from it, both extended and driven: I two cells out, O four out.
+  I off pulls the edge block out one cell. O off then pulls I back one cell, and I on, I off fetches the block
+  one cell further. One side line gets that whole sequence, 3 ticks apart: a command in the tick a move
+  lands runs before the landing, so 2 apart flags. Only a side line can run it. On a line above or below the
+  doorway, once O has pulled I against itself, the upper piston's driver quasi-powers the lower one, so no
+  close can restore it (G1 flags it; checked on the twin). Corners keep the old single pullers.
+- **Long phases** (`--phase 24` or `32`): already an option. `--settle` now defaults to a quarter of the
+  phase, so toggles fall in ticks 0-11, 0-17 or 0-23.
+- **Defaults draw nothing new.** The twin's output at 2x2 and 3x3 (16,384 chains × 256) and at the 2x2
+  firing seed is `cmp`-identical before and after the change. The default 2x2 batch still hashes
+  `4e87be96dbf96d92`, as in the table above.
+- **Seeds:** among fresh 3x3 candidates, two-stage seeds are flagged as often as the old seeds (0.56 against 0.57).
+
+## Proof chain (COMPUTED)
+- **Kernel equals twin.** 16,384 chains × 256 iterations each, `cmp` byte-identical between the 3090 and the
+  laptop's `door_twin`. 8 of 8:
+
+| Batch | 2x2 sha256 (first 16) | 3x3 sha256 (first 16) |
+|---|---|---|
+| phase 32, `--mat 3 --deep 1` | `beb0093eb1ed4ba0` | `c7da6ba833442a40` |
+| phase 24, `--mat 4 --deep 1` | `7d621e9385164f5f` | `19decd7d735d31fe` |
+| phase 16, `--mat 1` | `8c5e3f63fa4512c4` | `acba6f0714ee4b95` |
+| phase 16, `--mat 2 --deep 1` | `61e76304d3f0bc63` | `31ed5ddb4d1975e0` |
+
+- **Replay and server.** Every frontier hit below was trimmed on the twin, then replayed through the twin and
+  `g1.fire`, then run by `door_authority.py` on dsat6 as walls along x and z. Every cell of both layers was
+  compared on every frame. **32 of 32 entries replayed and matched the server on both walls**
+  (`results/door_authority_frontier_3x3.json`, 64 cases), and so did the hand-built control
+  (`results/door_authority_control_3x3.json`).
+
+## A hand-built control: the stone 3x3 exists in one plane (COMPUTED)
+A stone 3x3 one-plane door, built on the twin before any search (`seeds/door_3x3_hand.json`):
+- **Size and timing:** box 8 x 7 = 56, 10 sticky pistons. At phase 32 it opens in 22 ticks and closes in 16.
+- **Server:** it matched on both walls.
+- **Open:** the top and bottom rows are pulled out vertically and the right-middle sideways. On the left, a
+  two-stage line pulls the left-middle block out one cell. A sticky piston above parks that block in the row
+  above. The line then pushes its inner piston forward and fetches the centre twice: centre to the
+  left-middle cell, then out.
+- **Close:** the line pushes the centre back in and spits it with a 1-tick pulse (G1's short retraction), the
+  parked block comes down, and the inner piston pushes it home.
+```
+ ..   ..   ..   Pv+  Pv+  Pv+  ..   ..
+ ..   ..   Pv+  Hv   Hv   Hv   ..   ..
+ ..   ..   Hv  [St ][St ][St ] ..   ..
+ P>   P>+  H>  [St ][St ][St ] H<   P<+
+ ..   ..   ..  [St ][St ][St ] ..   ..
+ ..   ..   ..   H^   H^   H^   ..   ..
+ ..   ..   ..   P^+  P^+  P^+  ..   ..
+```
+- **Phase:** it needs eight steps 3 ticks apart on one line, so it does not fit a 16- or 24-tick phase.
+- **Search seeded from it:** a 300 s search (`--from door_3x3_hand.json --perturb 4`) improved it to 16 + 18
+  ticks, still box 56 with 10 pistons. No search found it, or any stone 3x3, unaided.
+
+## Screens at 3x3 (COMPUTED, M = 4, 41,984 chains, `--miss 3000`, seed 0x5EED, 300 s each)
+| Options | Candidates | GPU rate | Chains reaching a hit per 1e9 | Frontier before trim (box, pistons, open+close ticks) |
+|---|---|---|---|---|
+| `--deep 1` | 3.77e8 | 1.26e6/s | 0 | none |
+| `--phase 32` | 1.96e8 | 6.5e5/s | 0 | none |
+| `--phase 32 --deep 1` | 1.92e8 | 6.4e5/s | 0 | none |
+| `--mat 1` (slime) | 3.36e8 | 1.12e6/s | 48 | (88, 6, 18), (99, 13, 17), (100, 10, 16) |
+| `--mat 2` (honey) | 3.32e8 | 1.11e6/s | 57 | 8 points from (48, 5, 22) to (100, 6, 16) |
+| `--mat 3` (one per candidate) | 3.38e8 | 1.13e6/s | 30 | (100, 9, 22) … (121, 10, 16) |
+| `--mat 4` (one per cell) | 3.37e8 | 1.12e6/s | 1,702 | (32, 3, 10) |
+| `--phase 24 --mat 4 --deep 1` | 2.02e8 | 6.7e5/s | 17,340 | 6 points from (27, 3, 28) to (110, 5, 16) |
+| `--phase 32 --mat 4 --deep 1` | 1.58e8 | 5.3e5/s | 19,130 | 9 points from (36, 3, 24) to (90, 5, 10) |
+| `--from door_3x3_hand.json --perturb 4` (phase 32) | 1.66e8 | 5.5e5/s | 87,780 | (56, 10, 34) |
+
+- **What changes it:** sticky door blocks. Every unaided hit has slime or honey in its doorway. Two-stage
+  seeds and long phases alone gave nothing for stone (INFERRED from 0 hits in 7.6e8 candidates; the hand door
+  shows the stone space is not empty).
+- **The best door,** after trim: box 3 x 8 = 24, 3 sticky pistons, open in 4 ticks, close in 6. It appeared at
+  phases 16, 24 and 32. In the doorway, the top row is slime and the two rows below are honey with one stone.
+  Slime and honey do not stick to each other, so one piston above lifts the slime row and two pistons below,
+  fired 1 tick apart, drop the rest. The stone rides with the honey.
+```
+ ..   Pv+  ..
+ ..   Hv   ..
+[Sl ][Sl ][Sl ]
+[St ][Ho ][Ho ]
+[Ho ][Ho ][Ho ]
+ ..   ..   H^
+ H^   ..   P^+
+ P^+  ..   ..
+```
+  As `library/door/door_3x3_plane_screen`: its three drivers are named inputs stepped through the screen's
+  schedule (`gpu/door_spec.py`), and `scripts.try` passes two cycles on a satellite (size 3x8x1, volume 24).
+  The wiring is not designed.
+- **Not a record category:** slime and honey door blocks are not the plain categories' default door blocks
+  (`docs/rules/`), so this door counts for knowledge, not for a record. A stone door under box 48 is what
+  would be worth wiring.
+- **Rates:** about 1.1-1.3e6/s at phase 16, against 4.06e6/s in the first screen's table. This change is not
+  the cause: 60 s of the default 3x3 search (41,984 chains, `--miss 3000`) on the 3090 gives 1.255e6/s with
+  `door.h` as it was before this change and 1.301e6/s with it.
+  - **Where it came in (COMPUTED):** the code from before firing candidates (commit 465f4a2) gives 4.113e6/s on
+    the same run, so the drop came with commit 7ad9fed (phase length, firing candidates, seeds).
+  - **Not the candidate's size (COMPUTED):** 7ad9fed grew `door_cand` from 324 to 808 bytes with event
+    arrays. A build with them cut to 4 events (340 bytes; kernel equals twin, and every chain's state matches
+    the full build) still gave only 1.348e6/s, so it was not kept.
+  - **Not the phase's being a runtime value (COMPUTED):** 465f4a2 had the phase as a compile-time constant;
+    the current code with it fixed at 16 gave 1.239e6/s. What else in 7ad9fed costs the factor of 3.3 is not
+    yet known.
+  - Phases of 24 and 32 ticks cost a further 1.7-2.1x, since each candidate runs 48 or 64 ticks.
+
+## The resident search (from 2026-12-04, running until stopped)
+- **What it is:** `door_resident`, started with `scripts.jobs` (`gpu/door_resident.py` picks each chunk;
+  `gpu/door_resident.sh` runs it). A chain of 600 s chunks, each one `remote_run`, so the GPU lock is free
+  between chunks. A chunk that ends well exits 255, which `remote_keep` takes as "start again"; a failure ends
+  the job.
+- **What it rotates through:** ten entries, eight with stone doorways, since only stone fits the rules'
+  default door blocks:
+  - 3x3 at phases 32 and 24 with two-stage seeds;
+  - 3x3 at M = 3, phase 32, with two-stage seeds;
+  - 3x3 at phases 32 and 24 with plain seeds;
+  - three chunks started from the best stone hit so far, after 4, 8 and 16 random moves.
+  - The other two entries are 4x4 with one material per cell, at phase 16 and at phase 24 with two-stage seeds.
+- **Seeds and output:** chunk k uses seed 0x5EED + k, and each chunk writes its own frontier file into
+  `gpu/gpurun/`.
+- **Stop:** `python -m scripts.jobs stop door_resident`. Log: `server/jobs/door_resident/log`.
+- **First chunks (COMPUTED):**
+
+| Chunk | Candidates | Chains reaching a hit per 1e9 | Frontier before trim |
+|---|---|---|---|
+| 3x3 stone, phase 32, `--deep 1` | 3.84e8 | 0 | none |
+| 3x3 stone from the best stone hit, perturb 4 | 3.21e8 | 42,760 | (56, 10, 32) |
+| 4x4 `--mat 4` | 6.83e8 | 29 | (70, 8, 17), (90, 7, 16), (99, 4, 13), (108, 11, 10) |
+
+- **A stone 3x3 from it, server-confirmed (COMPUTED):** the hand-built door rescheduled to open in 15 ticks
+  and close in 17, still box 56 with 10 pistons. It matched the server on both walls
+  (`results/door_authority_resident_stone_3x3_5eee.json`). It is in the library as
+  `door_3x3_plane_stone`: drivers as named inputs, and `scripts.try` passes two cycles on a satellite
+  (8x7x1, volume 56).
+- **4x4, server-confirmed (COMPUTED):** all four frontier entries, trimmed, matched the server on both walls
+  (`results/door_authority_frontier_4x4_mat4.json`). The smallest is box 4 x 10 = 40 with 4 pistons, open in
+  6 ticks and close in 8. In the doorway, honey glues an upper half (a honey row carrying a stone row) and a
+  lower half; two pistons above lift one and two below drop the other. Box 44 with 4 pistons opens in 4 and
+  closes in 6.
+```
+ ..   ..   Pv+  ..
+ Pv+  ..   Hv   ..
+ Hv   ..   ..   ..
+[Ho ][Ho ][Ho ][Ho ]
+[St ][St ][St ][St ]
+[Ho ][Ho ][Ho ][St ]
+[St ][St ][Ho ][Ho ]
+ ..   ..   H^   ..
+ ..   ..   P^+  H^
+ ..   ..   ..   P^+
+```
+  It is in the library as `door_4x4_plane_screen` (`scripts.try` passes two cycles, 4x10x1, volume 40).
+  Like the 3x3 sticky door, it is knowledge, not a record entry.
+- **Still open:** a stone 3x3 under box 48. No unaided search has found any stone 3x3, and the seeded chains
+  improved only the hand door's ticks, not its box (INFERRED from the chunks above).
+
+## How to rerun
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --gpus -- sh -c 'mkdir -p v && for g in "2 2 4" "3 3 4"; do python3 door_gpu.py verify 16384 --iters 256 --geo $g --phase 32 --mat 3 --deep 1 --out v && python3 door_gpu.py verify 16384 --iters 256 --geo $g --phase 24 --mat 4 --deep 1 --out v && python3 door_gpu.py verify 16384 --iters 256 --geo $g --mat 1 --out v && python3 door_gpu.py verify 16384 --iters 256 --geo $g --mat 2 --deep 1 --out v || exit 1; done'
+cc -O3 -pthread -o gpu/build/door_twin gpu/door_twin.c
+sh -c 'for g in "2 2 4" "3 3 4"; do set -- $g; n=${1}x${2}; gpu/build/door_twin 16384 256 8 gpu/build/${n}_p32_mat3_deep.bin $g 1000 8000 32 24 mat=3 deep=1; gpu/build/door_twin 16384 256 8 gpu/build/${n}_p24_mat4_deep.bin $g 1000 8000 24 18 mat=4 deep=1; gpu/build/door_twin 16384 256 8 gpu/build/${n}_mat1.bin $g mat=1; gpu/build/door_twin 16384 256 8 gpu/build/${n}_mat2_deep.bin $g mat=2 deep=1; done'
+cmp gpu/gpurun/v/door_gpu_3x3_p24_mat4_deep.bin gpu/build/3x3_p24_mat4_deep.bin   # and the other seven
+python -m scripts.jobs start door3x3 gpu/gpurun --jobs 2 --gpus -- sh door_matrix.sh 3 3 300 3000 "--deep 1" "--phase 32" "--phase 32 --deep 1" "--mat 1" "--mat 2" "--mat 3" "--mat 4" "--phase 24 --mat 4 --deep 1" "--phase 32 --mat 4 --deep 1" "--from door_3x3_hand.json --perturb 4"
+python gpu/door_authority.py gpu/results/door_frontiers/door_frontier_3x3_*_5eed.json --trim --oracle . --sat dsat6 --tag frontier_3x3
+python gpu/door_authority.py gpu/results/door_control_3x3.json --oracle . --sat dsat6 --tag control_3x3
+python gpu/door_spec.py gpu/results/door_best_3x3.json door_3x3_plane_screen --description "..." > library/door/door_3x3_plane_screen.redstone.yaml
+python -m scripts.jobs start door_resident gpu/gpurun --jobs 2 --gpus --resume 'python3 door_resident.py' -- sh door_resident.sh
+python gpu/door_authority.py gpu/gpurun/door_frontier_<chunk>.json --trim --oracle . --sat dsat6 --tag <name>
+```
+
 # G3 S0 speed spike: the 3x3 door's refill, before building G3 (2026-12-04)
 
 The gate in `docs/research/gpu_full_repertoire.md`: on `door_3x3_plane`'s refill case, a G1-style engine
