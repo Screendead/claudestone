@@ -1,0 +1,27 @@
+{
+ "format": 2,
+ "batch": "sweep-001",
+ "made": "2026-12-04",
+ "description": "compose sweep, areas 12..32, door 2x2, nodes 60, fan 10, max-sims 2e+06",
+ "needs_revision": 1,
+ "binary": "compose",
+ "args": [
+  "--free",
+  "--plan",
+  "--threads",
+  "1",
+  "--nodes",
+  "60",
+  "--fan",
+  "10",
+  "--max-sims",
+  "2000000",
+  "--quiet"
+ ],
+ "source": {
+  "kind": "box"
+ },
+ "cases": "cases.json.xz",
+ "cases_sha256": "7c881a20e8c6bd7ee5047e110e45033f4a56854adfb0e33e2199c9f6685cfeaf",
+ "units": 4198
+}

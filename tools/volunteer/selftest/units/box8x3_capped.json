@@ -1,0 +1,26 @@
+{
+ "unit": "box8x3_capped",
+ "binary": "compose",
+ "cases": {
+  "cases/box8x3.case": "95ce60fcd3117d74db118b0cd155cad1462777fb660252f281da3447c1c8f649"
+ },
+ "chunks": [
+  {
+   "case": "cases/box8x3.case",
+   "args": [
+    "--free",
+    "--plan",
+    "--threads",
+    "1",
+    "--quiet",
+    "--nodes",
+    "25",
+    "--max-sims",
+    "30000"
+   ]
+  }
+ ],
+ "source": {
+  "kind": "box"
+ }
+}

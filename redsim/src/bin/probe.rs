@@ -6,11 +6,13 @@
 //!        add --shard I/N to run one of N processes over the same draws (merged by scripts.probe fit)
 //!        probe CASE --reference         print the original door's doorway trace
 //!        probe CASE --eval 'x,y,z=STATE;...'   one assignment: the first tick that differs
+//!        probe CASE --alphabet          the alphabet in index order, one state a line (what hit_list indexes)
 //!
 //! Each draw picks k slots at random and walks the |alphabet|^k assignments in a random order
 //! (an affine bijection of the index), up to B candidates (all of them without --budget). A
 //! candidate the simulator refuses (it panics on behaviour not ported) is counted as refused,
-//! never as a miss. One JSON line per draw.
+//! never as a miss. One JSON line per draw; its checksum is a sum over every candidate evaluated
+//! of a hash of its index and outcome, so it does not depend on thread count or finishing order.
 
 use redsim::commands::{setblock, BlockInput};
 use redsim::core::BlockPos;
@@ -202,6 +204,12 @@ fn gcd(a: u128, b: u128) -> u128 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
+fn fmix(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    z ^ (z >> 31)
+}
+
 fn arg(args: &[String], name: &str) -> Option<String> {
     // The last occurrence wins, so a job's resume step can append flags.
     args.iter().rposition(|a| a == name).map(|i| args[i + 1].clone())
@@ -214,6 +222,12 @@ fn names(row: &[Block]) -> String {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let case = load_case(&args[1]);
+    if args.iter().any(|a| a == "--alphabet") {
+        for a in &case.alpha {
+            println!("{}", a.0);
+        }
+        return;
+    }
     std::panic::set_hook(Box::new(|_| {}));
     let ground = case.ground();
     let reference = case.run(ground.clone(), 0, &[], None).expect("reference run");
@@ -335,12 +349,14 @@ fn main() {
         let found: Mutex<Vec<(u128, Vec<usize>)>> = Mutex::new(vec![]);
         let refused = AtomicU64::new(0);
         let evaluated = AtomicU64::new(0);
+        let checksum = AtomicU64::new(0);
         let fail_ticks: Mutex<Vec<u64>> = Mutex::new(vec![0; reference.len() + 1]);
         const CHUNK: u64 = 64;
         std::thread::scope(|s| {
             for _ in 0..threads {
                 s.spawn(|| {
                     let mut local_fail = vec![0u64; reference.len() + 1];
+                    let mut local_sum = 0u64;
                     loop {
                         let start = next.fetch_add(CHUNK, Ordering::Relaxed) as u128;
                         if start >= total {
@@ -358,15 +374,24 @@ fn main() {
                                 sub.push((ci, (idx % a) as usize));
                                 idx /= a;
                             }
-                            match catch_unwind(AssertUnwindSafe(|| case.run(base.clone(), from, &sub, Some(&reference)))) {
-                                Ok(Ok(_)) => found.lock().unwrap().push((pos, sub.iter().map(|s| s.1).collect())),
-                                Ok(Err(t)) => local_fail[t] += 1,
+                            let outcome = match catch_unwind(AssertUnwindSafe(|| case.run(base.clone(), from, &sub, Some(&reference)))) {
+                                Ok(Ok(_)) => {
+                                    found.lock().unwrap().push((pos, sub.iter().map(|s| s.1).collect()));
+                                    u64::MAX
+                                }
+                                Ok(Err(t)) => {
+                                    local_fail[t] += 1;
+                                    t as u64
+                                }
                                 Err(_) => {
                                     refused.fetch_add(1, Ordering::Relaxed);
+                                    u64::MAX - 1
                                 }
-                            }
+                            };
+                            local_sum = local_sum.wrapping_add(fmix(fmix(pos as u64 ^ (pos >> 64) as u64) ^ outcome));
                         }
                     }
+                    checksum.fetch_add(local_sum, Ordering::Relaxed);
                     let mut f = fail_ticks.lock().unwrap();
                     for (x, y) in f.iter_mut().zip(local_fail) {
                         *x += y;
@@ -386,7 +411,7 @@ fn main() {
         write!(
             line,
             "{{\"k\":{k},\"draw\":{draw},\"shard\":{shard},\"shards\":{shards},\"seed\":{seed},\"alphabet\":{a},\"slots\":[{}],\"original\":[{}],\"space\":{space},\"evaluated\":{},\
-             \"complete\":{},\"first_hit\":{},\"hits\":{},\"refused\":{},\"hit_list\":[{}],\"fail_tick\":[{}],\"seconds\":{:.3}}}",
+             \"complete\":{},\"first_hit\":{},\"hits\":{},\"refused\":{},\"checksum\":\"{:016x}\",\"hit_list\":[{}],\"fail_tick\":[{}],\"seconds\":{:.3}}}",
             slots.join(","),
             orig.join(","),
             evaluated.load(Ordering::Relaxed),
@@ -394,6 +419,7 @@ fn main() {
             first.map_or("null".into(), |f| f.to_string()),
             hits.len(),
             refused.into_inner(),
+            checksum.into_inner(),
             hit_list.join(","),
             fail_hist.join(","),
             started.elapsed().as_secs_f64()

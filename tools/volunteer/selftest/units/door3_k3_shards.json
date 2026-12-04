@@ -1,0 +1,69 @@
+{
+ "unit": "door3_k3_shards",
+ "binary": "probe",
+ "cases": {
+  "cases/door_3x3_plane.case": "41c6ba79320c1c393cd5f4083896423a2c634b90854eee9868faf7135d237c67"
+ },
+ "chunks": [
+  {
+   "case": "cases/door_3x3_plane.case",
+   "args": [
+    "--k",
+    "3",
+    "--first",
+    "5",
+    "--draws",
+    "1",
+    "--budget",
+    "6000",
+    "--threads",
+    "1",
+    "--keep-hits",
+    "1000000000",
+    "--shard",
+    "0/3"
+   ]
+  },
+  {
+   "case": "cases/door_3x3_plane.case",
+   "args": [
+    "--k",
+    "3",
+    "--first",
+    "5",
+    "--draws",
+    "1",
+    "--budget",
+    "6000",
+    "--threads",
+    "1",
+    "--keep-hits",
+    "1000000000",
+    "--shard",
+    "1/3"
+   ]
+  },
+  {
+   "case": "cases/door_3x3_plane.case",
+   "args": [
+    "--k",
+    "3",
+    "--first",
+    "5",
+    "--draws",
+    "1",
+    "--budget",
+    "6000",
+    "--threads",
+    "1",
+    "--keep-hits",
+    "1000000000",
+    "--shard",
+    "2/3"
+   ]
+  }
+ ],
+ "source": {
+  "kind": "spec"
+ }
+}

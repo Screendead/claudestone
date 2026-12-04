@@ -1,0 +1,3 @@
+# The volunteer worker hashes these byte for byte: a Windows checkout must not turn them into CRLF.
+tools/volunteer/selftest/** -text
+tools/volunteer/batches/** -text

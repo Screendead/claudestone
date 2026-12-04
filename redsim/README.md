@@ -139,6 +139,13 @@ run against the real classes).
 - `tools/expand_checks.py`: turns a spec test's waits into a check of every cell that changes,
   in the tick before and the tick it changes, from redsim's prediction, for the server to judge.
 
+## Search revision
+
+`SEARCH_REVISION` is a whole number raised whenever a change can alter what `compose` or `probe` prints for the same
+case and arguments (less `seconds`). Volunteer batches name the revision they need, and the volunteer selftest's
+expected lines are recorded for one (`python -m scripts.volunteer selftest-record`, which `tests/test_volunteer.py`
+holds in step). `build.rs` gives Windows builds an 8 MB main-thread stack, as macOS and Linux have.
+
 ## Regenerate and check (all seconds; run from redsim/, the repo's server/ beside it)
     ./check.sh                       # cargo test at low priority; the pre-commit hook runs it
     jvm/run.sh hash 100000 20261201 target/oracle/hash.txt
