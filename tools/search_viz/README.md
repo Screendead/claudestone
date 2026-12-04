@@ -31,6 +31,16 @@ Its files are in `tools/search_viz/data/`:
   `docker compose restart` after adding one.
 - `log` is the search's output; each result is a `{"k"` line (`hits`, `hit_list`, per draw).
 
+### Several machines on one plan
+
+Every machine with the same plan would run the same draws: a draw's holes and walk come from its seed, k and
+number. To share a plan, give each machine the same `plan.txt` plus its own `lane I/N` line, before its first
+Start (a running chunk finishes its draws before the next chunk reads the plan). With `lane 2/3` a machine
+runs only draws 1, 4, 7, ... of each step (draw % 3 + 1 = 2); three machines with lanes 1/3, 2/3 and 3/3 run
+every draw once between them, with no connection to each other. A faster machine can take two lanes:
+`lane 2,3/5` beside a slower one's `lane 1/5`. Each machine's results stay in its own `data/log`; to pool
+them, collect the logs and run `python -m scripts.probe fit LOG...`, which merges draws by (k, seed, draw).
+
 `SEARCH_VIZ_PORT=8766 docker compose up -d` serves on another port. `docker compose down` removes the service
 and leaves `data/` alone. After `git pull`, `docker compose up -d --build` rebuilds it.
 
@@ -82,7 +92,7 @@ As each unit starts:
 ```json
 {"feed":"unit","backend":"g3","case":"door_3x3_plane.txt","k":6,"draw":3,"seed":1,"alphabet":70,
  "slots":[[x,y,z],...],"original":[...],"size":30000000,"space":"117649000000","mul":"...","add":"...",
- "first":0,"draws":8,"t":1796386867.72}
+ "first":0,"draws":8,"index":3,"lane":"","t":1796386867.72}
 ```
 
 At most every S seconds while it runs:
@@ -103,6 +113,8 @@ At most every S seconds while it runs:
   `"samples":[[digits]...]` to its tick lines instead; the page would need that path added.
 - probe adds `shard` (`[i, n]` on the unit line, `i` on ticks), `chunk` and `threads`. Its `done` is the
   last position claimed. With `--shard` the page counts the shards present in the log and scales the rate.
+- `draws` is how many draws this run does and `index` this one's place among them; with `--lane` they count
+  only this machine's draws (`first` is still the range's start).
 - `t` is Unix time. Replay paces by it, squeezes gaps over 1.5 s (GPU waits) and rewrites it to its own
   clock.
 

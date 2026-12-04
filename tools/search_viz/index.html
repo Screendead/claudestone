@@ -392,9 +392,9 @@ function stats() {
   $('upct').textContent = (frac * 100).toFixed(1) + ' %';
   $('ubar').style.width = (frac * 100) + '%';
   $('ueta').textContent = UNIT.nofeed ? '–' : fmtDur((UNIT.size - pos) / rate / speed);
-  const total = UNIT.draws, idx = UNIT.draw - UNIT.first + frac;
+  const total = UNIT.draws, at = UNIT.index ?? UNIT.draw - UNIT.first, idx = at + frac;
   $('rbar').style.width = (100 * idx / total) + '%';
-  $('runits').textContent = `${UNIT.draw - UNIT.first + 1} of ${total} (units ${UNIT.first}–${UNIT.first + total - 1})`;
+  $('runits').textContent = `${at + 1} of ${total}` + (UNIT.lane ? ` (lane ${UNIT.lane})` : ` (units ${UNIT.first}–${UNIT.first + total - 1})`);
   $('reta').textContent = UNIT.nofeed ? '–' : fmtDur(((total - idx) * UNIT.size) / rate / speed);
   drawSpark();
 }
