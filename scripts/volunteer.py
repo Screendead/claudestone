@@ -382,6 +382,8 @@ def prove_hit(batch: Path, unit: dict, hit: dict, n: int, out: Path, as_spec: bo
             verdicts.append(f"{t['name']} not on SimRig")
         except AssertionError as e:
             verdicts.append(f"{t['name']} FAILS ({str(e).splitlines()[0][:80]})")
+        except Exception as e:  # noqa: BLE001  a spec SimRig cannot set up is reported, not fatal to the ingest
+            verdicts.append(f"{t['name']} NOT RUN ({type(e).__name__}: {str(e)[:160]})")
     return f"{path}: {'; '.join(verdicts)}"
 
 
