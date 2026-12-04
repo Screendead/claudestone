@@ -133,6 +133,18 @@ and they were chosen after a hand design in that same box (`I<N<<<<K` over `..E.
 passing on the game), which the search did not reproduce. No other box, doorway place or input place has a
 result yet (`python -m scripts.compose sweep` stages them all for the desktop).
 
+**The sweep, smaller boxes.** `scripts.compose sweep` at areas 21, 22 and 24 (354 cases, `--nodes 60 --fan 10`,
+400 s a case, single-threaded on the desktop) found the 8x3 door again (once, in 364 s) and nothing else; 297 cases
+timed out. At areas 12 to 20 (546 cases; 17, 19 and 23 have no box with a 2x2 in it) no case found a door: all 109 at
+areas 12 to 15 ended exhausted or out of nodes on the laptop; of the 437 at 16 to 20, 238 ended exhausted, 17 out of
+nodes and 182 timed out at 400 s on the desktop. 56 of the a16 and a18 ones that did not end were run again with
+`--nodes 300` and 2400 s on the laptop: 51 exhausted, 5 out of nodes. Exhausted says only that the move set
+found nothing there (no bound, above).
+
+**Cuts of the 8x3 door.** With `--cut` on the one-thick door only the plane's cells are free (the hallway's walls
+stay, and the cells beside the plane are forbidden). x-, x+ and y+ at near 1 to 4, `--plan` with and without
+`--guide`: all 24 exhausted within 25 s each. y- is refused: the doorway stands on that face.
+
 ## Whole doors and cut doors (`--3d`, `--cut`, `--guide`)
 
 **3D.** `scripts.compose case SPEC OUT --3d` frees every mechanism cell of the spec, not only the doorway's
