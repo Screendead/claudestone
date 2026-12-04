@@ -199,3 +199,112 @@ carried it through one.
     python -m scripts.compose box 8 3 --door 4,0,2,2 --reader 0,2 b83.case
     redsim/target/release/compose b83.case --free --plan --threads 6
     python -m scripts.compose spec b83.case "<solution>" NAME > NAME.redstone.yaml
+
+## The refill tree walk (`probe --walk tree`)
+
+The probe's refill searcher (`redsim/src/bin/probe.rs`) walks a draw's |A|^k assignments in a random affine order
+and runs each candidate from tick 0. `--walk tree` decides the same draws (same case file, same `Draw`: the same
+k slots) exactly, by sharing every prefix of a run and leaving undecided the holes a run never reached. It is the
+reference semantics for a GPU port and for a volunteer's CPU kit. Code: `redsim/src/bin/probe/tree.rs`;
+`Level.holes` (`HoleWatch`) in `redsim/src/level.rs`; `blocks::can_survive` in `redsim/src/blocks/mod.rs`.
+The affine walk is unchanged and stays the default.
+
+**Alphabet.** `scripts.probe case` puts the slots' own states first and then the alphabet lines, so on
+`door_3x3_plane` A = 71, not 57: a slot state spelt `minecraft:observer[facing=east]` and the alphabet's
+`observer[facing=east]` are two letters with the same block. Both walks count them separately.
+
+**Holes.** A draw's holes are its slots in build-command order; hole j is digit j of the affine index
+(`idx = sum letter_j * A^j`). Each starts pending: no letter, and its cell left as the ground had it (air).
+
+**Start.** The ground (floor, then the flush ticks), then every build command but the holes', in order, as
+written (`setblock ... strict`). Nothing else.
+
+**Steps.** S = settle + cycles * 2 * half. Step s is: if s >= settle and (s - settle) is a multiple of half,
+`setblock` the input (non-strict) to `redstone_block` when (s - settle) / half is even, else to air; then one
+`level.tick()`. A step with s >= settle has doorway row r = s - settle, checked after its tick.
+
+**Snapshot.** While any hole is pending, the whole Level is cloned at the start of every step, before that
+step's setblock. The clone is complete: no shared or interior-mutable state (no `Rc`, `Arc`, `Cell` or `unsafe`
+in redsim), scheduled ticks, block events, block entities, ticker lists, torch history and the updater queue
+included. With no hole pending there is no snapshot.
+
+**Touch.** During a step (its setblock and its tick), any game-logic read or write of a pending hole's cell:
+`Level::get_block_state` (so also every neighbour update, which reads the state to dispatch it, even when the
+block there would ignore it), `LevelChunk.setBlockState` (every write, also one that changes nothing), and
+`Level::get_block_entity`. Harness reads (`Level::peek`) are not touches. The watch records the first pending
+hole touched in the step, in the order the run makes its reads.
+
+**After each step**, in this order:
+1. The step touched a pending hole: discard the step's result, take the snapshot, and branch on the first
+   pending hole the step touched.
+2. The step panicked (redsim refuses something it has not ported): a leaf, verdict refused.
+3. The step has a row r: the doorway check. Every watched cell that is not a pending hole is compared with the
+   reference row by block (`peek(cell).block()`, as the affine walk compares). Any one differs: a leaf, verdict
+   fail at row r, whatever the pending holes hold, since that cell differs in every completion. None differs but
+   some watched cell is a pending hole: take the snapshot and branch on the first such cell in watch order (the
+   check would read it). On `door_3x3_plane` the nine doorway blocks are slots, so a doorway hole is decided at
+   row 0 at the latest.
+4. Otherwise go on to step s + 1. After step S - 1: a leaf, verdict pass.
+
+**Branch.** Children are the letters 0..A-1 in index order, depth first. A letter the support rule forbids
+(below) given the fixed cells and the holes already assigned is skipped and counts A^(p-1) filtered, p the
+pending holes including this one. Otherwise the child is a clone of the snapshot with the hole marked decided
+and its letter placed exactly as the build places it (`setblock ... strict`, with its NBT), and the walk resumes
+at the same step s. This equals placing the letter at build time because nothing read or wrote the cell before
+step s, a strict setblock of any letter in any slot touches no other cell (asserted at start for every slot and
+letter, against a touch log over the whole build), and no letter has a block-entity ticker (asserted), whose
+place in the ticker list would otherwise follow the time of placement.
+
+**Verdict invariant.** A leaf's verdict is the verdict of every completion of its pending holes: no step up to
+and including the verdict's (with its doorway check as above) touched a pending hole, so every completion runs
+the same, read for read, up to that point.
+
+**Accounting.** At a leaf with pending set P: legal = the number of completions of P the support rule allows
+(given the assigned holes), covered += legal, filtered += A^|P| - legal, and legal is added to `fail_tick[r]`,
+`hits` or `refused`. A complete draw has covered + filtered = A^k (asserted). Counters per draw: `simulated`
+(steps run, the re-run of a restored step included), `leaves`, `branches`, `covered`, `filtered`.
+
+**Hits.** `hit_list` holds patterns: per hole a letter, or -1 for a pending hole (any letter the support rule
+allows there; pairs between two pending holes still apply), with `hit_counts` their legal completions. For each
+listed pattern, the completion with every pending hole set to air where its allowed letters include air (else
+its original letter, else its first allowed letter) is printed as `{"fewer": {...}}` when it is legal and puts
+air in at least one hole: k, seed, draw, `pos` (that completion's position in the affine walk,
+`(idx - add) * mul^-1 mod A^k`, so `probe --positions` reruns it), removed, cells, and `"walk":"tree"`.
+
+**Checkpoints.** The walk keeps nothing per candidate. `--cap-ticks N` stops before starting a child once N
+steps are simulated and prints `resume`, the letters along the path to that child; `--resume L,L,...` runs the
+rest. The chunks' counters and verdict hashes add up to the whole draw's (tested at k = 3 and 4).
+
+**Support legality.** A letter in a hole can be one a player could not place there: a repeater, comparator or
+dust over a cell without a sturdy top, a torch without centre support below, a wall torch without a sturdy face
+behind it. Strict placement leaves such a block floating until something updates it, so the affine walk finds
+"hits" that are not buildable. The rule: a build is legal when every block whose class overrides `canSurvive`
+survives where the build puts it, judged by redsim's own code on the whole placed build. `blocks::can_survive`
+dispatches on the class (DiodeBlock, RedStoneWireBlock, the redstone torches, the piston head, the plain rules,
+levers and buttons, doors, bells, dripleaves, rails); a class with a `canSurvive` override not listed there
+panics. Per draw (`SupportBase::draw`), with a touch log over the build's box plus two cells:
+- each hole h and letter l: the cells `can_survive` reads with l in h and every other cell original. No hole
+  among them: l is allowed in h or not (unary). One hole j: a pair table, for every letter of j, built by
+  calling `can_survive` again (its read set asserted unchanged). Two holes: refused.
+- each fixed build cell whose own survival reads a hole: the hole's letters on which it survives (unary).
+- the original build must be legal (asserted).
+A letter is checked when assigned, against its unary set and every pair with an assigned hole; pairs between
+pending holes are counted at the leaf (letters of a hole that act alike towards every open pair are counted
+once, weighted). `probe CASE --k K --draws D --support-table` prints each draw's unary sets (hex bitmasks over
+letter indices) and pair tables, for a port to read instead of deriving them. On `door_3x3_plane` the only
+constraints are support from below (repeaters, comparators, dust, torches) and from behind (wall torches).
+
+This is a legality filter, not behaviour-preserving: it removes candidates that would work in redsim.
+`probe CASE --check-legal FILE.jsonl` judges the hits listed in probe output. On the five sets of earlier
+`door_3x3_plane` refill hits kept with the G3 equality proof (seven sets, k = 1, 2 and 6), 2,373 of 5,891 listed
+hits fail it, and every failing letter is a repeater, comparator, dust or torch in a hallway-wall cell (z = 0 or 2,
+beside the doorway) without the support it needs (the ones read by hand stood over air); no hit fails in the
+mechanism's plane (z = 1). Those are genuinely floating blocks that no
+update ever reaches, so the rule stands; it also means the hallway-wall slots produce most of the "hits" a
+whole-case refill reports.
+
+**Flags.** `--walk tree` uses the support rule unless `--no-support`; `--support` adds to the affine walk's line
+the tally of legal candidates (`filtered`, `legal_hits`, `legal_refused`, `legal_fail_tick`, `hit_legal`) and
+leaves its own fields as they were; `--verdict-hash` adds a sum over candidates (legal ones with the support
+rule) of a hash of index and verdict, equal between walks that agree on every candidate; `--expand` lists the
+tree walk's hits as full assignments; `--metamorphic N` is the check below; `--threads T` runs draws in parallel.
