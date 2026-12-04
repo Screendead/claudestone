@@ -76,6 +76,28 @@ if want ab && [ -f g3_master.h ]; then
   done
   rm -rf ab_master ab_branch
 fi
+if want whole; then
+  echo '== whole draws: k = 4 (16 draws, affine over the whole space too) and k = 5 (6 draws, affine 60,000,000 each), no support filter'
+  python3 g3_search.py case.txt case.g3 --k 4 --draws 16 --walk tree --probe ./probe --unresolved --draw-seconds 300 --keep-hits 0 > wh_tree4.jsonl
+  python3 g3_search.py case.txt case.g3 --k 4 --draws 16 --probe ./probe --threads $T --keep-hits 0 > wh_aff4.jsonl
+  python3 g3_search.py case.txt case.g3 --k 5 --draws 6 --walk tree --probe ./probe --unresolved --draw-seconds 300 --keep-hits 0 > wh_tree5.jsonl
+  python3 g3_search.py case.txt case.g3 --k 5 --draws 6 --budget 60000000 --probe ./probe --threads $T --keep-hits 0 > wh_aff5.jsonl
+  for k in 4 5; do python3 - $k <<'EOF2'
+import json, sys
+k = sys.argv[1]
+t = [json.loads(x) for x in open(f'wh_tree{k}.jsonl') if x.startswith('{"walk"')]
+f = [json.loads(x) for x in open(f'wh_aff{k}.jsonl') if x.startswith('{"k"')]
+for a, b in zip(t, f):
+    c = a['covered'] + a.get('unresolved', 0)
+    print(f"k = {k}, draw {a['draw']}: {'whole' if not a.get('stopped') else 'STOPPED'}, {c} in {a['leaves']} leaves ({c / a['leaves']:.4g} per leaf), "
+          f"{a['seconds']:.3g} s: {c / a['seconds']:.4g} covered/s; affine {b['evaluated'] / b['seconds']:.4g}/s; {c / a['seconds'] / (b['evaluated'] / b['seconds']):.4g}x")
+w = [(a, b) for a, b in zip(t, f) if not a.get('stopped')]
+tt = sum(a['seconds'] for a, _ in w); ta = sum(a['space'] / (b['evaluated'] / b['seconds']) for a, b in w)
+print(f'k = {k}: {len(w)} whole draws, tree {tt:.4g} s against affine {ta:.4g} s for the same spaces: {ta / tt:.4g}x; '
+      f"{sum(a['space'] for a, _ in w) / sum(a['leaves'] for a, _ in w):.4g} candidates per leaf over those draws")
+EOF2
+  done
+fi
 if want speed; then
   echo '== covered per leaf, k = 4, 64 draws, no support filter (redsim prune-measure: about 10.7 per run)'
   python3 g3_search.py case.txt case.g3 --k 4 --draws 64 --walk tree --probe ./probe --threads $T --unresolved --draw-seconds 120 > cpl4.jsonl
@@ -87,7 +109,7 @@ c = sum(l['covered'] + l.get('unresolved', 0) for l in done); v = sum(l['leaves'
 per = sorted((l['covered'] + l.get('unresolved', 0)) / l['leaves'] for l in done)
 print(f'k = 4: {len(done)} of {len(ls)} draws walked to the end; candidates per leaf {c / v:.4g} (pooled), per draw min {per[0]:.4g}, median {per[len(per)//2]:.4g}, max {per[-1]:.4g}')
 EOF
-  for k in 6 8 10; do
+  for k in ${SPEED_K:-6 8 10}; do
     echo "== speed, k = $k, draws 0-3: tree (60 s per draw, no support filter) against affine (60,000,000 per draw)"
     python3 g3_search.py case.txt case.g3 --k $k --draws 4 --walk tree --probe ./probe --unresolved --draw-seconds 60 --keep-hits 0 > sp_tree$k.jsonl
     python3 g3_search.py case.txt case.g3 --k $k --draws 4 --budget 60000000 --probe ./probe --threads $T --keep-hits 0 > sp_aff$k.jsonl
