@@ -115,6 +115,15 @@ The first kit carries a Windows build of redsim's search binaries (`compose`, `p
 that needs no new engine: the compose sweep, compaction refills on redsim, and SAT instances too large for the
 desktop's memory. Units and results move as files, as below.
 
+**Built so far (2026-12-04), CPU only.** `python -m scripts.volunteer kit` makes the zip: `tools/volunteer/worker.py`
+(standard library only) and its README, `compose.exe` and `probe.exe` cross-built here with `cargo zigbuild`
+(no DLLs beyond Windows' own; an 8 MB main-thread stack as on macOS and Linux), and a selftest whose expected
+lines are recorded from this machine's build. Both binaries now print an order-free checksum of every run's
+candidate and outcome, and `compose --plan --max-sims` replaces the sweep's wall-clock `timeout`, so a unit is
+a pure function of (binary, case, arguments). `fill` and SAT instances are not in it yet, nor the GPU parts
+below. Checked: the Windows build's output equals the macOS build's line for line (less `seconds`) on the
+selftest and a 32-unit sample of the sweep, run natively on the desktop's Windows.
+
 **What they get.** A zip: `worker.py`, the `gpu/` headers and a `requirements.txt` (CuPy for CUDA 12 with an NVRTC
 of 12.8 or newer, which Blackwell cards need; a current NVIDIA driver). They install Python and the requirements
 themselves. No Docker, no SSH, nothing of ours on their machine, and nothing of theirs leaves but the results they
