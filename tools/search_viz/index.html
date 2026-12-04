@@ -143,6 +143,7 @@ async function setLane() {
   else { msg.className = 'note err'; msg.textContent = await r.text(); }
 }
 $('laneset').onclick = setLane;
+fetch('/state').then(r => r.ok ? r.json() : null).then(st => st && onLine(JSON.stringify({state: st}))).catch(() => {});
 $('lane').onkeydown = e => { if (e.key === 'Enter') setLane(); };
 function onLine(s) {
   let r; try { r = JSON.parse(s); } catch { return; }
@@ -352,10 +353,13 @@ function walkPos(now) {   // where the walk is now: the last tick's position adv
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  if (now - lastFrame < 1000 / 61) return;
+  // a canvas redraw costs the GPU, not this script: 30 a second while the walk moves, else one a second, still
+  const live = UNIT && !UNIT.nofeed && lastFeed && Date.now() / 1000 - lastFeed < 5;
+  if (now - lastFrame < (live ? 1000 / 31 : 1000)) return;
   const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
   frames++; if (now - fpsT > 1000) { fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now; }
-  clock += dt; theta = baseTheta + 0.5 * Math.sin(clock * 0.35);
+  if (live) clock += dt;
+  theta = baseTheta + 0.5 * Math.sin(clock * 0.35);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
   if (!CASE || !UNIT) { stats(); return; }
@@ -376,16 +380,14 @@ function frame(now) {
   const items = BLOCKS.map((b, i) => {
     const hole = SLOTIDX.has(i);
     let x = (b.p[0] - CENTER[0]) * GAP, y = (b.p[1] - CENTER[1]) * GAP, z = (b.p[2] - CENTER[2]) * GAP;
-    if (hole) { const pull = 0.5 + 0.1 * Math.sin(now / 160 + i), c = Math.cos(theta), s = Math.sin(theta); x += pull * (c + s) * 0.7; z += pull * (c - s) * 0.7; y += 0.25; }
+    if (hole) { const pull = 0.5 + (live ? 0.1 * Math.sin(now / 160 + i) : 0), c = Math.cos(theta), s = Math.sin(theta); x += pull * (c + s) * 0.7; z += pull * (c - s) * 0.7; y += 0.25; }
     const c = Math.cos(theta), s = Math.sin(theta);
     return {i, x, y, z, hole, st: hole ? sub.get(i) : b.st, depth: (x*c - z*s) + (x*s + z*c)};
   });
   items.sort((a, b) => a.depth - b.depth || a.y - b.y);
   for (const it of items) {
-    if (it.hole) { ctx.shadowColor = '#ffcc33'; ctx.shadowBlur = 16; }
     DIM = it.hole ? 1 : 0.42;
     drawBlock(it.st, it.x, it.y - 0.5, it.z, it.hole);
-    ctx.shadowBlur = 0;
   }
   ctx.globalAlpha = 1; DIM = 1;
   // the hole strip: one column a frame, one row a hole, coloured by the letter in it
