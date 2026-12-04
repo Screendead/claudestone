@@ -374,12 +374,20 @@ G1_FN void door_mutate(const door_geo *g, door_cand *d, unsigned long long *s) {
 // tick's inputs, 0..2 * phase, or up to the tick a flag was raised in. how (0 in a search): bit 0 runs
 // a firing candidate's events as driver commands (extend on, retract off), as a harness case places
 // them; bit 1 lays the plane flat (no quasi-connectivity).
-G1_FN void door_eval(const door_geo *g, const door_cand *d, door_res *r, int track, unsigned short *frames,
-                     unsigned char *fdrv, int how) {
+#ifndef D_INLINE
+#ifdef __CUDACC__
+#define D_INLINE __device__ static __forceinline__
+#else
+#define D_INLINE static inline __attribute__((always_inline))
+#endif
+#endif
+// door_eval's body; fire, drivers and vertical as door_eval derives them from how.
+D_INLINE void door_run(const door_geo *g, const door_cand *d, door_res *r, int track, unsigned short *frames,
+                       unsigned char *fdrv, int fire, int drivers, int vertical) {
   g1_board b;
   g1_params p;
-  p.vertical = !(how & 2);
-  int fire = d->fire && !(how & 1), drivers = !d->fire || (how & 1), P = g->phase;
+  p.vertical = vertical;
+  int P = g->phase;
   unsigned char ts[2][D_SLOTS], cs[2][D_SLOTS];
   int n[2] = {d->no, d->mirror ? d->no : d->nc}, first[2] = {-1, -1};
   if (d->fire) {
@@ -475,6 +483,14 @@ G1_FN void door_eval(const door_geo *g, const door_cand *d, door_res *r, int tra
 // Lower is better. A hit: 8 per box cell, 4 per piston, 2 per block (so idle blocks go, and the box
 // can shrink after them), 1 per open and close tick. A miss, above
 // every hit: 32 per doorway cell left, 8 per cell not restored, 16 if anything still moves when open.
+G1_FN void door_eval(const door_geo *g, const door_cand *d, door_res *r, int track, unsigned short *frames,
+                     unsigned char *fdrv, int how) {
+  // A toggle candidate on a standing plane, the search's common case, gets its own copy with these
+  // known at compile time: on the 3090 the copy with them read at run time costs 3x the rate.
+  if (!d->fire && !how) door_run(g, d, r, track, frames, fdrv, 0, 1, 1);
+  else door_run(g, d, r, track, frames, fdrv, d->fire && !(how & 1), !d->fire || (how & 1), !(how & 2));
+}
+
 G1_FN int door_score(const door_geo *g, const door_cand *d, door_res *r) {
   int how = d->fire && g->drive ? 3 : 0;
   door_eval(g, d, r, 0, 0, 0, how);
