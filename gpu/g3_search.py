@@ -10,6 +10,8 @@ CASE.txt is `scripts.probe case`'s file, CASE.g3 `g3ref compile`'s of it. The pe
 probe's fields, `shard` 0 of 1, plus `backend` and `to_redsim` (candidates G3 flagged). Every hit
 that puts air in a slot (a refill with fewer blocks) is also printed as its own {"fewer": ...} line.
 --seconds stops between draws once that much time has passed (a resident job's chunk).
+--feed S: progress for tools/search_viz on stdout (even with --out): a {"feed":"unit"} line as each draw
+starts (its slots and walk), then a {"feed":"tick"} line at most every S seconds (tools/search_viz/README.md).
 --chunk: candidates per launch (default: one per resident thread). Candidates are made on the GPU
 from the draw's walk: position base + i is digit-wise (s0 + i * mul) mod |alphabet|^k, s0 the
 walk's index at base, which is probe's (mul * pos + add) mod space."""
@@ -39,6 +41,7 @@ ap.add_argument('--threads', type=int, default=2, help="probe's threads for flag
 ap.add_argument('--block', type=int, default=512)
 ap.add_argument('--blocks-per-sm', type=int, default=16)
 ap.add_argument('--chunk', type=int, default=0)
+ap.add_argument('--feed', type=float, default=0, help='seconds between progress lines on stdout (0: none)')
 ap.add_argument('--cflags', default='', help="extra -D for g3.h as one --cflags=... word, e.g. --cflags=-DG3_MAXST=8 (forces flags, for the proof)")
 a = ap.parse_args()
 if not 1 <= a.k <= MAXK: raise SystemExit(f'--k 1..{MAXK}')
@@ -200,6 +203,10 @@ class Redsim:
 redsim = Redsim()
 
 
+def feed(kind, **kw):
+    print(json.dumps({'feed': kind, **kw, 't': round(time.time(), 3)}, separators=(',', ':')), flush=True)
+
+
 def run_draw(draw):
     started = time.time()
     cmd_of, mul, add = draw_walk(draw)
@@ -234,6 +241,11 @@ def run_draw(draw):
     w['k'], w['a'], w['air'] = a.k, A, AIR
     w['cmd'][0, :a.k] = cmd_of
     w['mul'][0, :a.k] = digits(mul)
+    if a.feed:
+        feed('unit', backend='g3', case=a.case_txt.rsplit('/', 1)[-1], k=a.k, draw=draw, seed=a.seed, alphabet=A,
+             slots=[cmds[i][0] for i in cmd_of], original=[alpha.index(cmds[i][1]) for i in cmd_of], size=total,
+             space=str(SPACE), mul=str(mul), add=str(add), first=a.first, draws=a.draws)
+        fed = time.time()
     for base in range(0, total, CHUNK):
         n = min(CHUNK, total - base)
         w['s0'][0, :a.k] = digits((mul * base + add) % SPACE)
@@ -250,6 +262,9 @@ def run_draw(draw):
         to_redsim += nf
         redsim.send(draw, fpos)
         pending = (hpos.tolist(), air_pos, fpos)
+        if a.feed and time.time() - fed >= a.feed:
+            feed('tick', draw=draw, done=base + n, simulated=base + n, covered=base + n, hits=nhits)
+            fed = time.time()
     if pending: settle(pending)
     slots_s = ','.join('[{},{},{}]'.format(*cmds[i][0]) for i in cmd_of)
     orig = [alpha.index(cmds[i][1]) for i in cmd_of]

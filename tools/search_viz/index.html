@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Refill search</title>
+<style>
+  :root { --bg:#0d0f12; --panel:#15181d; --line:#262b33; --text:#e6e8eb; --dim:#8b939e; --accent:#ffcc33; --good:#5fd36a; --bad:#ff6b5a; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 ui-sans-serif,-apple-system,"SF Pro Text",Helvetica,sans-serif; }
+  #app { display:grid; grid-template-columns:1fr 360px; height:100%; }
+  #stage { position:relative; overflow:hidden; }
+  #view { position:absolute; inset:0; width:100%; height:100%; }
+  #strip { position:absolute; left:16px; right:16px; bottom:14px; height:64px; image-rendering:pixelated; border-radius:4px; }
+  #cand { position:absolute; left:18px; top:14px; font:13px ui-monospace,"SF Mono",Menlo,monospace; color:var(--dim); }
+  #cand b { color:var(--accent); font-weight:600; }
+  #side { background:var(--panel); border-left:1px solid var(--line); padding:18px 20px; overflow:auto; }
+  .label { color:var(--dim); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-top:18px; }
+  .big { font:600 44px/1.05 ui-sans-serif,-apple-system,sans-serif; font-variant-numeric:tabular-nums; }
+  .mid { font:600 20px/1.2 ui-sans-serif,-apple-system,sans-serif; font-variant-numeric:tabular-nums; }
+  .row { display:flex; justify-content:space-between; gap:12px; font-variant-numeric:tabular-nums; }
+  .row span:first-child { color:var(--dim); }
+  .bar { height:10px; background:#232831; border-radius:5px; overflow:hidden; margin:8px 0 4px; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); }
+  #spark { width:100%; height:56px; display:block; margin-top:6px; }
+  #banner { margin-top:16px; padding:8px 10px; border-radius:6px; background:#2a2216; color:#f0c674; font-size:12.5px; display:none; }
+  #key { display:grid; grid-template-columns:1fr 1fr; gap:3px 10px; font-size:12px; color:var(--dim); margin-top:6px; }
+  #key i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+  .ok { color:var(--good); } .no { color:var(--bad); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="cand">waiting for the feed…</div>
+    <canvas id="strip"></canvas>
+  </div>
+  <div id="side">
+    <div class="label" style="margin-top:0">Candidates checked per second</div>
+    <div class="big" id="rate">–</div>
+    <div class="row" id="rate2row" style="display:none"><span>covered / s (incl. pruned)</span><span id="rate2">–</span></div>
+    <canvas id="spark"></canvas>
+
+    <div class="label">Current unit</div>
+    <div class="mid" id="unit">–</div>
+    <div class="bar"><i id="ubar"></i></div>
+    <div class="row"><span id="udone">–</span><span id="upct">–</span></div>
+    <div class="row"><span>ETA (unit)</span><span id="ueta">–</span></div>
+
+    <div class="label">This run</div>
+    <div class="bar"><i id="rbar"></i></div>
+    <div class="row"><span>units</span><span id="runits">–</span></div>
+    <div class="row"><span>ETA (run)</span><span id="reta">–</span></div>
+    <div class="row"><span>hits this unit</span><span id="uhits">–</span></div>
+    <div class="row"><span>hits since opened</span><span id="thits">0</span></div>
+
+    <div class="label">Search</div>
+    <div class="row"><span>backend</span><span id="backend">–</span></div>
+    <div class="row"><span>case</span><span id="casename">–</span></div>
+    <div class="row"><span>holes × alphabet</span><span id="kxa">–</span></div>
+    <div class="row"><span>last feed line</span><span id="lag">–</span></div>
+    <div class="row"><span>decoder check</span><span id="dcheck">–</span></div>
+    <div id="banner"></div>
+
+    <div class="label">Blocks</div>
+    <div id="key"></div>
+  </div>
+</div>
+<script>
+'use strict';
+// ---- state from the feed -------------------------------------------------------------------------
+let CASE = null;          // {name, cmds:[[x,y,z],state], alpha:[state]}
+let UNIT = null;          // the {"feed":"unit"} line, mul/add/space as BigInt
+let SHARDS = {};          // shard -> {done, sim, cov, t}
+let est = {done:0, t:0, rate:0};  // the unit's walk position at time t, advancing at rate
+let rateEma = 0, rate2Ema = 0, lastFeed = 0, speed = 1;
+let hitsTotal = 0, unitsDone = 0, unitsSeen = new Set();
+const rateHist = [];        // [t, rate]
+let fallback = null;       // a result line when the log has no feed
+
+const fmt = n => n >= 1e9 ? (n/1e9).toFixed(2)+' G' : n >= 1e6 ? (n/1e6).toFixed(2)+' M' : n >= 1e3 ? (n/1e3).toFixed(1)+' k' : Math.round(n).toString();
+const fmtInt = n => BigInt(Math.floor(n)).toLocaleString('en-GB');
+function fmtDur(s) {
+  if (!isFinite(s) || s < 0) return '–';
+  if (s < 60) return s.toFixed(0)+' s';
+  if (s < 3600) return Math.floor(s/60)+' m '+String(Math.floor(s%60)).padStart(2,'0')+' s';
+  if (s < 86400*3) return Math.floor(s/3600)+' h '+String(Math.floor(s%3600/60)).padStart(2,'0')+' m';
+  if (s < 86400*365*3) return (s/86400).toFixed(1)+' days';
+  return (s/86400/365).toPrecision(3)+' years';
+}
+const $ = id => document.getElementById(id);
+
+// Candidate at walk position pos: digit j of (mul*pos + add) mod space, base |alphabet|, is hole j's letter.
+function decode(pos) {
+  const u = UNIT; if (!u) return null;
+  let idx = (u.mulB * BigInt(pos) + u.addB) % u.spaceB;
+  const A = BigInt(u.alphabet), out = [];
+  for (let j = 0; j < u.k; j++) { out.push(Number(idx % A)); idx /= A; }
+  return out;
+}
+
+function onLine(s) {
+  let r; try { r = JSON.parse(s); } catch { return; }
+  if (r.case !== undefined && r.for !== undefined) {
+    CASE = r.case;
+    $('casename').textContent = r.for.replace(/\.txt$/, '') + (CASE ? '' : ' (case file not found)');
+    if (!CASE) banner(`No case file named ${r.for}: pass --case or --cases.`);
+    layout(); return;
+  }
+  if (r.feed === 'unit') {
+    UNIT = r; r.mulB = BigInt(r.mul); r.addB = BigInt(r.add); r.spaceB = BigInt(r.space);
+    SHARDS = {}; est = {done:0, t:r.t, rate:rateEma}; fallback = null;
+    unitsSeen.add(r.draw);
+    $('backend').textContent = r.backend + (r.shard && r.shard[1] > 1 ? ` (shard ${r.shard[0]} of ${r.shard[1]})` : '');
+    $('kxa').textContent = `${r.k} × ${r.alphabet}`;
+    if (CASE && CASE.alpha.length !== r.alphabet) banner(`The case has ${CASE.alpha.length} letters, the search ${r.alphabet}: pictures may be wrong.`);
+    else banner('');
+    layout(); lastFeed = r.t; return;
+  }
+  if (r.feed === 'tick') {
+    if (!UNIT || r.draw !== UNIT.draw) return;
+    speed = r.speed || 1;
+    const sh = r.shard || 0, prev = SHARDS[sh];
+    if (prev && r.t > prev.t) {
+      const dt = (r.t - prev.t) * speed;
+      const rs = (r.simulated - prev.sim) / dt, rc = (r.covered - prev.cov) / dt;
+      // a shard's rate counts once; the unit's rate is the sum over its shards
+      prev.rs = rs; prev.rc = rc;
+    }
+    SHARDS[sh] = {done:r.done, sim:r.simulated, cov:r.covered, t:r.t, rs:prev?.rs, rc:prev?.rc, hits:r.hits};
+    const vals = Object.values(SHARDS).filter(x => x.rs !== undefined);
+    if (vals.length) {
+      const sum = k => vals.reduce((a, x) => a + x[k], 0);
+      const shardsSeen = Math.max(1, UNIT.shard ? UNIT.shard[1] : 1);
+      const scale = shardsSeen / Math.max(1, Object.keys(SHARDS).length);   // shards not in this log run alongside
+      const rs = sum('rs') * scale, rc = sum('rc') * scale;
+      rateEma = rateEma ? rateEma * 0.6 + rs * 0.4 : rs;
+      rate2Ema = rate2Ema ? rate2Ema * 0.6 + rc * 0.4 : rc;
+      rateHist.push([r.t, rateEma]); while (rateHist.length > 240) rateHist.shift();
+    }
+    const done = Math.max(...Object.values(SHARDS).map(x => x.done));
+    est = {done, t:r.t, rate: rate2Ema || rateEma};
+    lastFeed = r.t;
+    $('uhits').textContent = Object.values(SHARDS).reduce((a, x) => a + (x.hits || 0), 0);
+    return;
+  }
+  if (r.k !== undefined && r.draw !== undefined && r.evaluated !== undefined) {   // a unit's result line
+    hitsTotal += r.hits; unitsDone++;
+    $('thits').textContent = hitsTotal.toLocaleString('en-GB');
+    if (UNIT && r.draw === UNIT.draw && r.first_hit !== null && r.hit_list.length) {
+      const d = decode(r.first_hit), ok = JSON.stringify(d) === JSON.stringify(r.hit_list[0]);
+      $('dcheck').innerHTML = ok ? `<span class="ok">✓ first hit decodes (unit ${r.draw})</span>` : `<span class="no">✗ unit ${r.draw}</span>`;
+    }
+    if (!UNIT || UNIT.draw !== r.draw) {   // no feed: show the units as they finish
+      fallback = r; rateEma = r.evaluated / Math.max(r.seconds, 1e-3);
+      rateHist.push([Date.now()/1000, rateEma]); while (rateHist.length > 240) rateHist.shift();
+      UNIT = {feed:'unit', backend:r.backend || 'redsim', k:r.k, draw:r.draw, alphabet:r.alphabet, slots:r.slots, original:r.original,
+              size:r.evaluated, first:r.draw, draws:1, nofeed:true};
+      est = {done:r.evaluated, t:Date.now()/1000, rate:0};
+      $('backend').textContent = UNIT.backend; $('kxa').textContent = `${r.k} × ${r.alphabet}`;
+      banner('This log has no feed lines (run the search with --feed 1): showing finished units and their hits only.');
+      layout();
+    }
+  }
+}
+
+function banner(t) { const b = $('banner'); b.textContent = t; b.style.display = t ? 'block' : 'none'; }
+
+// ---- blocks: name, facing, colour, shape --------------------------------------------------------------
+const COL = {
+  stone:'#8d8d8d', smooth_quartz:'#e9e4d9', obsidian:'#2d1f45', glass:'#bfe6ff', slime_block:'#72d65a', honey_block:'#f2a531',
+  note_block:'#7b4b2a', redstone_block:'#c0231a', piston:'#a3906a', sticky_piston:'#a3906a', observer:'#5f6266', repeater:'#b9b4ab',
+  comparator:'#c4bfb5', redstone_wire:'#d0261a', redstone_torch:'#ff5a26', redstone_wall_torch:'#ff5a26', iron_trapdoor:'#d4d4d4', sandstone:'#d8cc96', white_concrete:'#e4e6e8', gray_concrete:'#4a4f55', black_concrete:'#14161a',
+};
+const colour = n => COL[n] || (n.includes('concrete') || n.includes('wool') ? '#c9ccd1' : '#9b8fb0');
+const ALPHA = {glass:0.28, slime_block:0.78, honey_block:0.78};
+function parseState(s) {
+  s = s.replace(/^minecraft:/, '').replace(/\{.*$/, '');
+  const m = s.match(/^([a-z_]+)(?:\[(.*)\])?$/) || [null, s, ''];
+  const props = {}; (m[2] || '').split(',').filter(Boolean).forEach(p => { const [k, v] = p.split('='); props[k] = v; });
+  return {name:m[1], props};
+}
+const DIR = {north:[0,0,-1], south:[0,0,1], east:[1,0,0], west:[-1,0,0], up:[0,1,0], down:[0,-1,0]};
+const OPP = {north:'south', south:'north', east:'west', west:'east', up:'down', down:'up'};
+
+// ---- iso projection of the exploded build -------------------------------------------------------------
+const view = $('view'), ctx = view.getContext('2d');
+let W = 0, H = 0, DPR = 1, CENTER = [0,0,0], RADIUS = 4, BLOCKS = [], SLOTIDX = new Map();
+const GAP = 1.55;
+let DIM = 1;          // exploded: cells 1.55 apart, blocks of 1
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = view.clientWidth; H = view.clientHeight;
+  view.width = W * DPR; view.height = H * DPR;
+  strip.width = Math.max(1, Math.floor(strip.clientWidth / 4)); strip.height = 16;
+}
+function layout() {
+  if (!CASE) return;
+  BLOCKS = CASE.cmds.map(([p, st]) => ({p, st}));
+  SLOTIDX = new Map();
+  if (UNIT) UNIT.slots.forEach((p, j) => {
+    const i = BLOCKS.findIndex(b => b.p[0] === p[0] && b.p[1] === p[1] && b.p[2] === p[2]);
+    if (i >= 0) SLOTIDX.set(i, j);
+  });
+  const lo = [0,1,2].map(a => Math.min(...BLOCKS.map(b => b.p[a]))), hi = [0,1,2].map(a => Math.max(...BLOCKS.map(b => b.p[a])));
+  CENTER = lo.map((v, a) => (v + hi[a]) / 2);
+  baseTheta = (hi[0] - lo[0] >= hi[2] - lo[2]) ? -Math.PI / 4 : Math.PI / 4;
+  RADIUS = Math.max(2, Math.hypot(hi[0]-lo[0], hi[2]-lo[2]) / 2 + 1, (hi[1]-lo[1]) / 2 + 1) * GAP;
+  const key = new Set(); CASE.alpha.forEach(s => key.add(parseState(s).name)); BLOCKS.forEach(b => key.add(parseState(b.st).name));
+  $('key').innerHTML = [...key].filter(n => n !== 'air').sort().map(n => `<span><i style="background:${colour(n)}"></i>${n.replace(/_/g, ' ')}</span>`).join('');
+}
+
+let theta = -Math.PI / 4, baseTheta = -Math.PI / 4, scale = 30, clock = 0;
+const C30 = Math.cos(Math.PI/6), S30 = 0.5;
+function project(x, y, z) {   // world (already centred, exploded) -> screen
+  const c = Math.cos(theta), s = Math.sin(theta);
+  const xr = x * c - z * s, zr = x * s + z * c;
+  return [W/2 + (xr - zr) * C30 * scale, H/2 - 30 + ((xr + zr) * S30 - y) * scale, xr + zr];
+}
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16); const r = n >> 16, g = n >> 8 & 255, b = n & 255;
+  return `rgb(${Math.min(255, r*f)|0},${Math.min(255, g*f)|0},${Math.min(255, b*f)|0})`;
+}
+// box with centre (x,z), floor y, half widths hx,hz and height h, in exploded world units
+function box(x, y, z, hx, h, hz, col, alpha, outline) {
+  const P = (dx, dy, dz) => project(x + dx, y + dy, z + dz);
+  const top = [P(-hx,h,-hz), P(hx,h,-hz), P(hx,h,hz), P(-hx,h,hz)];
+  const c = Math.cos(theta), s = Math.sin(theta);
+  const sides = [ [[1,0],  [P(hx,0,-hz), P(hx,0,hz), P(hx,h,hz), P(hx,h,-hz)]],
+                  [[-1,0], [P(-hx,0,hz), P(-hx,0,-hz), P(-hx,h,-hz), P(-hx,h,hz)]],
+                  [[0,1],  [P(hx,0,hz), P(-hx,0,hz), P(-hx,h,hz), P(hx,h,hz)]],
+                  [[0,-1], [P(-hx,0,-hz), P(hx,0,-hz), P(hx,h,-hz), P(-hx,h,-hz)]] ];
+  ctx.globalAlpha = alpha * DIM;
+  for (const [[nx, nz], q] of sides) {
+    const depth = (nx * c - nz * s) + (nx * s + nz * c);
+    if (depth <= 0) continue;
+    poly(q, shade(col, nx * c - nz * s > nz * c + nx * s ? 0.78 : 0.62));
+  }
+  poly(top, shade(col, 1.0));
+  ctx.globalAlpha = DIM;
+  if (outline) { ctx.strokeStyle = outline; ctx.lineWidth = 2.5; for (const [[nx, nz], q] of sides) { if ((nx*c - nz*s) + (nx*s + nz*c) > 0) polyStroke(q); } polyStroke(top); }
+}
+function poly(q, fill) { ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); for (let i = 1; i < q.length; i++) ctx.lineTo(q[i][0], q[i][1]); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
+function polyStroke(q) { ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); for (let i = 1; i < q.length; i++) ctx.lineTo(q[i][0], q[i][1]); ctx.closePath(); ctx.stroke(); }
+function arrow(x, y, z, d, col, len = 0.42) {   // on a block's top face, pointing along d
+  if (d[1]) {   // up or down: a dot (up) or a ring (down)
+    const [px, py] = project(x, y, z);
+    ctx.beginPath(); ctx.arc(px, py, scale * 0.16, 0, 7); ctx.lineWidth = 2.2; ctx.strokeStyle = col; ctx.fillStyle = col;
+    d[1] > 0 ? ctx.fill() : ctx.stroke(); return;
+  }
+  const a = project(x - d[0]*len*0.6, y, z - d[2]*len*0.6), b = project(x + d[0]*len, y, z + d[2]*len);
+  const l = project(x + d[0]*len*0.35 - d[2]*0.22, y, z + d[2]*len*0.35 + d[0]*0.22), rr = project(x + d[0]*len*0.35 + d[2]*0.22, y, z + d[2]*len*0.35 - d[0]*0.22);
+  ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.moveTo(l[0], l[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(rr[0], rr[1]); ctx.stroke();
+}
+function drawBlock(st, x, y, z, hole) {
+  const {name, props} = parseState(st), f = props.facing, col = colour(name);
+  const out = hole ? '#ffcc33' : null;
+  if (name === 'air') {
+    if (hole) { ctx.setLineDash([4, 4]); box(x, y, z, 0.5, 1, 0.5, '#000000', 0, '#ffcc33aa'); ctx.setLineDash([]); }
+    return;
+  }
+  const a = ALPHA[name] ?? 1;
+  switch (name) {
+    case 'redstone_wire': box(x, y, z, 0.42, 0.06, 0.42, col, 1, out); break;
+    case 'repeater': case 'comparator':
+      box(x, y, z, 0.5, 0.14, 0.5, col, 1, out);
+      arrow(x, y + 0.14, z, DIR[OPP[f] || 'north'], props.mode === 'subtract' ? '#ff2a1a' : '#9a1c14');
+      if (name === 'repeater') { const [px, py] = project(x, y + 0.14, z); ctx.fillStyle = '#ffd2c8'; ctx.font = `${Math.max(8, scale*0.32)|0}px ui-monospace,monospace`; ctx.textAlign='center'; ctx.fillText(props.delay || '1', px, py - scale*0.12); }
+      break;
+    case 'redstone_torch': box(x, y, z, 0.09, 0.62, 0.09, '#7a5a3a', 1, out); box(x, y + 0.62, z, 0.11, 0.16, 0.11, col, 1, null); break;
+    case 'redstone_wall_torch': { const d = DIR[OPP[f] || 'north']; box(x + d[0]*0.32, y + 0.2, z + d[2]*0.32, 0.09, 0.55, 0.09, '#7a5a3a', 1, out); box(x + d[0]*0.32, y + 0.75, z + d[2]*0.32, 0.11, 0.16, 0.11, col, 1, null); break; }
+    case 'iron_trapdoor': box(x, y, z, 0.5, 0.18, 0.5, col, 1, out); break;
+    case 'piston': case 'sticky_piston':
+      box(x, y, z, 0.5, 1, 0.5, col, 1, out);
+      arrow(x, y + 1, z, DIR[f || 'up'], name === 'sticky_piston' ? '#5fe04a' : '#f3e2b5'); break;
+    case 'observer':
+      box(x, y, z, 0.5, 1, 0.5, col, 1, out);
+      arrow(x, y + 1, z, DIR[OPP[f] || 'down'], '#ff4030'); break;   // the arrow points at its output (its back)
+    default: box(x, y, z, 0.5, 1, 0.5, col, a, out);
+  }
+}
+
+// ---- frames ---------------------------------------------------------------------------------------------
+const strip = $('strip'), sctx = strip.getContext('2d');
+let lastFrame = performance.now(), framePos = 0, frames = 0, fpsT = performance.now(), fps = 0;
+function walkPos(now) {   // where the walk is now: the last tick's position advanced at the measured rate
+  if (!UNIT || UNIT.nofeed) return null;
+  const p = est.done + est.rate * speed * Math.max(0, now / 1000 - est.t);
+  return Math.min(Math.max(0, UNIT.size - 1), Math.floor(p));
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - lastFrame < 1000 / 61) return;
+  const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  frames++; if (now - fpsT > 1000) { fps = frames * 1000 / (now - fpsT); frames = 0; fpsT = now; }
+  clock += dt; theta = baseTheta + 0.5 * Math.sin(clock * 0.35);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!CASE || !UNIT) { stats(); return; }
+  scale = Math.min(W, H - 120) / (2 * RADIUS * 1.25);
+
+  // the candidate shown in this frame
+  let digits, pos = null;
+  const wallNow = Date.now();
+  if (UNIT.nofeed) {   // cycle through the finished unit's hits, else its original
+    const hl = fallback && fallback.hit_list.length ? fallback.hit_list : [UNIT.original];
+    digits = hl[Math.floor(now / 250) % hl.length];
+  } else {
+    pos = walkPos(wallNow);
+    digits = decode(pos);
+  }
+  const sub = new Map(); SLOTIDX.forEach((j, i) => sub.set(i, CASE.alpha[digits[j]] ?? 'air'));
+  // exploded: holes pulled further out from the centre
+  const items = BLOCKS.map((b, i) => {
+    const hole = SLOTIDX.has(i);
+    let x = (b.p[0] - CENTER[0]) * GAP, y = (b.p[1] - CENTER[1]) * GAP, z = (b.p[2] - CENTER[2]) * GAP;
+    if (hole) { const pull = 0.5 + 0.1 * Math.sin(now / 160 + i), c = Math.cos(theta), s = Math.sin(theta); x += pull * (c + s) * 0.7; z += pull * (c - s) * 0.7; y += 0.25; }
+    const c = Math.cos(theta), s = Math.sin(theta);
+    return {i, x, y, z, hole, st: hole ? sub.get(i) : b.st, depth: (x*c - z*s) + (x*s + z*c)};
+  });
+  items.sort((a, b) => a.depth - b.depth || a.y - b.y);
+  for (const it of items) {
+    if (it.hole) { ctx.shadowColor = '#ffcc33'; ctx.shadowBlur = 16; }
+    DIM = it.hole ? 1 : 0.42;
+    drawBlock(it.st, it.x, it.y - 0.5, it.z, it.hole);
+    ctx.shadowBlur = 0;
+  }
+  ctx.globalAlpha = 1; DIM = 1;
+  // the hole strip: one column a frame, one row a hole, coloured by the letter in it
+  const k = UNIT.k, rows = Math.max(1, k);
+  if (strip.height !== rows) strip.height = rows;
+  sctx.drawImage(strip, -1, 0);
+  for (let j = 0; j < k; j++) {
+    const n = parseState(CASE.alpha[digits[j]] || 'air').name;
+    sctx.fillStyle = n === 'air' ? '#0d0f12' : (colour(n)); sctx.fillRect(strip.width - 1, j, 1, 1);
+  }
+  const names = digits.map(d => parseState(CASE.alpha[d] || '?').name.replace('redstone_', 'rs_'));
+  $('cand').innerHTML = (pos !== null ? `candidate <b>${fmtInt(pos)}</b> of ${fmtInt(UNIT.size)} · ` : 'finished unit · ') +
+                        `holes: ${names.join(' · ')} · ${fps.toFixed(0)} fps`;
+  stats();
+}
+
+let statT = 0;
+function stats() {
+  const now = Date.now() / 1000;
+  if (now - statT < 0.2) return; statT = now;
+  $('rate').textContent = rateEma ? fmt(rateEma) + '/s' : '–';
+  if (rate2Ema && Math.abs(rate2Ema - rateEma) > 0.01 * rateEma) { $('rate2row').style.display = 'flex'; $('rate2').textContent = fmt(rate2Ema) + '/s'; }
+  $('lag').textContent = lastFeed ? (now - lastFeed < 1.5 ? 'live' : fmtDur(now - lastFeed) + ' ago') : '–';
+  if (!UNIT) return;
+  const pos = UNIT.nofeed ? UNIT.size : (walkPos(Date.now()) ?? 0) + 1;
+  const rate = est.rate || rateEma;
+  $('unit').textContent = `unit ${UNIT.draw} · ${fmtInt(UNIT.size)} candidates` + (BigInt(UNIT.size) < (UNIT.spaceB ?? 0n) ? ` of ${UNIT.spaceB.toLocaleString('en-GB')}` : '');
+  $('udone').textContent = `${fmt(pos)} done`;
+  const frac = Math.min(1, pos / UNIT.size);
+  $('upct').textContent = (frac * 100).toFixed(1) + ' %';
+  $('ubar').style.width = (frac * 100) + '%';
+  $('ueta').textContent = UNIT.nofeed ? '–' : fmtDur((UNIT.size - pos) / rate / speed);
+  const total = UNIT.draws, idx = UNIT.draw - UNIT.first + frac;
+  $('rbar').style.width = (100 * idx / total) + '%';
+  $('runits').textContent = `${UNIT.draw - UNIT.first + 1} of ${total} (units ${UNIT.first}–${UNIT.first + total - 1})`;
+  $('reta').textContent = UNIT.nofeed ? '–' : fmtDur(((total - idx) * UNIT.size) / rate / speed);
+  drawSpark();
+}
+const spark = $('spark'), kctx = spark.getContext('2d');
+function drawSpark() {
+  const w = spark.clientWidth, h = spark.clientHeight; spark.width = w * DPR; spark.height = h * DPR;
+  kctx.setTransform(DPR, 0, 0, DPR, 0, 0); kctx.clearRect(0, 0, w, h);
+  if (rateHist.length < 2) return;
+  const max = Math.max(...rateHist.map(x => x[1])) * 1.1, t0 = rateHist[0][0], t1 = rateHist[rateHist.length - 1][0];
+  kctx.beginPath();
+  rateHist.forEach(([t, r], i) => { const x = t1 > t0 ? (t - t0) / (t1 - t0) * w : i; const y = h - 2 - r / max * (h - 6); i ? kctx.lineTo(x, y) : kctx.moveTo(x, y); });
+  kctx.strokeStyle = '#ffcc33'; kctx.lineWidth = 1.6; kctx.stroke();
+  kctx.fillStyle = '#8b939e'; kctx.font = '11px ui-sans-serif,sans-serif'; kctx.fillText(`peak ${fmt(max / 1.1)}/s`, 2, 11);
+}
+
+window.addEventListener('resize', resize);
+resize();
+requestAnimationFrame(frame);
+const es = new EventSource('/events');
+es.onmessage = e => onLine(e.data);
+es.onerror = () => { $('lag').textContent = 'server gone; retrying'; };
+</script>
+</body>
+</html>
