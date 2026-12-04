@@ -44,14 +44,31 @@
 #endif
 #define G3_DXZ (G3_DX * G3_DZ)
 #define G3_N (G3_DXZ * G3_DY)
+#ifndef G3_MAXST
 #define G3_MAXST 96
+#endif
+#ifndef G3_MAXEV
 #define G3_MAXEV 32
+#endif
+#ifndef G3_MAXBE
 #define G3_MAXBE 96
+#endif
 #define G3_NOBE 127
+#if G3_MAXBE >= G3_NOBE
+#error "block-entity slots are bytes, and G3_NOBE marks none"
+#endif
+#ifndef G3_MAXTK
 #define G3_MAXTK 128
+#endif
+#ifndef G3_MAXU
 #define G3_MAXU 256
+#endif
+#ifndef G3_MAXTOG
 #define G3_MAXTOG 32
+#endif
+#ifndef G3_MAXDIRTY
 #define G3_MAXDIRTY 1024
+#endif
 #define G3_MAXCMD 128
 #define G3_MAXWATCH 16
 #define G3_MAXALPHA 96

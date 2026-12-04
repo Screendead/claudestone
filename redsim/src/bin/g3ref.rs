@@ -760,6 +760,9 @@ fn cmd_frames(args: &[String]) {
 
 // ---- scripts: a library test's commands as SimRig sent them to redsim (gpu/g3_specs.py) -----------
 
+/// Library builds move further than a door's pistons: extenders push blocks several cells out.
+const SCRIPT_MOVE: i32 = 6;
+
 enum Op {
     Set { p: (i32, i32, i32), block: Placed, strict: bool, nbt: Option<String> },
     Clone((i32, i32, i32)),
@@ -803,8 +806,9 @@ fn load_script(path: &str) -> Script {
 }
 
 impl Script {
-    /// The box in absolute coordinates: the commands' cells grown by MOVE, then READ, each dimension
-    /// rounded up to a multiple of 4 so twins built for one box serve many scripts.
+    /// The box in absolute coordinates: the commands' cells grown by SCRIPT_MOVE (by MOVE when that box
+    /// would pass G3's 65,535 cells), then READ, each dimension rounded up to a multiple of 4 so twins
+    /// built for one box serve many scripts.
     fn boxed(&self) -> Boxed {
         let mut lo = (i32::MAX, i32::MAX, i32::MAX);
         let mut hi = (i32::MIN, i32::MIN, i32::MIN);
@@ -814,15 +818,19 @@ impl Script {
                 hi = (hi.0.max(p.0), hi.1.max(p.1), hi.2.max(p.2));
             }
         }
-        let allow_lo = (lo.0 - MOVE, lo.1 - MOVE, lo.2 - MOVE);
-        let allow_hi = (hi.0 + MOVE, hi.1 + MOVE, hi.2 + MOVE);
         let r = |a: i32, b: i32| (b - a + 1 + 2 * READ + 3) / 4 * 4;
-        Boxed {
-            lo: (allow_lo.0 - READ, allow_lo.1 - READ, allow_lo.2 - READ),
-            dims: (r(allow_lo.0, allow_hi.0), r(allow_lo.1, allow_hi.1), r(allow_lo.2, allow_hi.2)),
-            allow_lo,
-            allow_hi,
-        }
+        let grown = |m: i32| {
+            let allow_lo = (lo.0 - m, lo.1 - m, lo.2 - m);
+            let allow_hi = (hi.0 + m, hi.1 + m, hi.2 + m);
+            Boxed {
+                lo: (allow_lo.0 - READ, allow_lo.1 - READ, allow_lo.2 - READ),
+                dims: (r(allow_lo.0, allow_hi.0), r(allow_lo.1, allow_hi.1), r(allow_lo.2, allow_hi.2)),
+                allow_lo,
+                allow_hi,
+            }
+        };
+        let b = grown(SCRIPT_MOVE);
+        if b.dims.0 as i64 * b.dims.1 as i64 * b.dims.2 as i64 > 65535 { grown(MOVE) } else { b }
     }
 
     fn frames(&self) -> usize {

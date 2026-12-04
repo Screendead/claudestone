@@ -7,11 +7,15 @@ script. `g3ref script-compile` turns the script into the twin's case (exit 3: G3
 built for that box runs it (`g3_twin script`), `g3ref script-judge` runs it on redsim, and the two hash
 files are compared as g3_judge.py does. door_cycle tests are skipped (the door gate covers doors).
 
-  python3 gpu/g3_specs.py [--specs NAME,...] [--jobs J] [--work DIR] [--g3ref PATH]
+  python3 gpu/g3_specs.py [--specs NAME,...] [--jobs J] [--work DIR] [--g3ref PATH] [--cflags '-DG3_MAXST=1024 ...']
 
-Prints one line per test (equal, flagged, differ, skipped and why) and a summary.
+--cflags builds the twins with other capacities (g3.h's G3_MAX* defaults suit the GPU's memory per thread).
+
+Prints one line per test (equal, flagged, differ, skipped and why) and a summary. The work directory's
+`manifest.json` lists the equal tests for g3_mutants.py's `specs` set.
 """
 import argparse
+import json
 import os
 import shutil
 import struct
@@ -151,7 +155,7 @@ _build_lock = threading.Lock()
 _built = {}
 
 
-def twin_for(work, dims):
+def twin_for(work, dims, cflags=()):
     key = 'x'.join(map(str, dims))
     with _build_lock:
         if key in _built:
@@ -159,7 +163,7 @@ def twin_for(work, dims):
         d = Path(work) / 'twins'
         d.mkdir(parents=True, exist_ok=True)
         exe = d / f'g3_twin_{key}'
-        r = subprocess.run(['cc', '-O2', f'-DG3_DX={dims[0]}', f'-DG3_DY={dims[1]}', f'-DG3_DZ={dims[2]}', '-I', str(HERE),
+        r = subprocess.run(['cc', '-O2', *cflags, f'-DG3_DX={dims[0]}', f'-DG3_DY={dims[1]}', f'-DG3_DZ={dims[2]}', '-I', str(HERE),
                             '-o', str(exe), str(HERE / 'g3_twin.c')], capture_output=True, text=True)
         if r.returncode:
             raise RuntimeError(r.stderr[-2000:])
@@ -175,7 +179,7 @@ def judge(args, script):
     if r.returncode:
         return 'error', r.stderr.strip()[-300:]
     dims = next(tuple(map(int, line.split()[1:])) for line in open(stem + '.g3') if line.startswith('dims '))
-    twin = twin_for(args.work, dims)
+    twin = twin_for(args.work, dims, args.cflags.split())
     a = subprocess.run([args.g3ref, 'script-judge', script, stem + '.ref'], capture_output=True, text=True)
     b = subprocess.run([twin, 'script', stem + '.g3', stem + '.tw'], capture_output=True, text=True)
     if a.returncode or b.returncode:
@@ -196,11 +200,20 @@ def judge(args, script):
     return 'equal', f'{n} frames, box {dims}'
 
 
+def manifest_entry(name, test, script):
+    """An equal test as g3_mutants.py's `specs` set reads it."""
+    stem = script[:-len('.txt')]
+    dims = next(tuple(map(int, line.split()[1:])) for line in open(stem + '.g3') if line.startswith('dims '))
+    return {'set': 'specs', 'script': True, 'case': f'{name} :: {test}', 'g3': stem + '.g3', 'cands': '',
+            'ref': stem + '.ref', 'frames': os.path.getsize(stem + '.ref') // 8, 'dims': list(dims)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--specs', default='')
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--work', default=os.path.join(tempfile.gettempdir(), 'g3specs'))
+    ap.add_argument('--cflags', default='')
     ap.add_argument('--g3ref', default=str(REPO / 'redsim' / 'target' / 'release' / 'g3ref'))
     args = ap.parse_args()
     if os.path.exists(args.work):
@@ -224,9 +237,13 @@ def main():
                 scripts.append((name, test, out))
             else:
                 results.append((name, test, st, why))
+    manifest = []
     with ThreadPoolExecutor(args.jobs) as ex:
-        for (name, test, _), (st, why) in zip(scripts, ex.map(lambda s: judge(args, s[2]), scripts)):
+        for (name, test, script), (st, why) in zip(scripts, ex.map(lambda s: judge(args, s[2]), scripts)):
             results.append((name, test, st, why))
+            if st == 'equal':
+                manifest.append(manifest_entry(name, test, script))
+    json.dump(manifest, open(os.path.join(args.work, 'manifest.json'), 'w'), indent=1)
     order = {'differ': 0, 'error': 1, 'flagged': 2, 'equal': 3, 'skipped': 4}
     for name, test, st, why in sorted(results, key=lambda r: (order[r[2]], r[0], r[1])):
         print(f'{st:8} {name} :: {test}: {why}')

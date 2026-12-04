@@ -4,11 +4,12 @@ the header; the twin built from the copy is judged against redsim's judge files 
   <profile> each g3_fuzz.py profile in the fuzz work directory's manifest (run g3_fuzz.py first)
   cases     gpu/g3_cases/*.txt, hand-made or reduced cases (the base run, and k = 1 draws when they
             have slots)
+  specs     the library tests g3_specs.py judged equal (its work directory's manifest), as scripts
 A mutant is caught when some run differs on a frame before any flag (g3_judge.py's rule). The
 unmutated header runs first and must differ nowhere.
 
   python3 gpu/g3_mutants.py [--only NAME,...] [--sets door,dust,...,cases] [--jobs J] [--work DIR]
-                            [--fuzz-work DIR] [--header gpu/g3.h] [--twin-src gpu/g3_twin.c] [--g3ref PATH]
+                            [--fuzz-work DIR] [--specs-work DIR] [--header gpu/g3.h] [--twin-src gpu/g3_twin.c] [--g3ref PATH]
 """
 import argparse
 import glob
@@ -185,6 +186,7 @@ def main():
     ap.add_argument('--ref-threads', type=int, default=6)
     ap.add_argument('--work', default=os.path.join(tempfile.gettempdir(), 'g3mut'))
     ap.add_argument('--fuzz-work', default=os.path.join(tempfile.gettempdir(), 'g3fuzz'))
+    ap.add_argument('--specs-work', default=os.path.join(tempfile.gettempdir(), 'g3specs'))
     ap.add_argument('--header', default=os.path.join(HERE, 'g3.h'))
     ap.add_argument('--twin-src', default=os.path.join(HERE, 'g3_twin.c'))
     ap.add_argument('--g3ref', default=os.path.join(REPO, 'redsim', 'target', 'release', 'g3ref'))
@@ -199,6 +201,9 @@ def main():
     else:
         print(f'no fuzz manifest at {mpath}: fuzz sets skipped', file=sys.stderr)
     entries += case_entries(args)
+    spath = os.path.join(args.specs_work, 'manifest.json')
+    if os.path.exists(spath):
+        entries += json.load(open(spath))
     if args.sets:
         keep = set(args.sets.split(','))
         entries = [e for e in entries if e['set'] in keep]
@@ -222,7 +227,11 @@ def main():
         name, i = task
         e = entries[i]
         out = os.path.join(args.work, 'mut', name, f'{i}.tbin')
-        status, info = fz.twin_judge(twins[name, tuple(e['dims'])], e['g3'], e['cands'], out)
+        if e.get('script'):
+            r = fz.run([twins[name, tuple(e['dims'])], 'script', e['g3'], out])
+            status, info = ('ok', None) if r.returncode == 0 else ('died', r.stderr[-300:])
+        else:
+            status, info = fz.twin_judge(twins[name, tuple(e['dims'])], e['g3'], e['cands'], out)
         res = fz.compare(e['ref'], out, e['frames']) if status == 'ok' else None
         if os.path.exists(out):
             os.remove(out)
