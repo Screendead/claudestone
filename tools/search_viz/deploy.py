@@ -1,13 +1,14 @@
 """Install the search on the GPU machine as a resident service, once; after that it needs nothing from here.
 
-    python -m tools.search_viz.deploy DIR [--name search-viz] [--port 8765] [--host USER@HOST]
+    python -m tools.search_viz.deploy DIR [--name search-viz] [--port 8765] [--host USER@HOST] [--log FILE]
 
 DIR is a job dir staged by gpu/g3_search_make.sh with a plan.txt (g3_search_resident.py's steps). Its files go
 into the Docker volume NAME-job, next to the log and state.json a previous install left there, and this package
 goes in with them. The container NAME (image redstone-satellite:26.3, the GPU, 2 CPUs, 4 GB, restarted with
 Docker) serves the page on the machine's own 127.0.0.1:PORT: open http://localhost:PORT there. It starts
 stopped unless a previous install was left running; Start on the page runs plan.txt.
-The Docker host is --host, $REDSTONE_DOCKER_HOST or server/docker_host, as for scripts.remote_run.
+--log seeds the volume's log with FILE (a scripts.jobs job's log, say) when it has none yet, so the plan resumes
+where that job stopped. The Docker host is --host, $REDSTONE_DOCKER_HOST or server/docker_host, as for scripts.remote_run.
 """
 import argparse
 import hashlib
@@ -50,6 +51,7 @@ def main(argv=None):
     ap.add_argument("--name", default="search-viz")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host")
+    ap.add_argument("--log", type=Path, help="the log to resume from, if the volume has none")
     a = ap.parse_args(argv)
     for need in ("g3_search.py", "g3_search_resident.py", "g3_search_resident.sh", "requirements.txt", "plan.txt"):
         if not (a.dir / need).exists():
@@ -65,6 +67,9 @@ def main(argv=None):
     run("volume", "create", volume, stdout=subprocess.DEVNULL)
     run("volume", "create", pip, stdout=subprocess.DEVNULL)
     run("run", "-i", "--rm", "-v", f"{volume}:/job", IMAGE, "tar", "x", "-C", "/job", input=bundle(a.dir))
+    if a.log:
+        run("run", "-i", "--rm", "-v", f"{volume}:/job", IMAGE, "sh", "-c", "[ -s /job/log ] || cat > /job/log",
+            input=a.log.read_bytes())
     subprocess.run([*docker, "rm", "-f", a.name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     boot = ("[ -d /pip/site ] || python3 -m pip install --quiet --disable-pip-version-check --root-user-action=ignore "
             "--break-system-packages --target /pip/site -r /job/requirements.txt; "

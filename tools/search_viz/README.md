@@ -85,7 +85,8 @@ candidates (probe), and prints one line per S seconds. Measured on door_3x3_plan
 
 - **probe**, 6 threads, k = 3, 2.4e5 candidates, three alternated runs: 6.25 s without the feed and
   6.15 s with `--feed 0.2`. Result lines are byte-identical apart from `seconds`.
-- **G3**: see the PR (`gpu/RESULTS.md` if it is banked there).
+- **G3** on the 3090, k = 6, 9e7 candidates, three alternated runs: 3.731, 3.725 and 3.724e6/s without the
+  feed, and 3.725, 3.726 and 3.725e6/s with `--feed 0.2`. No difference.
 
 ## demo/
 
