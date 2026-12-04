@@ -1,0 +1,14 @@
+*
+!redsim/Cargo.toml
+!redsim/Cargo.lock
+!redsim/src
+!gpu/requirements.txt
+!gpu/g3.h
+!gpu/g3case.py
+!gpu/cudaenv.py
+!gpu/g3_search.py
+!gpu/g3_search_resident.py
+!gpu/g3_search_resident.sh
+!tools/search_viz
+tools/search_viz/data
+**/__pycache__

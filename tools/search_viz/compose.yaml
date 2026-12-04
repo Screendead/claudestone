@@ -1,0 +1,21 @@
+# docker compose up -d --build   (in this folder, on the PC with the GPU), then open http://localhost:8765
+name: search-viz
+services:
+  search:
+    build:
+      context: ../..
+      dockerfile: tools/search_viz/Dockerfile
+    image: claudestone-search
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${SEARCH_VIZ_PORT:-8765}:8765"
+    volumes:
+      - ./data:/job
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
