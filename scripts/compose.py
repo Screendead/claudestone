@@ -33,20 +33,23 @@ from tools import plane_door
 PLANE = [s for g, s in plane_door.GLYPHS.items() if g not in "QI"]
 
 
-def cut_face(spec, cut):
-    """The design's occupied cells, and the axis, coordinate and cells of its outermost layer on side `cut`."""
+def cut_face(spec, cut, plane_z=None):
+    """The design's occupied cells, and the axis, coordinate and cells of its outermost layer on side `cut`.
+
+    With `plane_z` the layer is the plane's (z = plane_z) only: the hallway's walls beside it stay."""
     (inp,) = spec.inputs.values()
     occupied = [p for p, s in spec.build.blocks.items()
                 if p != inp and p not in spec.fixtures and block_id(s) != "minecraft:air"]
+    inside = [p for p in occupied if plane_z is None or p[2] == plane_z]
     axis = "xyz".index(cut[0])
-    face = (min if cut[1] == "-" else max)(p[axis] for p in occupied)
-    return occupied, axis, face, {p for p in occupied if p[axis] == face}
+    face = (min if cut[1] == "-" else max)(p[axis] for p in inside)
+    return occupied, axis, face, {p for p in inside if p[axis] == face}
 
 
 def cmd_apply(a):
     spec = case_mod.load_spec(a.spec)
     blocks = dict(spec.build.blocks)
-    for p in cut_face(spec, a.cut)[3] if a.cut else ():
+    for p in cut_face(spec, a.cut, None if getattr(a, "whole", False) else spec.door["doorway"]["origin"][2])[3] if a.cut else ():
         del blocks[p]
     for item in filter(None, a.answer.split(";")):
         pos, state = item.split("=", 1)
@@ -79,22 +82,26 @@ def cmd_case(a):
     if a.cut:
         # The design's box one cell smaller on one side: what stood in the removed face is gone (air
         # there for good), and every cell within `near` layers of the cut is free, air cells included.
-        occupied, axis, face, drop = cut_face(spec, a.cut)
+        plane_z = None if a.whole else spec.door["doorway"]["origin"][2]
+        occupied, axis, face, drop = cut_face(spec, a.cut, plane_z)
         inward = 1 if a.cut[1] == "-" else -1
         if drop & {p for p, s in spec.build.blocks.items() if block_id(s) in door - {"minecraft:air"}} or drop & doorway:
             raise SystemExit(f"the {a.cut} face holds door blocks or doorway cells")
-        lo = [min(p[i] for p in occupied) for i in range(3)]
-        hi = [max(p[i] for p in occupied) for i in range(3)]
+        # In the plane, the box is the plane's own extent: hallway walls below or beside it do not widen it.
+        inside = [p for p in occupied if plane_z is None or p[2] == plane_z]
+        lo = [min(p[i] for p in (inside if i < 2 else occupied)) for i in range(3)]
+        hi = [max(p[i] for p in (inside if i < 2 else occupied)) for i in range(3)]
         layers = {face + inward * d for d in range(1, a.near + 1)}
         fixed = doorway | set(spec.fixtures) | {inp} | {p for p, s in spec.build.blocks.items() if block_id(s) in door - {"minecraft:air"}}
         box = [(x, y, z) for x in range(lo[0], hi[0] + 1) for y in range(lo[1], hi[1] + 1) for z in range(lo[2], hi[2] + 1)]
-        slots = sorted(p for p in box if p[axis] in layers and p not in fixed)
+        off_plane = {p for p in box if plane_z is not None and p[2] != plane_z}
+        slots = sorted(p for p in box if p[axis] in layers and p not in fixed | off_plane)
         # Nothing may stand in the removed face or outside the door's box on any tick.
         # Below y 0 is the floor, never air, so the shell stops at the surface.
         shell = {(x, y, z) for x in range(lo[0] - 1, hi[0] + 2) for y in range(max(lo[1] - 1, 0), hi[1] + 2)
                  for z in range(lo[2] - 1, hi[2] + 2)} - set(box)
         face_layer = {p for p in box if p[axis] == face}
-        forbid = sorted((face_layer | shell) - set(spec.fixtures) - {inp} - (set(occupied) - drop))
+        forbid = sorted((face_layer | shell | off_plane) - set(spec.fixtures) - {inp} - (set(occupied) - drop))
     else:
         slots = sorted(mech)
         forbid = []
