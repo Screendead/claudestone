@@ -814,12 +814,60 @@ A stone 3x3 one-plane door, built on the twin before any search (`seeds/door_3x3
   - **Not the candidate's size (COMPUTED):** 7ad9fed grew `door_cand` from 324 to 808 bytes with event
     arrays. A build with them cut to 4 events (340 bytes; kernel equals twin, and every chain's state matches
     the full build) still gave only 1.348e6/s, so it was not kept.
-  - **Leading suspect (INFERRED, untested):** 465f4a2 had the phase as a compile-time constant (`D_PHASE 16`)
-    and 7ad9fed made it a runtime value, which may stop the compiler unrolling the tick loop. Making it a
-    template or compile-time parameter per search again would test this.
+  - **Not the phase's being a runtime value (COMPUTED):** 465f4a2 had the phase as a compile-time constant;
+    the current code with it fixed at 16 gave 1.239e6/s. What else in 7ad9fed costs the factor of 3.3 is not
+    yet known.
   - Phases of 24 and 32 ticks cost a further 1.7-2.1x, since each candidate runs 48 or 64 ticks.
 
-RESIDENT_PLACEHOLDER
+## The resident search (from 2026-12-04, running until stopped)
+- **What it is:** `door_resident`, started with `scripts.jobs` (`gpu/door_resident.py` picks each chunk;
+  `gpu/door_resident.sh` runs it). A chain of 600 s chunks, each one `remote_run`, so the GPU lock is free
+  between chunks. A chunk that ends well exits 255, which `remote_keep` takes as "start again"; a failure ends
+  the job.
+- **What it rotates through:** ten entries, eight with stone doorways, since only stone fits the rules'
+  default door blocks:
+  - 3x3 at phases 32 and 24 with two-stage seeds;
+  - 3x3 at M = 3, phase 32, with two-stage seeds;
+  - 3x3 at phases 32 and 24 with plain seeds;
+  - three chunks started from the best stone hit so far, after 4, 8 and 16 random moves.
+  - The other two entries are 4x4 with one material per cell, at phase 16 and at phase 24 with two-stage seeds.
+- **Seeds and output:** chunk k uses seed 0x5EED + k, and each chunk writes its own frontier file into
+  `gpu/gpurun/`.
+- **Stop:** `python -m scripts.jobs stop door_resident`. Log: `server/jobs/door_resident/log`.
+- **First chunks (COMPUTED):**
+
+| Chunk | Candidates | Chains reaching a hit per 1e9 | Frontier before trim |
+|---|---|---|---|
+| 3x3 stone, phase 32, `--deep 1` | 3.84e8 | 0 | none |
+| 3x3 stone from the best stone hit, perturb 4 | 3.21e8 | 42,760 | (56, 10, 32) |
+| 4x4 `--mat 4` | 6.83e8 | 29 | (70, 8, 17), (90, 7, 16), (99, 4, 13), (108, 11, 10) |
+
+- **A stone 3x3 from it, server-confirmed (COMPUTED):** the hand-built door rescheduled to open in 15 ticks
+  and close in 17, still box 56 with 10 pistons. It matched the server on both walls
+  (`results/door_authority_resident_stone_3x3_5eee.json`). It is in the library as
+  `door_3x3_plane_stone`: drivers as named inputs, and `scripts.try` passes two cycles on a satellite
+  (8x7x1, volume 56).
+- **4x4, server-confirmed (COMPUTED):** all four frontier entries, trimmed, matched the server on both walls
+  (`results/door_authority_frontier_4x4_mat4.json`). The smallest is box 4 x 10 = 40 with 4 pistons, open in
+  6 ticks and close in 8. In the doorway, honey glues an upper half (a honey row carrying a stone row) and a
+  lower half; two pistons above lift one and two below drop the other. Box 44 with 4 pistons opens in 4 and
+  closes in 6.
+```
+ ..   ..   Pv+  ..
+ Pv+  ..   Hv   ..
+ Hv   ..   ..   ..
+[Ho ][Ho ][Ho ][Ho ]
+[St ][St ][St ][St ]
+[Ho ][Ho ][Ho ][St ]
+[St ][St ][Ho ][Ho ]
+ ..   ..   H^   ..
+ ..   ..   P^+  H^
+ ..   ..   ..   P^+
+```
+  It is in the library as `door_4x4_plane_screen` (`scripts.try` passes two cycles, 4x10x1, volume 40).
+  Like the 3x3 sticky door, it is knowledge, not a record entry.
+- **Still open:** a stone 3x3 under box 48. No unaided search has found any stone 3x3, and the seeded chains
+  improved only the hand door's ticks, not its box (INFERRED from the chunks above).
 
 ## How to rerun
 ```
@@ -832,4 +880,6 @@ python -m scripts.jobs start door3x3 gpu/gpurun --jobs 2 --gpus -- sh door_matri
 python gpu/door_authority.py gpu/results/door_frontiers/door_frontier_3x3_*_5eed.json --trim --oracle . --sat dsat6 --tag frontier_3x3
 python gpu/door_authority.py gpu/results/door_control_3x3.json --oracle . --sat dsat6 --tag control_3x3
 python gpu/door_spec.py gpu/results/door_best_3x3.json door_3x3_plane_screen --description "..." > library/door/door_3x3_plane_screen.redstone.yaml
+python -m scripts.jobs start door_resident gpu/gpurun --jobs 2 --gpus --resume 'python3 door_resident.py' -- sh door_resident.sh
+python gpu/door_authority.py gpu/gpurun/door_frontier_<chunk>.json --trim --oracle . --sat dsat6 --tag <name>
 ```
