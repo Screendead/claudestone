@@ -62,7 +62,7 @@ def write_case(spec, out: Path, slots: list[tuple[int, int, int]], alphabet: lis
     ox, oy, oz = plot.origin
     (inp,) = spec.inputs.values()
     design = {p: s for p, s in spec.build.blocks.items() if p != inp and p not in drop}
-    from redstone.build import Build
+    from redstone.build import Build, namespaced
     build = Build(design)
     lo, hi = build.bounds()
     lines = [f"origin {ox} {oy} {oz}",
@@ -78,5 +78,6 @@ def write_case(spec, out: Path, slots: list[tuple[int, int, int]], alphabet: lis
     lines += ["watch {} {} {}".format(*p) for p in doorway_cells(spec)]
     for p in slots:
         lines.append("slot {} {} {} {}".format(*p, design.get(p, "air")))
-    lines += [f"alpha {s}" for s in alphabet]
+    # namespaced like the slot states: the searchers drop an alpha line equal to one, as text
+    lines += [f"alpha {namespaced(s)}" for s in alphabet]
     out.write_text("\n".join(lines) + "\n")
