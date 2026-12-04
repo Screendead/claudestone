@@ -3,6 +3,8 @@
 //!
 //!   g3ref props                                  every G3 cell code with redsim's properties of its state
 //!   g3ref compile CASE OUT                       the case as gpu/g3_twin.c and gpu/g3_gpu.py read it
+//!   g3ref trim CASE OUT                          the case without the alphabet entries G3 flags (dust,
+//!                                                torches, comparators, block-entity data)
 //!   g3ref draw CASE --k K --draws D [--first D0] [--seed S] [--budget B] OUT
 //!                                                the candidates `probe` runs for the same arguments,
 //!                                                one line each: draw, then (cmd index, alphabet index) pairs
@@ -181,8 +183,8 @@ fn rel(w: &[&str]) -> (i32, i32, i32) {
 }
 
 fn placed(s: &str) -> Placed {
-    assert!(!s.contains('{'), "block-entity data is not in G3: {s}");
-    Placed { input: BlockInput::parse(s.trim_start_matches("minecraft:")).unwrap_or_else(|| panic!("unknown state {s}")), text: s.to_string() }
+    let state = s.split('{').next().unwrap().trim_start_matches("minecraft:");
+    Placed { input: BlockInput::parse(state).unwrap_or_else(|| panic!("unknown state {s}")), text: s.to_string() }
 }
 
 fn load_case(path: &str) -> Case {
@@ -293,7 +295,28 @@ impl Boxed {
 }
 
 fn code_of(p: &Placed) -> u16 {
+    if p.text.contains('{') {
+        return UNSUPPORTED;
+    }
     encode(p.input.state).unwrap_or(UNSUPPORTED)
+}
+
+/// The case with every alphabet line G3 cannot encode dropped, so `probe` and G3 draw from one alphabet.
+fn cmd_trim(case_path: &str, out: &str) {
+    let text = std::fs::read_to_string(case_path).expect("case file");
+    let mut kept = String::new();
+    let mut dropped = 0;
+    for line in text.lines() {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        if w.first() == Some(&"alpha") && code_of(&placed(w[1])) == UNSUPPORTED {
+            dropped += 1;
+            continue;
+        }
+        kept.push_str(line);
+        kept.push('\n');
+    }
+    std::fs::write(out, kept).expect("write");
+    eprintln!("{out}: {dropped} alphabet lines not in G3 dropped");
 }
 
 fn cmd_compile(case_path: &str, out: &str) {
@@ -624,11 +647,12 @@ fn main() {
     match args.get(1).map(String::as_str) {
         Some("props") => cmd_props(),
         Some("compile") => cmd_compile(&args[2], &args[3]),
+        Some("trim") => cmd_trim(&args[2], &args[3]),
         Some("draw") => cmd_draw(&args),
         Some("judge") => cmd_judge(&args),
         Some("frames") => cmd_frames(&args),
         _ => {
-            eprintln!("usage: g3ref {{props | compile CASE OUT | draw CASE --k K --draws D [--budget B] OUT | judge CASE CANDS OUT | frames CASE 'i=a;...'}}");
+            eprintln!("usage: g3ref {{props | compile CASE OUT | trim CASE OUT | draw CASE --k K --draws D [--budget B] OUT | judge CASE CANDS OUT | frames CASE 'i=a;...'}}");
             std::process::exit(2);
         }
     }
