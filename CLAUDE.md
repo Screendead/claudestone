@@ -74,10 +74,11 @@ python -m scripts.synth admit {--random N [--profile P] | --spec PATH... | --mec
 python -m scripts.synth symbolic --random N   # the machine with variables against itself with bools (run after any change to it)
 python -m scripts.synth size W H TICKS [--slots 3,3,3]   # variables and clauses per tick of a free W x H box
 python -m scripts.synth_solve [--machine exact|rounds] [--no-verify] {refill SPEC --k K [--plain] | solve --door 2,2 --box W,H --at X,Y --open T --close T | minimise --door 2,2 --open T --close T}   # a door as a SAT instance; models are checked on redsim
-python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway)
+python -m scripts.probe case <spec> <out> [--plane]   # search-size probe: a door spec as the searcher's case (slots, alphabet, doorway); --plane: slots in the doorway's plane only
 python -m scripts.compose {case <spec> <out> [--3d] [--cut {x,y,z}{-,+} [--near N]],apply <spec> "<answer>" NAME [--cut C],box W H --door x,y,w,h --reader x,y <out>,spec <case> "<answer>" NAME,sweep DIR --areas LO HI}   # cases for the causal door search (--cut: one layer smaller, that face forbidden); a spec from its answer; every box of an area range for the desktop
 redsim/target/release/compose <case> {--replay,--refill K [--draw D],--free} [--plan [--guide]] [--threads T] [--nodes N]   # door search on redsim itself: admission of a known door, refill, a door from an empty box (docs/research/door_compose.md)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
+sh gpu/g3_search_make.sh <dir> <case.txt>...; python -m scripts.remote_run <dir> --gpus --jobs 2 -- python3 g3_search.py <case.txt> <case.g3> --k K --draws D [--budget B]   # the same draws and JSON lines on the 3090 (G3); what G3 flags runs on redsim (probe --positions); hits with air also as {"fewer": ...} lines
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
 python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: candidates to the first hit, distinct hits, extrapolation
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)

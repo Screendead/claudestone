@@ -15,10 +15,12 @@ about one candidate per thread); the timing covers every launch and its host wor
 Timing excludes the NVRTC compile, the candidates' upload and a warm-up launch, and synchronises before
 each clock read."""
 import sys; sys.stdout.reconfigure(line_buffering=True)
-import argparse, ctypes, time
+import argparse, time
 import numpy as np
 import cudaenv  # noqa: F401
 import cupy as cp
+import g3case
+from g3case import load_case
 
 ap = argparse.ArgumentParser()
 ap.add_argument('mode', choices=['verify', 'bench'])
@@ -41,53 +43,6 @@ CHUNKS = [int(x) for x in a.chunk.split(',')]
 if not set(SCHEDS) <= {'static', 'refill'} or not set(LEVELS) <= {'local', 'global'}: raise SystemExit('--sched, --level')
 if a.mode == 'verify' and len(SCHEDS) * len(LEVELS) * len(BLOCKS) * len(BPS) * len(CHUNKS) > 1: raise SystemExit('verify: one config')
 
-MAXCMD, MAXWATCH, MAXALPHA, MAXFRAMES = 128, 16, 96, 512
-
-
-class Case(ctypes.Structure):
-    _fields_ = [('ax', ctypes.c_int), ('ay', ctypes.c_int), ('az', ctypes.c_int), ('lo', ctypes.c_int * 3), ('hi', ctypes.c_int * 3),
-                ('flush', ctypes.c_int), ('ncmd', ctypes.c_int), ('input', ctypes.c_int), ('settle', ctypes.c_int),
-                ('cycles', ctypes.c_int), ('half', ctypes.c_int), ('nwatch', ctypes.c_int), ('nalpha', ctypes.c_int),
-                ('cmd_cell', ctypes.c_ushort * MAXCMD), ('cmd_code', ctypes.c_ushort * MAXCMD),
-                ('watch', ctypes.c_ushort * MAXWATCH), ('alpha', ctypes.c_ushort * MAXALPHA),
-                ('nframes', ctypes.c_int), ('nrows', ctypes.c_int), ('ref', ctypes.c_ubyte * (MAXFRAMES * MAXWATCH))]
-
-
-def load_case(path):
-    c = Case()
-    words = open(path).read().split()
-    i = 0
-    dims = None
-    ground = None
-
-    def take(n):
-        nonlocal i
-        v = [int(x) for x in words[i:i + n]]
-        i += n
-        return v
-    while i < len(words):
-        w = words[i]; i += 1
-        if w == 'g3case': take(1)
-        elif w == 'dims': dims = take(3); ground = np.zeros(dims[0] * dims[1] * dims[2], np.uint16)
-        elif w == 'abs': c.ax, c.ay, c.az = take(3)
-        elif w == 'allow':
-            v = take(6); c.lo[:] = [v[0], v[2], v[4]]; c.hi[:] = [v[1], v[3], v[5]]
-        elif w == 'flush': c.flush, = take(1)
-        elif w == 'floor':
-            code, n = take(2); ground[take(n)] = code
-        elif w == 'cmds':
-            c.ncmd, = take(1)
-            v = take(2 * c.ncmd); c.cmd_cell[:c.ncmd] = v[0::2]; c.cmd_code[:c.ncmd] = v[1::2]
-        elif w == 'input': c.input, = take(1)
-        elif w == 'schedule': c.settle, c.cycles, c.half = take(3)
-        elif w == 'watch': c.nwatch, = take(1); c.watch[:c.nwatch] = take(c.nwatch)
-        elif w == 'alpha': c.nalpha, = take(1); c.alpha[:c.nalpha] = take(c.nalpha)
-        else: raise SystemExit(f'case: {w}')
-    c.nframes = 1 + c.settle + c.cycles * 2 * (1 + c.half)
-    c.nrows = c.cycles * 2 * c.half
-    return c, dims, ground
-
-
 def load_cands(path):
     rows = []
     for line in open(path):
@@ -108,18 +63,7 @@ if a.limit: cands = cands[:a.limit]
 N = len(cands)
 
 def source(level):
-    return (f'#define G3_LEVEL_GLOBAL {int(level == "global")}\n#define G3_FN __device__ static inline\n#define G3_BIG __device__ static __noinline__\n#define G3_DX {dims[0]}\n#define G3_DY {dims[1]}\n#define G3_DZ {dims[2]}\n'
-       + open('g3.h').read() + r'''
-extern "C" __global__ void level_size(int *out) { *out = (int)sizeof(g3_level); }
-extern "C" __global__ void reference(g3_case *C, const unsigned short *ground, g3_level *L, int *flags) {
-  g3_cand none; none.k = 0;
-  int row;
-  L->ndirty = -1;
-  g3_begin(L, C, ground, &none);
-  while (g3_advance(L, C, &row))
-    if (row >= 0) for (int w = 0; w < C->nwatch; w++) C->ref[row * G3_MAXWATCH + w] = (unsigned char)KIND(AT(L, C->watch[w]));
-  *flags = L->flags;
-}
+    return (g3case.source(dims, level) + r'''
 __device__ static inline void acc_add(unsigned long long *acc, unsigned long long sum, unsigned long long hits, unsigned long long flagged) {
   for (int s = 16; s; s >>= 1) {
     sum += __shfl_xor_sync(0xffffffffu, sum, s); hits += __shfl_xor_sync(0xffffffffu, hits, s);
