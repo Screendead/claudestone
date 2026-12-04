@@ -892,3 +892,163 @@ order, the repeater's tick priority, short retraction off.
 - The repeater on a moving piston (every flag in the judged runs above) followed instead of flagged.
 - Launches sized to about one candidate per thread (a `--chunk` in `g3_gpu.py`), and the 12-thread twin
   timed on a 2,000,000 stream, to replace the inferred figures above.
+
+# G3 S1: the full alphabet on the GPU (2026-12-04)
+
+S1 puts dust, torches, comparators, lamps, targets, levers and buttons in `g3.h`, so the probe's
+untrimmed `door_3x3_plane` case runs in G3 with nothing flagged. Twin = redsim on it is shown elsewhere
+(0 differences on 45,000 whole-schedule runs). This section covers the kernel against the twin, and speed.
+The header and twin measured are those at commit `1b8239e`.
+
+**The case.** `python -m scripts.probe case door_3x3_plane case.txt`, then `g3ref compile`: box 23 x 24 x 17,
+alphabet 71, "0 not in G3". Candidates come from `g3ref draw case.txt --k 2 --budget 1000` with seed 1:
+`c1m.txt` (1,000 draws, 1,000,000 candidates) and `c2m.txt` (2,000 draws, 2,000,000 candidates). The first
+1,000,000 lines of `c2m.txt` are `c1m.txt`. None of the 3,040,000 candidates timed here is flagged, by
+the twin or the kernel.
+
+## Kernel against twin (pass, MEASURED)
+- 1,000,000 candidates (`c1m.txt`): the GPU's 16-byte result per candidate is byte-identical (`cmp`) to
+  the twin's `verify`, built in the same container. Four configurations:
+  - static, 512 x 16, one launch;
+  - static, 512 x 16, in launches of 671,744;
+  - static, 512 x 16, in launches of 250,000;
+  - refill, 128 x 8, in launches of 671,744.
+
+  Checksum `8ba11c58d6f5b81c`, 110,439 hits, 0 flagged.
+- 2,000,000 candidates (`c2m.txt`), static, 512 x 16, in launches of 671,744: `cmp` identical to the twin.
+  Checksum `7f8b6dea3a0f2b6f`, 194,809 hits, 0 flagged. The same checksum and counts come from every bench
+  run below, one launch included, and from the desktop twin on 1 and 2 threads.
+- **The probe's own figures match (MEASURED, laptop).** On 40,000 candidates (k = 2, 40 draws x 1,000),
+  the twin in probe mode gives `probe`'s figures on every draw: hits, first hit, candidates evaluated
+  and the fail-tick histogram. 6,513 hits, 0 flagged, 0 refused.
+- **NVRTC still compiles the header** with the large functions out of line (`G3_BIG`). The header grew,
+  and these figures grew with it:
+
+  | | S1 | S0 |
+  |---|---|---|
+  | `sizeof(g3_level)` | 33,524 bytes | 27,948 |
+  | Stack limit (kernel frame plus 16 KB, read back) | 50,128 | 44,544 |
+  | Registers, `run_static` | 120 | 112 |
+  | Registers, `run_refill` | 106 | |
+  | Local bytes | 33,744 | |
+  | Compile, first process in a fresh container | 11.7 s | 3.4 s |
+
+  Later processes in the same container compile in 0.2 s, because CuPy caches the kernel.
+  CuPy warns that it cannot read the NVRTC version; the warning is harmless.
+
+## Speed
+All rates count candidates per second with the probe's early exit.
+
+**GPU, streamed launches (MEASURED).** `g3_gpu.py --chunk N` runs the list as successive launches of N
+candidates. The timing covers every launch:
+- The candidates are uploaded once, before timing starts.
+- The launches are queued back to back on one stream, with one synchronise at the end.
+- Bench downloads no results.
+
+So "per-launch host work" here means launch overhead only, not a per-launch upload or download. The GPU
+was otherwise idle at the start: 1.2 GB of 24 GB used by others, 0%. The table is the 2,000,000 stream,
+static, local, 3 reps each:
+
+| Block x blocks per SM (threads) | Launch size | Launches | Candidates/s |
+|---|---|---|---|
+| 512 x 16 (671,744) | 2,000,000 | 1 | 9.20e5 - 9.22e5 |
+| 512 x 16 | 1,343,488 | 2 | 1.08e6 - 1.09e6 |
+| 512 x 16 | 1,000,000 | 2 | 1.10e6 |
+| 512 x 16 | **671,744** (one per thread) | 3 | **1.16e6** |
+| 512 x 16 | 500,000 | 4 | 1.14e6 - 1.16e6 |
+| 512 x 16 | 335,872 | 6 | 1.12e6 - 1.13e6 |
+| 512 x 16 | 250,000 | 8 | 1.11e6 |
+| 256 x 24 (503,808) | 2,000,000 | 1 | 8.68e5 - 8.74e5 |
+| 256 x 24 | **503,808** (one per thread) | 4 | **1.18e6 - 1.19e6** |
+| 256 x 24 | 251,904 | 8 | 1.13e6 - 1.14e6 |
+
+- **Chunking at about one candidate per thread is 26% faster than one launch at 512 x 16** (1.16e6
+  against 9.2e5), and 36% faster at 256 x 24 (1.18e6 against 8.7e5). Smaller launches lose a little,
+  probably to the tail of each launch (INFERRED).
+- On `c1m.txt` at 512 x 16: one launch gives 1.07e6/s, and launches of 671,744 give 1.10e6 - 1.11e6/s.
+- Under S0 on the trimmed alphabet, one launch of 500,000 ran at 1.51e6/s. The full alphabet is about
+  30% slower per candidate on the GPU. The twin also slows on it (below), so INFERRED: the cost is in
+  the work per candidate, not in the kernel's shape.
+- **INFERRED, not measured:** a real search would upload candidates and read results each launch. That
+  costs 12 + 16 bytes per candidate over PCIe, so it should keep close to this rate if it overlaps
+  the launches. The bench does not include it.
+
+**Twin on the desktop (MEASURED while busy).** The 12-thread run could not be taken. Other jobs held the
+desktop's search CPUs the whole time:
+- the cpu-fleet job held 10 of the 12 search slots;
+- a 2-CPU bench job ran beside it;
+- the resident GPU job's 2 CPUs ran beside it too.
+
+The twin ran with `remote_run --jobs 2` (a 2-CPU container; VM load average 11.6 to 12.3 over 14 CPUs).
+On the 2,000,000 stream:
+
+| Threads | Run 1 | Run 2 | Run 3 | Mean |
+|---|---|---|---|---|
+| 2 | 2.949e4 | 2.937e4 | 2.990e4 | 2.959e4 |
+| 1 | 1.561e4 | 1.565e4 | 1.596e4 | **1.574e4** |
+
+- The 1-thread rate is about what a quiet desktop would give, so the load probably did not depress it
+  much (INFERRED). On the trimmed case S0 measured 2.517e4/s on the quiet desktop and 4.16e4/s on the
+  laptop, a ratio of 0.605. The laptop's full-alphabet rate below (2.66e4/s) times 0.605 gives 1.61e4/s.
+- **12-thread twin: about 1.24e5/s (INFERRED).** That is 1.574e4 times S0's measured 12-thread/1-thread
+  scaling of 7.9x, on the same desktop and binary family.
+
+**The 3090 against the twin:**
+
+| Comparison | Factor | Label |
+|---|---|---|
+| GPU, 512 x 16, launches of 671,744 (1.16e6) against the 1-thread desktop twin (1.574e4) | **74x** | MEASURED, the twin while busy |
+| The same GPU figure against the 12-thread twin | **9.3x** | INFERRED, since the 12-thread rate is inferred |
+| GPU at 256 x 24 in launches of 503,808 (1.18e6) against the 12-thread twin | 9.5x | INFERRED |
+| GPU in one launch of 2,000,000 (9.2e5) against the 12-thread twin | 7.4x | INFERRED |
+
+S0's gate was 5x on the trimmed alphabet. The inferred figures clear that bar on the full alphabet, but
+the 12-thread twin still needs a quiet desktop to be MEASURED.
+
+**Twin against redsim per thread on the laptop (MEASURED).**
+- Setup: 40,000 candidates (`cf2.txt`, k = 2, 40 draws x 1,000), 1 thread each. Load level full, so
+  there was no `taskpolicy`.
+- Order: interleaved, in two sets of three.
+- Measures: `probe` is timed by wall time, the twin by its own timer. `probe`'s own `seconds` field
+  agrees with its wall time to within 0.2 s.
+- Load: the laptop was heavily loaded by other work throughout, with a load average between 62 and 118.
+
+| | 1 | 2 | 3 | 4 | 5 | 6 | Mean |
+|---|---|---|---|---|---|---|---|
+| redsim `probe` | 3,279 | 3,311 | 3,460 | 3,328 | 3,281 | 3,298 | 3,326/s |
+| G3 twin, 1 thread | 26,280 | 27,620 | 26,900 | 26,410 | 26,360 | 25,960 | 26,590/s |
+
+- **8.0x per thread on the full alphabet** (COMPUTED from the means). Interleaving exposes both programs
+  to the same load, so the ratio is the figure to keep. The absolute rates are depressed:
+  - S0 measured redsim at 4,278/s on the same kind of 40,000 candidates, under `taskpolicy -c utility`
+    on a quieter laptop.
+  - S0's 10.6x was on the trimmed alphabet, under gentle and utility.
+- Against S0's INFERRED 2.3x blend for the untrimmed case (G3 plus redsim for what it flagged), S1
+  removes the fallback. The whole alphabet now runs at 8.0x redsim per thread, past the 4x bar.
+
+## How to rerun G3 S1
+```
+python -m scripts.probe case door_3x3_plane case.txt
+redsim/target/release/g3ref compile case.txt case.g3
+redsim/target/release/g3ref draw case.txt --k 2 --draws 1000 --budget 1000 c1m.txt
+redsim/target/release/g3ref draw case.txt --k 2 --draws 2000 --budget 1000 c2m.txt
+redsim/target/release/g3ref draw case.txt --k 2 --draws 40 --budget 1000 cf2.txt
+# the GPU: kernel = twin (c1m whole and chunked, refill chunked, c2m chunked), then the stream bench
+sh gpu/g3_make.sh case.g3 c1m.txt c1m.txt c2m.txt
+python -m scripts.remote_run gpu/g3run --gpus --jobs 2 --memory 4g -- sh run.sh sh g3_s1.sh
+# the desktop twin on the 2,000,000 (with 12 search CPUs free: --jobs 12 and "bench case.g3 c2m.txt 12 3")
+python -m scripts.remote_run gpu/g3twin --jobs 2 --memory 4g -- sh run.sh sh -c './g3_twin bench case.g3 c2m.txt 2 3 && ./g3_twin bench case.g3 c2m.txt 1 3'
+# the laptop, one thread each, interleaved
+cc -O3 -march=native -pthread -DG3_DX=23 -DG3_DY=24 -DG3_DZ=17 -o g3_twin gpu/g3_twin.c
+for r in 1 2 3; do
+  /usr/bin/time -p redsim/target/release/probe case.txt --k 2 --draws 40 --budget 1000 > probe_full_$r.jsonl
+  ./g3_twin bench case.g3 cf2.txt 1 1
+done
+./g3_twin probe case.g3 cf2.txt > twin_full.jsonl   # compare hits, first_hit, evaluated, fail_tick per draw with probe_full_1.jsonl
+```
+
+## Next
+- The 12-thread twin on the 2,000,000 stream with 12 search CPUs free, to replace the inferred 12-thread
+  figure and the GPU / 12-thread ratios above.
+- A search driver that streams draws to the GPU in launches of about one candidate per thread, with
+  per-launch upload and readback overlapped. That would measure the INFERRED claim that I/O keeps the rate.
