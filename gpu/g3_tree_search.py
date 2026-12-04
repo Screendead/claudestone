@@ -12,8 +12,10 @@ Per draw: {"fewer": ...} lines for the listed hit patterns (--keep-hits) whose c
 removes a block,
 then the draw's line: redsim's tree line (walk, k, draw, seed, alphabet, slots, original, space,
 support, complete, covered, filtered, hits, refused, hit_patterns, hit_list, hit_counts, fail_tick,
-simulated, leaves, branches, fewer_skipped, seconds, verdict_hash with --verdict-hash), plus nodes,
-backend and to_redsim. `simulated` counts frames run, reruns to a branching frame included."""
+simulated, leaves, branches, fewer_skipped, seconds, verdict_hash with --verdict-hash), plus nodes and
+to_redsim; a stopped draw has complete false and its resume point, a resumed one `resumed`; with
+--unresolved, `unresolved` counts flagged builds left undecided. `simulated` counts G3 frames run (an input
+setblock is a frame of its own), reruns to a branching frame included; redsim counts steps."""
 import json
 import os
 import struct
@@ -56,6 +58,7 @@ class DrawResult:
         self.hist = []
         self.out = []
         self.complete = True
+        self.resume = None
 
 
 def parse_twin(text, a):
@@ -171,6 +174,7 @@ def main(a, out):
     nrows = case.nrows
     t_all = time.perf_counter()
     total_cov = 0
+    if a.backend == 'twin' and (a.resume or a.cap_nodes or a.draw_seconds or a.split_depth): raise SystemExit('stops and resumes are the GPU backend\'s')
     draws = list(range(a.first, a.first + a.draws))
     batch = a.twin_batch if a.backend == 'twin' else 1
     for i in range(0, len(draws), batch):
@@ -188,18 +192,18 @@ def main(a, out):
         for d in group:
             dr, sup = meta[d]
             r = results[d]
-            total_cov += r.covered + r.filtered
+            total_cov += r.covered
             line = finish(a, pc, dr, sup, r, redsim, nrows, out, started)
             print(line, file=out, flush=True)
     dt = time.perf_counter() - t_all
-    print(f'g3_search tree ({a.backend}): {total_cov} covered or filtered in {dt:.1f} s, {total_cov / max(dt, 1e-9):.4g}/s', file=sys.stderr)
+    print(f'g3_search tree ({a.backend}): {total_cov} covered (filtered not counted) in {dt:.1f} s, {total_cov / max(dt, 1e-9):.4g}/s', file=sys.stderr)
 
 
 def finish(a, pc, dr, sup, r, redsim, nrows, out, started):
     """Resolves a draw's flagged leaves on redsim and formats its lines."""
     A = len(pc.alpha)
     hist = list(r.hist) + [0] * (nrows + 1 - len(r.hist))
-    hits = refused = to_redsim = 0
+    hits = refused = to_redsim = unresolved = 0
     vh = r.vhash
     hit_list = []
     covered = r.covered
@@ -207,6 +211,9 @@ def finish(a, pc, dr, sup, r, redsim, nrows, out, started):
         if leaf.kind == 'hit':
             hits += leaf.count
             hit_list.append(leaf)
+            continue
+        if a.unresolved:
+            unresolved += leaf.count
             continue
         full = completions(sup, leaf.letters, leaf.doms)
         if len(full) != leaf.count: raise SystemExit(f'draw {dr.draw}: a flagged leaf counts {leaf.count}, enumerates {len(full)}')
@@ -250,8 +257,14 @@ def finish(a, pc, dr, sup, r, redsim, nrows, out, started):
            'fail_tick': hist, 'simulated': r.frames, 'leaves': r.leaves, 'branches': r.branches, 'fewer_skipped': skipped}
     if not a.no_seconds: rec['seconds'] = round(time.time() - started, 3)
     if a.verdict_hash: rec['verdict_hash'] = vh
-    rec.update({'nodes': r.nodes, 'backend': 'g3-' + a.backend, 'to_redsim': to_redsim})
-    if r.complete and covered + r.filtered + refused != dr.space:
+    if unresolved:
+        rec['complete'] = False
+        rec['unresolved'] = unresolved
+    if not r.complete: rec['stopped'] = True
+    if r.resume is not None: rec['resume'] = r.resume
+    if a.resume: rec['resumed'] = [int(x) for x in a.resume.split(',')]
+    rec.update({'nodes': r.nodes, 'to_redsim': to_redsim})
+    if rec['complete'] and not a.resume and covered + r.filtered + refused != dr.space:
         raise SystemExit(f'draw {dr.draw}: covered {covered} + filtered {r.filtered} + refused {refused} is not the space {dr.space}')
     return json.dumps(rec, separators=(',', ':'))
 

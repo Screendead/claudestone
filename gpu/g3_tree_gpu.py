@@ -24,16 +24,16 @@ MAXK = 16
 DW = g3support.DW
 NOLET = 255
 FAIL, PASS, FLAGGED, BRANCH = 0, 1, 2, 3
-C_NODES, C_LEAVES, C_BRANCHES, C_FRAMES, C_COVERED, C_FLAGGED, C_VHASH, C_NOUT, C_ERR = range(9)
+C_NODES, C_LEAVES, C_BRANCHES, C_FRAMES, C_COVERED, C_FLAGGED, C_VHASH, C_NOUT, C_ERR, C_FILTERED = range(10)
 
 KERNEL = r'''
 #include "g3_tree.h"
 typedef struct { g3_meta m; g3_snap s; } g3_rec;
-typedef struct { int kind, hole; unsigned int dom[G3_DW]; } g3_res;
+typedef struct { int kind, hole; unsigned int dom[G3_DW]; } g3_node_res;
 typedef struct { unsigned long long n; int kind, pad; g3_meta m; } g3_leafout;
 
 extern "C" __global__ void sizes(int *out) {
-  out[0] = (int)sizeof(g3_rec); out[1] = (int)sizeof(g3_res); out[2] = (int)sizeof(g3_leafout); out[3] = (int)sizeof(g3_draw);
+  out[0] = (int)sizeof(g3_rec); out[1] = (int)sizeof(g3_node_res); out[2] = (int)sizeof(g3_leafout); out[3] = (int)sizeof(g3_draw);
   out[4] = (int)sizeof(g3_mres);
 }
 
@@ -55,10 +55,11 @@ G3_FN void leaf_out(unsigned long long *cnt, g3_leafout *outs, int kind, unsigne
   outs[i].n = n; outs[i].kind = kind; outs[i].pad = 0; outs[i].m = *m;
 }
 
-// Node i: parents[par[i]] with hole[i] given let[i] (the root: hole 255). As the twin's tree_node.
+// Node i: parents[par[i]] with hole[i] given let[i] (the root: hole 255). As the twin's tree_node; also
+// redsim's filtered count at a leaf (a branch's forbidden letters are counted by the driver).
 extern "C" __global__ void tree_run(const g3_case *C, const unsigned short *ground, const g3_draw *D, const g3_rec *parents,
                                     g3_rec *recs, const int *par, const unsigned char *hole, const unsigned char *let, int n, int hash,
-                                    g3_res *res, unsigned long long *cnt, unsigned long long *hist, g3_leafout *outs) {
+                                    g3_node_res *res, unsigned long long *cnt, unsigned long long *hist, g3_leafout *outs) {
   g3_level L;
   L.ndirty = -1;
   for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += gridDim.x * blockDim.x) {
@@ -67,7 +68,8 @@ extern "C" __global__ void tree_run(const g3_case *C, const unsigned short *grou
     g3_meta m = P->m;
     int h = hole[i] == G3_NOLET ? -1 : hole[i];
     if (h >= 0) g3_assign(&m, D, h, let[i]);
-    unsigned long long nn = g3_count(&m, D);
+    unsigned long long nn = g3_count(&m, D), all = 1;
+    for (int j = 0; j < D->k; j++) if (m.let[j] == G3_NOLET) all *= (unsigned long long)D->nalpha;
     g3_snap_load(&L, &P->s, ground);
     if (h >= 0) g3_place_letter(&L, C, D, h, let[i]);
     int row = -1, hl = -1, fr = 0, f0 = L.frame;
@@ -75,6 +77,7 @@ extern "C" __global__ void tree_run(const g3_case *C, const unsigned short *grou
     atomicAdd(cnt + 0, 1ULL);
     atomicAdd(cnt + 3, (unsigned long long)(L.frame - f0));
     atomicAdd(cnt + (r == G3_BRANCH ? 2 : 1), 1ULL);
+    if (r != G3_BRANCH) atomicAdd(cnt + 9, all - nn);
     if (r == G3_FAIL) {
       atomicAdd(hist + row, nn); atomicAdd(cnt + 4, nn);
       if (hash) atomicAdd(cnt + 6, g3_leaf_hash(&m, D, (unsigned long long)row));
@@ -93,7 +96,7 @@ extern "C" __global__ void tree_run(const g3_case *C, const unsigned short *grou
     int r2 = g3_node_run(&L, C, D, fr, &row, &hl, &fr);
     if (r2 != G3_STOPPED || L.flags) { atomicExch(cnt + 8, 2ULL); continue; }
     atomicAdd(cnt + 3, (unsigned long long)fr);
-    if (!g3_snap_save(&L, &recs[i].s)) { atomicAdd(cnt + 5, nn); if (nn) leaf_out(cnt, outs, G3_FLAGGED, nn, &m); continue; }
+    if (!g3_snap_save(&L, &recs[i].s)) { atomicAdd(cnt + 5, nn); atomicAdd(cnt + 9, all - nn); if (nn) leaf_out(cnt, outs, G3_FLAGGED, nn, &m); continue; }
     recs[i].m = m;
     res[i].kind = G3_BRANCH;
     res[i].hole = hl;
@@ -153,10 +156,17 @@ def _level_size(mod):
     return int(d.get()[0])
 
 
+def unsupported_code():
+    for line in open(os.path.join(HERE, 'g3.h')):
+        w = line.split()
+        if w[:2] == ['#define', 'G3_UNSUPPORTED']: return int(w[2], 0)
+    raise SystemExit('g3.h: no G3_UNSUPPORTED')
+
+
 class Gpu:
     def __init__(self, a, case, dims, ground):
-        for a_ in case.alpha[:case.nalpha]:
-            if a_ == 0xFFFF: raise SystemExit('tree: a letter G3 has no code for would be covered unrun; refused')
+        bad = unsupported_code()
+        if any(x == bad for x in case.alpha[:case.nalpha]): raise SystemExit('tree: a letter G3 has no code for would be covered unrun; refused')
         cells = list(case.cmd_cell[:case.ncmd])
         if len(set(cells)) != len(cells): raise SystemExit('tree: two build commands set one cell')
         self.a, self.case = a, case
@@ -164,19 +174,25 @@ class Gpu:
         self.mod, self.d_case, self.d_ground, self.rec, self.grid = build(case, dims, ground, a.tree_block, a.blocks_per_sm)
         self.run_k = self.mod.get_function('tree_run')
         self.B = a.records
-        self.k = a.k
         self.pools = [cp.zeros(self.B * self.rec, cp.uint8) for _ in range(a.k)]
         self.d_root = cp.zeros(self.rec, cp.uint8)
-        self.d_res = cp.zeros(self.B, RES)
-        self.d_outs = cp.zeros(self.B, LEAF)
-        self.d_cnt = cp.zeros(9, cp.uint64)
+        self.d_res = cp.zeros(self.B * RES.itemsize, cp.uint8)
+        self.d_outs = cp.zeros(self.B * LEAF.itemsize, cp.uint8)
+        self.d_cnt = cp.zeros(10, cp.uint64)
         self.d_hist = cp.zeros(case.nrows + 1, cp.uint64)
         self.nrows = case.nrows
+        self.resume = [int(x) for x in a.resume.split(',')] if a.resume else []
+        if self.resume and a.draws != 1: raise SystemExit('--resume continues one draw: give --first and --draws 1')
 
     def run(self, draws):
         return {d: self.walk(packed) for d, packed in draws}
 
     def walk(self, packed):
+        """One draw, depth first by batches. Above --split-depth s the walk takes one node at a time, so it can
+        stop (--draw-seconds, --cap-nodes) between two nodes there: the nodes done are then every node before
+        r.resume in the walk's order (the letters along the path to the first node not run), and the counters
+        add up with those of a run --resume'd from there (nodes, branches and simulated of a resumed run also
+        count the reruns of the nodes on that path). With s = 0 a stop leaves no resume point."""
         a, B, A = self.a, self.B, self.case.nalpha
         d_draw = cp.asarray(np.frombuffer(packed, np.uint8))
         k = int(np.frombuffer(packed[:4], np.int32)[0])
@@ -184,26 +200,31 @@ class Gpu:
         cnt.fill(0)
         self.d_hist.fill(0)
         self.mod.get_function('tree_root')((1,), (1,), (self.d_case, self.d_ground, d_draw, self.d_root, cnt))
-        root_n, fits = (int(x) for x in cnt[:2].get())
+        fits = int(cnt[1].get())
         if not fits: raise SystemExit('tree: the build alone has more cells than a snapshot holds (G3_SNAPC)')
         cnt.fill(0)
+        R = self.resume
         r = DrawResult()
-        r.filtered = A ** k - root_n
-        r.complete = True
+        r.complete, r.resume, filtered = True, None, 0
         leaves = []
-        # waiting[d]: nodes with d letters given, as (parent slot, hole, letter) arrays from a cursor
+        # waiting[d]: nodes with d letters given: parent slot, hole, letter, path (n x d), and a cursor
         waiting = [None] * (k + 1)
-        waiting[0] = [np.zeros(1, np.int32), np.full(1, NOLET, np.uint8), np.full(1, NOLET, np.uint8), 0]
+        waiting[0] = [np.zeros(1, np.int32), np.full(1, NOLET, np.uint8), np.full(1, NOLET, np.uint8), np.zeros((1, 0), np.uint8), 0]
         deadline = time.time() + a.draw_seconds if a.draw_seconds else None
+        split, anc = a.split_depth, {}
         while True:
-            d = max((i for i in range(k + 1) if waiting[i] is not None and waiting[i][3] < len(waiting[i][0])), default=None)
+            d = max((i for i in range(k + 1) if waiting[i] is not None and waiting[i][4] < len(waiting[i][0])), default=None)
             if d is None: break
-            if deadline and time.time() > deadline:
+            if (split == 0 or d < split) and ((deadline and time.time() > deadline) or (a.cap_nodes and int(cnt[C_NODES].get()) >= a.cap_nodes)):
                 r.complete = False
+                if split:
+                    W = [int(x) for x in waiting[d][3][waiting[d][4]]]
+                    r.resume = W
+                    for j in range(d): filtered -= int((~anc[j][W[j] + 1:]).sum()) * A ** (k - j - 1)
                 break
-            par, hole, let, cur = waiting[d]
-            n = min(B, len(par) - cur)
-            waiting[d][3] = cur + n
+            par, hole, let, path, cur = waiting[d]
+            n = min(1 if d < split else B, len(par) - cur)
+            waiting[d][4] = cur + n
             parents = self.d_root if d == 0 else self.pools[d - 1]
             recs = self.pools[d] if d < k else self.d_root
             cnt[C_NOUT] = 0
@@ -214,17 +235,30 @@ class Gpu:
             c = cnt.get()
             if c[C_ERR]: raise SystemExit(f'tree: kernel error {int(c[C_ERR])} (1: touched a cell that is not a pending hole; '
                                           '2: the rerun to the branching frame did not stop clean)')
-            if c[C_NOUT]: leaves.append(self.d_outs[:int(c[C_NOUT])].get())
-            res = self.d_res[:n].get()
+            if c[C_NOUT]: leaves.append(self.d_outs[:int(c[C_NOUT]) * LEAF.itemsize].get().view(LEAF))
+            res = self.d_res[:n * RES.itemsize].get().view(RES)
             br = np.nonzero(res['kind'] == BRANCH)[0]
-            if len(br):
-                dom = res['dom'][br]
-                m = ((dom[:, :, None] >> np.arange(32, dtype=np.uint32)) & 1).reshape(len(br), DW * 32)[:, :A].astype(bool)
-                bi, li = np.nonzero(m)
-                waiting[d + 1] = [br[bi].astype(np.int32), res['hole'][br][bi].astype(np.uint8), li.astype(np.uint8), 0]
+            if not len(br): continue
+            dom = res['dom'][br]
+            allowed = ((dom[:, :, None] >> np.arange(32, dtype=np.uint32)) & 1).reshape(len(br), DW * 32)[:, :A].astype(bool)
+            m = allowed.copy()
+            bpath = path[cur:cur + n][br]
+            # redsim's filtered count at a branch, letter by letter: a forbidden letter stands for A^(pending - 1)
+            rest = A ** (k - d - 1)
+            filtered += int((~allowed).sum()) * rest
+            if d < len(R):
+                # a node on the path to the resume point runs again; the run before took its letters below that point
+                for i in np.nonzero((bpath == np.array(R[:d], np.uint8)).all(1))[0]:
+                    m[i, :R[d]] = False
+                    filtered -= int((~allowed[i, :R[d]]).sum()) * rest
+            if d < split: anc[d] = allowed[0]
+            bi, li = np.nonzero(m)
+            waiting[d + 1] = [br[bi].astype(np.int32), res['hole'][br][bi].astype(np.uint8), li.astype(np.uint8),
+                              np.concatenate([bpath[bi], li[:, None].astype(np.uint8)], 1), 0]
         c = [int(x) for x in cnt.get()]
         r.nodes, r.leaves, r.branches, r.frames = c[C_NODES], c[C_LEAVES], c[C_BRANCHES], c[C_FRAMES]
         r.covered, r.flagged, r.vhash = c[C_COVERED], c[C_FLAGGED], c[C_VHASH]
+        r.filtered = filtered + c[C_FILTERED]
         r.hist = [int(x) for x in self.d_hist.get()[:self.nrows]]
         out = np.concatenate(leaves) if leaves else np.zeros(0, LEAF)
         keys = [tuple(o['path'][:o['depth']]) for o in out]
@@ -249,10 +283,10 @@ def meta_main(argv):
     dt = np.dtype([('d', '<i4'), ('s', g3support.draw_dtype())])
     draws = np.frombuffer(raw, dt)
     d_draws = cp.asarray(np.ascontiguousarray(draws['s']).view(np.uint8))
-    d_out = cp.zeros(a.n, MRES)
+    d_out = cp.zeros(a.n * MRES.itemsize, cp.uint8)
     t0 = time.perf_counter()
     mod.get_function('meta')((grid,), (a.block,), (d_case, d_ground, d_draws, np.int32(len(draws)), np.int64(a.n), np.uint64(a.seed), d_out))
-    res = d_out.get()
+    res = d_out.get().view(MRES)
     dt = time.perf_counter() - t0
     res.tofile(a.out)
     touched = int((res['outcome'] == -3).sum())

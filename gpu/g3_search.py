@@ -52,6 +52,10 @@ ap.add_argument('--outcomes', help="affine walk: write each draw's verdicts by w
 ap.add_argument('--records', type=int, default=65536, help='tree walk on the GPU: nodes per launch, and snapshots kept per depth')
 ap.add_argument('--tree-block', type=int, default=128, help='tree walk on the GPU: threads per block')
 ap.add_argument('--draw-seconds', type=float, default=0, help='tree walk on the GPU: stop each draw after this long (complete: false)')
+ap.add_argument('--cap-nodes', type=int, default=0, help='tree walk on the GPU: stop each draw once this many nodes have run')
+ap.add_argument('--split-depth', type=int, default=0, help='tree walk on the GPU: one node at a time above this depth, so a stop leaves a resume point')
+ap.add_argument('--resume', help='tree walk on the GPU: the letters of a stopped draw\'s resume point (one draw)')
+ap.add_argument('--unresolved', action='store_true', help="tree walk: leave flagged leaves unresolved (counted; the draw is not complete) instead of asking redsim")
 a = ap.parse_args()
 if not 1 <= a.k <= MAXK: raise SystemExit(f'--k 1..{MAXK}')
 out = open(a.out, 'a') if a.out else sys.stdout
