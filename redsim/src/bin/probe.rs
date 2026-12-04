@@ -13,6 +13,9 @@
 //!            its line has covered, filtered and simulated in place of evaluated and first_hit
 //!        probe CASE --k K --draws D --support [--verdict-hash] ...   the affine walk, its line
 //!            unchanged but for extra fields: filtered, legal_hits, legal_refused, legal_fail_tick, hit_legal
+//!        probe CASE --k K --draws D --support-table   each draw's support constraints: per hole the
+//!            letters the fixed cells allow (a hex bitmask over letter indices), and per pair of holes
+//!            (dep resting on sup) the letters of sup each letter of dep allows
 //!        probe CASE --check-legal FILE.jsonl   each listed hit of probe's lines in FILE (the same case's
 //!            build), judged by the support rule: one line per illegal hit, then a count
 //!        probe CASE --k K --metamorphic N   N random full candidates: a hole untouched up to the
@@ -443,8 +446,12 @@ fn main() {
         return;
     }
     if let Some(n) = arg(&args, "--metamorphic") {
-        let (tried, free, bad) = tree::metamorphic(&case, &ground, &reference, k, n.parse().unwrap(), seed);
-        println!("{{\"metamorphic\":{{\"k\":{k},\"seed\":{seed},\"candidates\":{tried},\"with_untouched_hole\":{free},\"verdict_changed\":{bad}}}}}");
+        let (tried, free, bad, when) = tree::metamorphic(&case, &ground, &reference, k, n.parse().unwrap(), seed);
+        println!(
+            "{{\"metamorphic\":{{\"k\":{k},\"seed\":{seed},\"candidates\":{tried},\"with_untouched_hole\":{free},\"verdict_changed\":{bad},\
+             \"fail_rows_0_9\":{},\"fail_rows_10_39\":{},\"fail_rows_40_on\":{},\"passed\":{},\"refused\":{}}}}}",
+            when[0], when[1], when[2], when[3], when[4]
+        );
         return;
     }
     let tree_walk = match arg(&args, "--walk").as_deref() {
@@ -452,9 +459,22 @@ fn main() {
         Some("tree") => true,
         Some(w) => panic!("--walk affine|tree, not {w}"),
     };
-    let use_support = tree_walk && !args.iter().any(|a| a == "--no-support") || args.iter().any(|a| a == "--support");
-    let support_base = use_support.then(|| tree::SupportBase::new(&case, &ground));
+    let use_support = tree_walk && !args.iter().any(|a| a == "--no-support") || args.iter().any(|a| a == "--support" || a == "--support-table");
+    let support_base = (use_support || tree_walk).then(|| tree::SupportBase::new(&case, &ground));
     let want_hash = args.iter().any(|a| a == "--verdict-hash");
+    if args.iter().any(|a| a == "--support-table") {
+        let base = support_base.as_ref().expect("--support-table needs the support rule");
+        let hex = |b: u128| format!("\"{b:x}\"");
+        for draw in first_draw..first_draw + draws {
+            let d = Draw::new(&case, k, draw, seed, every);
+            let s = base.draw(&case, &d.cmd_of);
+            let slots: Vec<String> = d.cmd_of.iter().map(|&i| format!("[{},{},{}]", case.cmds[i].0 .0, case.cmds[i].0 .1, case.cmds[i].0 .2)).collect();
+            let unary: Vec<String> = s.unary.iter().map(|&u| hex(u)).collect();
+            let pairs: Vec<String> = s.pairs.iter().map(|p| format!("{{\"dep\":{},\"sup\":{},\"ok\":[{}]}}", p.dep, p.sup, p.ok.iter().map(|&r| hex(r)).collect::<Vec<_>>().join(","))).collect();
+            writeln!(out, "{{\"support\":{{\"k\":{k},\"seed\":{seed},\"draw\":{draw},\"slots\":[{}],\"unary\":[{}],\"pairs\":[{}]}}}}", slots.join(","), unary.join(","), pairs.join(",")).unwrap();
+        }
+        return;
+    }
     if tree_walk {
         assert!(budget.is_none() && shards == 1, "the tree walk takes no --budget or --shard: a draw is one unit (split it with --cap-ticks and --resume)");
         if let Some(b) = &support_base {
@@ -476,7 +496,7 @@ fn main() {
                     if draw >= first_draw + draws {
                         break;
                     }
-                    let text = tree_draw(&case, &ground, &reference, support_base.as_ref(), k, draw, seed, every, &opts);
+                    let text = tree_draw(&case, &ground, &reference, support_base.as_ref().filter(|_| use_support), k, draw, seed, every, &opts);
                     let mut o = out.lock().unwrap();
                     o.write_all(text.as_bytes()).unwrap();
                     o.flush().unwrap();
@@ -495,7 +515,7 @@ fn main() {
             place(&mut base, case.abs(*p), b, *strict);
         }
         let total = budget.map_or(space, |b| b.min(space));
-        let sup = support_base.as_ref().map(|b| b.draw(&case, cmd_of));
+        let sup = support_base.as_ref().filter(|_| use_support).map(|b| b.draw(&case, cmd_of));
         let legal_tally = Mutex::new(LegalTally { fail: vec![0; reference.len() + 1], ..Default::default() });
         let next = AtomicU64::new(0);
         let found: Mutex<Vec<(u128, Vec<usize>)>> = Mutex::new(vec![]);

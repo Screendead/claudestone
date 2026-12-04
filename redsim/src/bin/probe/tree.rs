@@ -598,10 +598,12 @@ impl<'a> Walk<'a> {
 /// --metamorphic: random full candidates, each run once with every hole watched; a hole no step
 /// touched up to the verdict (the doorway check counts as touching a watched hole) gets another
 /// letter, and the candidate must keep its verdict. (tried, with an untouched hole, mismatches)
-pub fn metamorphic(case: &Case, ground: &Level, reference: &[Vec<Block>], k: usize, n: u64, seed: u64) -> (u64, u64, u64) {
+pub fn metamorphic(case: &Case, ground: &Level, reference: &[Vec<Block>], k: usize, n: u64, seed: u64) -> (u64, u64, u64, Vec<u64>) {
     let a = case.alpha.len();
     let mut rng = super::Rng(seed ^ 0x6D65_7461);
     let (mut tried, mut untouched, mut bad) = (0, 0, 0);
+    // Verdicts of the candidates with an untouched hole: failed in rows 0-9, 10-39, 40 on, passed, refused.
+    let mut when = vec![0u64; 5];
     let steps = case.settle as usize + (case.cycles * 2 * case.half) as usize;
     let settle = case.settle as usize;
     let verdict = |sub: &[(usize, usize)]| -> u64 {
@@ -618,7 +620,10 @@ pub fn metamorphic(case: &Case, ground: &Level, reference: &[Vec<Block>], k: usi
     };
     for i in 0..n {
         let d = super::Draw::new(case, k, i, seed, false);
-        let letters: Vec<usize> = (0..k).map(|_| rng.below(a as u64) as usize).collect();
+        // A quarter of the candidates each keep none, a quarter, half and three quarters of the
+        // original letters on average, so that verdicts come late as well as early.
+        let keep = i % 4;
+        let letters: Vec<usize> = (0..k).map(|j| if rng.below(4) < keep { d.original[j] } else { rng.below(a as u64) as usize }).collect();
         let sub: Vec<(usize, usize)> = d.cmd_of.iter().copied().zip(letters.iter().copied()).collect();
         // The watched run: built with the letters, every hole watched from step 0.
         let holes: Vec<BlockPos> = d.cmd_of.iter().map(|&c| case.abs(case.cmds[c].0)).collect();
@@ -705,6 +710,13 @@ pub fn metamorphic(case: &Case, ground: &Level, reference: &[Vec<Block>], k: usi
             continue;
         }
         untouched += 1;
+        when[match v {
+            PASS => 3,
+            REFUSED => 4,
+            r if r < 10 => 0,
+            r if r < 40 => 1,
+            _ => 2,
+        }] += 1;
         let j = free[rng.below(free.len() as u64) as usize];
         let mut other = rng.below(a as u64 - 1) as usize;
         if other >= letters[j] {
@@ -718,7 +730,7 @@ pub fn metamorphic(case: &Case, ground: &Level, reference: &[Vec<Block>], k: usi
             eprintln!("metamorphic: draw {i} hole {j} {} -> {}: verdict {v} became {v2}", case.alpha[letters[j]].0, case.alpha[other].0);
         }
     }
-    (tried, untouched, bad)
+    (tried, untouched, bad, when)
 }
 
 /// Asserts what placing a letter late relies on: a strict setblock of any letter in any slot
