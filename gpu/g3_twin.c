@@ -175,6 +175,9 @@ static void props(void) {
       }
   }
   for (int p = 0; p < 16; p++) v[n++] = (unsigned short)(K_TARGET | p << 8);
+  for (int i = 0; i < 7; i++) v[n++] = (unsigned short)(K_PLAIN | 1 << 8 | i << 13);  // g3ref's PLAIN, in its order
+  v[n++] = (unsigned short)(K_PLAIN | 7 << 8);
+  for (int i = 0; i < 6; i++) v[n++] = (unsigned short)(K_PLAIN | 5 << 8 | i << 13);
   for (int i = 0; i < n; i++) {
     unsigned short c = v[i];
     int k = KIND(c), m[3] = {0, 0, 0};

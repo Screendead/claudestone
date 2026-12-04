@@ -45,6 +45,21 @@ const K_TARGET: u16 = 23;
 const K_LEVER: u16 = 24;
 const K_BUTTON: u16 = 25;
 const K_WBUTTON: u16 = 26;
+const K_PLAIN: u16 = 27;
+/// Full solid conductors with no redstone role of their own: one G3 kind, told apart by instrument
+/// (for a note block above) and their place among the blocks of that instrument.
+const PLAIN: [&str; 14] = [
+    "smooth_stone", "quartz_block", "black_concrete", "gray_concrete", "light_gray_concrete", "stone_bricks", "cobblestone",
+    "iron_block", "white_wool", "lime_wool", "gray_wool", "red_wool", "yellow_wool", "light_gray_wool",
+];
+fn plain_code(name: &str) -> Option<u16> {
+    let i = PLAIN.iter().position(|&n| n == name)?;
+    let inst = |n: &str| Block::by_name(n).unwrap().default_state().instrument().0;
+    let mine = inst(name);
+    let id = PLAIN[..i].iter().filter(|&&n| inst(n) == mine).count() as u16;
+    assert!(id < 8);
+    Some(K_PLAIN | (INSTRUMENTS.iter().position(|&n| n == mine).unwrap() as u16) << 8 | id << 13)
+}
 const SIDES: [&str; 4] = ["north", "east", "south", "west"];
 const WIRE_SIDE: [&str; 3] = ["none", "side", "up"];
 const FACES: [&str; 3] = ["floor", "wall", "ceiling"];
@@ -63,6 +78,9 @@ fn dir_index(name: &str) -> u16 {
 /// A redsim state as G3's cell code, or None when G3 has no code for it.
 fn encode(s: BlockState) -> Option<u16> {
     let name = s.block().name();
+    if PLAIN.contains(&name) {
+        return if s == s.block().default_state() { plain_code(name) } else { None };
+    }
     let kind = KINDS.iter().position(|&k| k == name)? as u16;
     let f = |p: &str| dir_index(s.get(p).unwrap()) << 5;
     let b = |p: &str| s.get_bool(p) as u16;
@@ -106,6 +124,10 @@ fn encode(s: BlockState) -> Option<u16> {
 
 fn decode(c: u16) -> BlockState {
     let kind = c & 31;
+    if kind == K_PLAIN {
+        let n = PLAIN.iter().find(|&&n| plain_code(n) == Some(c)).expect("plain code");
+        return Block::by_name(n).unwrap().default_state();
+    }
     let mut s = Block::by_name(KINDS[kind as usize]).unwrap().default_state();
     let dir = |c: u16| ["down", "up", "north", "south", "west", "east"][(c >> 5 & 7) as usize];
     let bit = |n: u16| if c >> n & 1 != 0 { "true" } else { "false" };
@@ -193,6 +215,7 @@ fn all_codes() -> Vec<u16> {
     for p in 0..16u16 {
         v.push(K_TARGET | p << 8);
     }
+    v.extend(PLAIN.iter().map(|n| plain_code(n).unwrap()));
     v
 }
 

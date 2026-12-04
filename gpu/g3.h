@@ -31,6 +31,7 @@
 //   torch, wall torch, lamp: 8 lit;  target: 8-11 power
 //   comparator: 8 powered, 9 subtract, 10-13 its block entity's output signal
 //   lever, buttons: 8 powered, 9-10 face (floor, wall, ceiling)
+//   plain (any other full solid conductor): 8-12 instrument, 13-15 which block of that instrument
 #ifndef G3_FN
 #define G3_FN static inline
 #endif
@@ -59,7 +60,8 @@
 
 enum { K_AIR, K_STONE, K_SANDSTONE, K_CONCRETE, K_QUARTZ, K_GLASS, K_OBSIDIAN, K_SLIME, K_HONEY, K_RBLOCK,
        K_NOTE, K_OBSERVER, K_PISTON, K_STICKY, K_HEAD, K_MOVING, K_REPEATER, K_TRAPDOOR, K_WIRE, K_TORCH,
-       K_WTORCH, K_COMPARATOR, K_LAMP, K_TARGET, K_LEVER, K_BUTTON, K_WBUTTON, K_COUNT };
+       K_WTORCH, K_COMPARATOR, K_LAMP, K_TARGET, K_LEVER, K_BUTTON, K_WBUTTON, K_PLAIN, K_COUNT };
+#define K_BARRIER 31  // only between the two writes of a clone onto itself
 enum { D_DOWN, D_UP, D_NORTH, D_SOUTH, D_WEST, D_EAST };
 enum { PR_EXTREMELY_HIGH = -3, PR_VERY_HIGH = -2, PR_HIGH = -1, PR_NORMAL = 0 };
 enum { F_UNSUPPORTED = 1, F_OUTSIDE = 2, F_OVERFLOW = 4, F_MOVING_SHAPE = 8, F_HASH_BIN = 16, F_OVERDUE = 32 };
@@ -98,7 +100,8 @@ typedef struct { int trig, sub; unsigned short cell; signed char prio; unsigned 
 typedef struct { unsigned short cell; unsigned char blk, a, b; } g3_ev;
 typedef struct { int last; unsigned short cell, moved; unsigned char dir, ext, src, prog, prog_o, removed, used, refs; } g3_be;
 typedef struct { unsigned short cell; signed char bound; unsigned char mapped; } g3_tk;
-// An update: 0 shape (dir, pos, npos, nstate, flags, limit), 1 simple (pos), 2 multi (pos = source, dir = skip, idx)
+// An update: 0 shape (dir, pos, npos, nstate, flags, limit), 1 simple (pos), 2 multi (pos = source, dir = skip, idx),
+// 3 full (pos, nstate: the state read when it was queued)
 typedef struct { unsigned char type, dir, idx, pad; unsigned short pos, npos, nstate; short flags, limit; } g3_upd;
 
 typedef struct {
@@ -144,17 +147,17 @@ G3_FN int g3_clockwise(int d) { return d == D_NORTH ? D_EAST : d == D_EAST ? D_S
 G3_FN int g3_conductor(unsigned short c) {
   int k = KIND(c);
   return k == K_STONE || k == K_SANDSTONE || k == K_CONCRETE || k == K_QUARTZ || k == K_OBSIDIAN || k == K_SLIME || k == K_NOTE
-      || k == K_LAMP || k == K_TARGET;
+      || k == K_LAMP || k == K_TARGET || k == K_PLAIN;
 }
 // PushReaction: 0 normal, 2 destroy, 3 block.
 G3_FN int g3_push_reaction(unsigned short c) {
   int k = KIND(c);
   if (k == K_OBSIDIAN || k == K_PISTON || k == K_STICKY || k == K_HEAD || k == K_MOVING) return 3;
-  return k == K_REPEATER || (k >= K_WIRE && k <= K_COMPARATOR) || k >= K_LEVER ? 2 : 0;
+  return k == K_REPEATER || (k >= K_WIRE && k <= K_COMPARATOR) || (k >= K_LEVER && k <= K_WBUTTON) ? 2 : 0;
 }
 G3_FN int g3_source(unsigned short c) {
   int k = KIND(c);
-  return k == K_RBLOCK || k == K_OBSERVER || k == K_REPEATER || (k >= K_WIRE && k <= K_COMPARATOR) || k >= K_TARGET;
+  return k == K_RBLOCK || k == K_OBSERVER || k == K_REPEATER || (k >= K_WIRE && k <= K_COMPARATOR) || (k >= K_TARGET && k <= K_WBUTTON);
 }
 G3_FN int g3_is_diode(unsigned short c) { return KIND(c) == K_REPEATER || KIND(c) == K_COMPARATOR; }
 // Every collision shape here is a full block, but for these (and air, dust, torches, levers, buttons).
@@ -162,7 +165,7 @@ G3_FN int g3_full_box(unsigned short c) {
   int k = KIND(c);
   if (k == K_AIR || k == K_HONEY || k == K_HEAD || k == K_MOVING || k == K_REPEATER || k == K_TRAPDOOR || k == K_COMPARATOR) return 0;
   if (k >= K_WIRE && k <= K_WTORCH) return 0;
-  if (k >= K_LEVER) return 0;
+  if (k >= K_LEVER && k <= K_WBUTTON) return 0;
   if (k == K_PISTON || k == K_STICKY) return !BIT(c, 8);
   return 1;
 }
@@ -187,6 +190,7 @@ G3_FN int g3_sturdy_static(unsigned short c, int face, int support) {
 }
 G3_FN int g3_instrument(unsigned short c) {
   int k = KIND(c);
+  if (k == K_PLAIN) return (c >> 8) & 31;
   if (k == K_GLASS) return 4;
   if (k == K_NOTE) return 2;
   return (k >= K_STONE && k <= K_QUARTZ) || k == K_OBSIDIAN || k == K_OBSERVER ? 1 : 0;
@@ -1188,6 +1192,10 @@ G3_BIG int g3_run_next(g3_level *L, const g3_case *C, int i) {
     g3_neighbor_changed(L, C, AT(L, u.pos), u.pos);
     return 0;
   }
+  if (u.type == 3) {
+    g3_neighbor_changed(L, C, u.nstate, u.pos);
+    return 0;
+  }
   int d = g3_update_order(u.idx), idx = u.idx + 1;
   int np = u.pos + g3_step(d);
   g3_neighbor_changed(L, C, AT(L, np), np);
@@ -1335,6 +1343,60 @@ G3_BIG void g3_input(g3_level *L, const g3_case *C, int on) {
   if (!g3_set_block(L, C, pos, st, 258, 512)) return;
   if (KIND(AT(L, pos)) != KIND(old)) g3_affect_after_removal(L, C, old, pos, 0);
   g3_update_neighbors(L, C, pos, -1);
+}
+// ---- the harness's commands (redsim commands.rs), for library specs' scripts ---------------------
+// Level.updateNeighbourForOutputSignal, from a comparator's block entity changing (setChanged).
+G3_FN void g3_output_signal_update(g3_level *L, const g3_case *C, int pos) {
+  for (int i = 0; i < 4; i++) {
+    int d = G3_HORIZ(i), rp = pos + g3_step(d);
+    unsigned short st = AT(L, rp);
+    if (KIND(st) != K_COMPARATOR && g3_conductor(st)) { rp += g3_step(d); st = AT(L, rp); }
+    if (KIND(st) == K_COMPARATOR) {
+      g3_upd u; u.type = 3; u.dir = 0; u.idx = 0; u.pad = 0; u.pos = (unsigned short)rp; u.npos = 0; u.nstate = st; u.flags = 0; u.limit = 0;
+      g3_add(L, C, u);
+    }
+  }
+}
+// ServerLevel.updateNeighboursOnBlockSet.
+G3_FN void g3_on_block_set(g3_level *L, const g3_case *C, int pos, unsigned short old) {
+  if (KIND(AT(L, pos)) != KIND(old)) g3_affect_after_removal(L, C, old, pos, 0);
+  g3_update_neighbors(L, C, pos, -1);
+}
+// `setblock`: BlockInput.place, the properties the command names (mask: dust's N, E, S, W sides, a
+// repeater's locked, a note block's instrument) kept over the shape updates; out >= 0 loads a
+// comparator's OutputSignal.
+G3_BIG int g3_cmd_setblock(g3_level *L, const g3_case *C, int pos, unsigned short code, int strict, int mask, int out) {
+  unsigned short old = AT(L, pos), st = code;
+  if (!strict) {
+    st = g3_from_neighbour_shapes(L, code, pos);
+    if (KIND(st) == K_AIR) st = code;
+    else if (KIND(st) == K_WIRE) { for (int i = 0; i < 4; i++) if (mask >> i & 1) st = g3_wset(st, G3_HORIZ(i), g3_wside(code, G3_HORIZ(i))); }
+    else if (KIND(st) == K_REPEATER && (mask & 16)) st = SETBIT(st, 9, BIT(code, 9));
+    else if (KIND(st) == K_NOTE && (mask & 32)) st = (unsigned short)((st & ~(31u << 9)) | (code & (31u << 9)));
+  }
+  int affected = g3_set_block(L, C, pos, st, strict ? 818 : 258, 512);
+  if (out >= 0 && KIND(AT(L, pos)) == K_COMPARATOR && CMP_OUT(AT(L, pos)) != out) {
+    g3_write(L, pos, (unsigned short)((AT(L, pos) & ~G3_OUT_MASK) | out << 10));
+    affected = 1;
+    g3_output_signal_update(L, C, pos);
+  }
+  if (affected && !strict) g3_on_block_set(L, C, pos, old);
+  return affected;
+}
+// `clone <p> <p> <p> replace force`: the block through a barrier and back, its block entity's data
+// reloaded, then the command's update.
+G3_BIG void g3_cmd_clone_self(g3_level *L, const g3_case *C, int pos) {
+  unsigned short x = AT(L, pos);
+  if (KIND(x) == K_MOVING) { g3_flag(L, F_UNSUPPORTED); return; }
+  if (!g3_inside(C, pos)) { g3_flag(L, F_OUTSIDE); return; }
+  g3_write(L, pos, K_BARRIER);
+  g3_set_block(L, C, pos, CANON(x), 2, 512);
+  if (KIND(x) == K_COMPARATOR && KIND(AT(L, pos)) == K_COMPARATOR) {
+    g3_write(L, pos, (unsigned short)((AT(L, pos) & ~G3_OUT_MASK) | (x & G3_OUT_MASK)));
+    g3_output_signal_update(L, C, pos);
+  }
+  g3_set_block(L, C, pos, CANON(x), 2, 512);
+  g3_on_block_set(L, C, pos, x);
 }
 // Places the build with the candidate's substitutions (setblock ... strict: raw writes) at frame 0.
 G3_BIG void g3_begin(g3_level *L, const g3_case *C, const unsigned short *ground, const g3_cand *k) {
