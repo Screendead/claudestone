@@ -3,7 +3,7 @@
 # staged. Outputs stay in the dir and come back with it. A failed gate does not stop the later ones; the
 # smoke test does.
 #   sh run.sh sh g3_tree_gates.sh [gates] [speed]
-nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv
+nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv
 T=$(nproc)
 want() { [ -z "$WHAT" ] || case " $WHAT " in *" $1 "*) true;; *) false;; esac; }
 WHAT="$*"
@@ -63,6 +63,18 @@ EOF
   rm -f meta_gpu.bin meta_twin.bin dm.bin
   echo '== gate 4: G3 S1, unchanged'
   sh g3_s1.sh
+fi
+if want ab && [ -f g3_master.h ]; then
+  echo "== A/B: G3 S1's stream bench, master's g3.h against this g3.h, interleaved (the GPU may be shared: compare the pairs)"
+  mkdir -p ab_master ab_branch
+  for d in ab_master ab_branch; do cp g3_gpu.py g3case.py cudaenv.py case.g3 c2m.txt $d/; done
+  cp g3_master.h ab_master/g3.h; cp g3.h ab_branch/g3.h
+  for r in 1 2 3; do
+    for d in ab_master ab_branch; do
+      (cd $d && python3 g3_gpu.py bench case.g3 c2m.txt --reps 1 --block 512 --blocks-per-sm 16 --chunk 671744 2>/dev/null | grep '^bench' | sed "s/^/$d: /")
+    done
+  done
+  rm -rf ab_master ab_branch
 fi
 if want speed; then
   echo '== covered per leaf, k = 4, 64 draws, no support filter (redsim prune-measure: about 10.7 per run)'

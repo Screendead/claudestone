@@ -19,6 +19,7 @@ for f in g3.h g3_tree.h g3_twin.c g3case.py cudaenv.py g3_search.py g3draw.py g3
   cp "$here/$f" "$dir/"
 done
 cp "$case" "$dir/case.txt"
+git -C "$here" show origin/master:gpu/g3.h > "$dir/g3_master.h"
 g3ref="$here/../redsim/target/release/g3ref"
 "$g3ref" compile "$dir/case.txt" "$dir/case.g3"
 "$g3ref" draw "$dir/case.txt" --k 2 --draws 1000 --budget 1000 "$dir/c1m.txt"
