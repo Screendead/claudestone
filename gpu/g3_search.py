@@ -9,6 +9,8 @@ draw's line is printed only once all of its flagged candidates are answered.
 CASE.txt is `scripts.probe case`'s file, CASE.g3 `g3ref compile`'s of it. The per-draw line has
 probe's fields, `shard` 0 of 1, plus `backend` and `to_redsim` (candidates G3 flagged). Every hit
 that puts air in a slot (a refill with fewer blocks) is also printed as its own {"fewer": ...} line.
+--lane I/N (or I,J/N): only the draws d of the range with d % N + 1 among I, J; machines given different
+lanes of one N share a step's draws with none run twice, and their logs merge (scripts.probe fit).
 --seconds stops between draws once that much time has passed (a resident job's chunk).
 --feed S: progress for tools/search_viz on stdout (even with --out): a {"feed":"unit"} line as each draw
 starts (its slots and walk), then a {"feed":"tick"} line at most every S seconds (tools/search_viz/README.md).
@@ -41,9 +43,16 @@ ap.add_argument('--threads', type=int, default=2, help="probe's threads for flag
 ap.add_argument('--block', type=int, default=512)
 ap.add_argument('--blocks-per-sm', type=int, default=16)
 ap.add_argument('--chunk', type=int, default=0)
+ap.add_argument('--lane', default='', help="this machine's share, I/N or I,J/N: only draws d with d %% N + 1 in I,J (tools/search_viz/README.md)")
 ap.add_argument('--feed', type=float, default=0, help='seconds between progress lines on stdout (0: none)')
 ap.add_argument('--cflags', default='', help="extra -D for g3.h as one --cflags=... word, e.g. --cflags=-DG3_MAXST=8 (forces flags, for the proof)")
 a = ap.parse_args()
+if a.lane:
+    lanes, nlanes = a.lane.split('/')
+    lanes = {int(i) - 1 for i in lanes.split(',')}
+    todo = [d for d in range(a.first, a.first + a.draws) if d % int(nlanes) in lanes]
+else:
+    todo = list(range(a.first, a.first + a.draws))
 if not 1 <= a.k <= MAXK: raise SystemExit(f'--k 1..{MAXK}')
 out = open(a.out, 'a') if a.out else sys.stdout
 t_start = time.time()
@@ -244,7 +253,8 @@ def run_draw(draw):
     if a.feed:
         feed('unit', backend='g3', case=a.case_txt.rsplit('/', 1)[-1], k=a.k, draw=draw, seed=a.seed, alphabet=A,
              slots=[cmds[i][0] for i in cmd_of], original=[alpha.index(cmds[i][1]) for i in cmd_of], size=total,
-             space=str(SPACE), mul=str(mul), add=str(add), first=a.first, draws=a.draws)
+             space=str(SPACE), mul=str(mul), add=str(add), first=a.first, draws=len(todo), index=todo.index(draw),
+             lane=a.lane)
         fed = time.time()
     for base in range(0, total, CHUNK):
         n = min(CHUNK, total - base)
@@ -283,7 +293,7 @@ def run_draw(draw):
 
 done = 0
 t0 = time.perf_counter()
-for draw in range(a.first, a.first + a.draws):
+for draw in todo:
     if a.seconds and time.time() - t_start > a.seconds: break
     done += run_draw(draw)
 dt = time.perf_counter() - t0
