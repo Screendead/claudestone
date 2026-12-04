@@ -39,7 +39,7 @@ ap.add_argument('--threads', type=int, default=2, help="probe's threads for flag
 ap.add_argument('--block', type=int, default=512)
 ap.add_argument('--blocks-per-sm', type=int, default=16)
 ap.add_argument('--chunk', type=int, default=0)
-ap.add_argument('--cflags', default='', help="extra -D for g3.h, e.g. '-DG3_MAXST=16' (forces flags, for the proof)")
+ap.add_argument('--cflags', default='', help="extra -D for g3.h as one --cflags=... word, e.g. --cflags=-DG3_MAXST=8 (forces flags, for the proof)")
 a = ap.parse_args()
 if not 1 <= a.k <= MAXK: raise SystemExit(f'--k 1..{MAXK}')
 out = open(a.out, 'a') if a.out else sys.stdout
