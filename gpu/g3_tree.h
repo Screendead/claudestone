@@ -6,7 +6,10 @@
 // end of the schedule), a flag, or the first access to a pending hole. On that access it branches: one
 // child per letter of that hole, each resuming from the start of the frame in which the access came. A
 // verdict stands for every completion of the holes still pending, since no pending cell was read or
-// written up to and including the doorway row that decided it.
+// written up to and including the doorway row that decided it. The doorway check (g3_tree_row) is
+// redsim's: a cell that is not pending and differs fails the row whatever the pending holes hold.
+// Every letter the support rule allows makes a child, even one that leaves its pending holes no legal
+// completion (a leaf that covers nothing), as redsim's walk has it.
 //
 // Support legality (redsim's semantics, probe --walk tree): every block with a canSurvive must survive
 // where the build puts it, judged on the whole placed build. Per draw that is a domain per hole (the
@@ -99,22 +102,38 @@ G3_BIG unsigned long long g3_count(const g3_meta *M, const g3_draw *D) {
 
 // ---- running a node -------------------------------------------------------------------------------
 enum { G3_FAIL, G3_PASS, G3_FLAGGED, G3_BRANCH, G3_STOPPED };
+// A node's doorway check of row `row`, as redsim's tree walk makes it (a harness read: no touch): 1 if a
+// watched cell that is not pending differs from the original door, whatever the pending holes hold; else
+// -1 - w for the first pending watched cell w, whose hole the walk branches on; else 0.
+G3_FN int g3_tree_row(const g3_level *L, const g3_case *C, int row) {
+  int first = -1;
+  for (int w = 0; w < C->nwatch; w++) {
+    unsigned short c = RAW(L, C->watch[w]);
+    if (c == G3_PENDING) { if (first < 0) first = w; }
+    else if (KIND(c) != C->ref[row * G3_MAXWATCH + w]) return 1;
+  }
+  return first < 0 ? 0 : -1 - first;
+}
 // Runs frames from the level as it is. With stop >= 0, returns G3_STOPPED after that many frames (the
 // start of a branching frame, found by an earlier run of the same node). *row: the row that differs;
-// *hole: the hole touched first; *frames: frames completed before the verdict's or the branch's frame
-// ended (a branch's frame is not counted: the child resumes before it).
+// *hole: the hole to branch on (touched first in the frame, or the doorway's first pending cell);
+// *frames: frames completed before the verdict's or the branch's frame ended (a branch's frame is not
+// counted: the child resumes before it).
 G3_BIG int g3_node_run(g3_level *L, const g3_case *C, const g3_draw *D, int stop, int *row, int *hole, int *frames) {
   int n = 0, r;
   for (;;) {
     if (stop >= 0 && n == stop) { *frames = n; return G3_STOPPED; }
     if (!g3_advance(L, C, &r)) break;
-    if (!(L->flags & F_PENDING) && r >= 0 && !L->flags) {
-      int differs = g3_row_differs(L, C, r);
-      if (!(L->flags & F_PENDING) && differs) { *row = r; *frames = n + 1; return G3_FAIL; }
+    int cell = -1;
+    if (L->flags & F_PENDING) cell = L->touch;
+    else if (r >= 0 && !L->flags) {
+      int v = g3_tree_row(L, C, r);
+      if (v == 1) { *row = r; *frames = n + 1; return G3_FAIL; }
+      if (v < 0) cell = C->watch[-1 - v];
     }
-    if (L->flags & F_PENDING) {
+    if (cell >= 0) {
       *hole = -1;
-      for (int j = 0; j < D->k; j++) if (D->cell[j] == L->touch) *hole = j;
+      for (int j = 0; j < D->k; j++) if (D->cell[j] == cell) *hole = j;
       *frames = n;
       return G3_BRANCH;
     }
@@ -201,9 +220,9 @@ G3_BIG void g3_trace_run(g3_level *L, const g3_case *C, const int *mask, int nma
     if (L->flags & F_PENDING) { *outcome = -3; break; }
     *h = g3_mix(*h ^ g3_frame_hash_masked(L, C, mask, nmask));
     if (r >= 0 && !L->flags) {
-      int differs = g3_row_differs(L, C, r);
-      if (L->flags & F_PENDING) { *outcome = -3; break; }
-      if (differs) { *outcome = (short)r; break; }
+      int v = g3_tree_row(L, C, r);
+      if (v == 1) { *outcome = (short)r; break; }
+      if (v < 0) { *outcome = -3; break; }
     }
   }
   if (*outcome == -1 && (L->flags & ~F_PENDING)) *outcome = -2;

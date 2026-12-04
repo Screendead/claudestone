@@ -14,7 +14,7 @@ that puts air in a slot (a refill with fewer blocks) is also printed as its own 
 from the draw's walk: position base + i is digit-wise (s0 + i * mul) mod |alphabet|^k, s0 the
 walk's index at base, which is probe's (mul * pos + add) mod space."""
 import sys; sys.stdout.reconfigure(line_buffering=True)
-import argparse, json, subprocess, time
+import argparse, json, os, subprocess, time
 import numpy as np
 import g3case
 from g3case import load_case
@@ -48,8 +48,10 @@ ap.add_argument('--support', help="tree walk: redsim's support table for the cas
 ap.add_argument('--verdict-hash', action='store_true', help="tree walk: probe's verdict hash over the legal candidates")
 ap.add_argument('--no-seconds', action='store_true', help='tree walk: leave out seconds (kernel = twin by cmp)')
 ap.add_argument('--max-expand', type=int, default=1000000, help="tree walk: a flagged leaf's completions sent to redsim, at most")
-ap.add_argument('--records', type=int, default=16384, help='tree walk on the GPU: snapshots per depth')
-ap.add_argument('--batch', type=int, default=0, help='tree walk on the GPU: nodes per launch (0: one per resident thread)')
+ap.add_argument('--outcomes', help="affine walk: write each draw's verdicts by walk position (int16: row, -1 works, -2 flagged, -3 refused; flagged ones as redsim answers) to DIR/K_DRAW.bin")
+ap.add_argument('--records', type=int, default=65536, help='tree walk on the GPU: nodes per launch, and snapshots kept per depth')
+ap.add_argument('--tree-block', type=int, default=128, help='tree walk on the GPU: threads per block')
+ap.add_argument('--draw-seconds', type=float, default=0, help='tree walk on the GPU: stop each draw after this long (complete: false)')
 a = ap.parse_args()
 if not 1 <= a.k <= MAXK: raise SystemExit(f'--k 1..{MAXK}')
 out = open(a.out, 'a') if a.out else sys.stdout
@@ -138,7 +140,7 @@ typedef struct { int k, a, air; unsigned char cmd[G3_MAXK]; unsigned short s0[G3
 // Candidate base + i of a draw: digit j of (s0 + i * mul) mod a^k is slot j's alphabet index.
 extern "C" __global__ void search(const g3_case *C, const unsigned short *ground, const g3_walk *W, long long n,
                                   unsigned long long *hist, unsigned long long *cnt, unsigned long long *hits,
-                                  unsigned int *flagged) {
+                                  unsigned int *flagged, short *outc) {
   g3_level L;
   L.ndirty = -1;
   for (long long i = (long long)blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (long long)gridDim.x * blockDim.x) {
@@ -155,6 +157,7 @@ extern "C" __global__ void search(const g3_case *C, const unsigned short *ground
     }
     g3_out o;
     g3_probe_one(&L, C, ground, &c, &o);
+    if (outc) outc[i] = o.outcome;
     if (o.outcome == -1) hits[atomicAdd(cnt, 1ULL)] = (unsigned long long)i << 16 | air;
     else if (o.outcome == -2) flagged[atomicAdd(cnt + 1, 1ULL)] = (unsigned int)i;
     else atomicAdd(hist + o.outcome, 1ULL);
@@ -188,6 +191,8 @@ d_hist = cp.zeros(NROWS + 1, cp.uint64)
 d_cnt = cp.zeros(2, cp.uint64)
 d_hits = cp.zeros(CHUNK, cp.uint64)
 d_flagged = cp.zeros(CHUNK, cp.uint32)
+d_outc = cp.zeros(CHUNK, cp.int16) if a.outcomes else None
+if a.outcomes: os.makedirs(a.outcomes, exist_ok=True)
 WALK = np.dtype([('k', '<i4'), ('a', '<i4'), ('air', '<i4'), ('cmd', 'u1', MAXK), ('s0', '<u2', MAXK), ('mul', '<u2', MAXK)])
 print(f"g3_search: {props['name'].decode()}, k {a.k}, alphabet {A}, {len(slots)} slots, box {dims}, launches of {CHUNK} "
       f"({GRID} x {a.block}), regs {kern.num_regs}, local {kern.local_size_bytes} B, compile {t_compile:.1f} s", file=sys.stderr)
@@ -236,6 +241,7 @@ def run_draw(draw):
             if r == 'works': merged.append(pos)
             elif r == 'refused': refused += 1
             else: hist[int(r)] += 1
+            if oc is not None: oc[pos] = -1 if r == 'works' else -3 if r == 'refused' else int(r)
         nhits += len(merged)
         merged.sort()
         for pos in merged:
@@ -247,6 +253,7 @@ def run_draw(draw):
                 d = d or digits((mul * pos + add) % SPACE)
                 if AIR in d: fewer.append((pos, d))
 
+    oc = np.empty(total, np.int16) if a.outcomes else None
     w = np.zeros(1, WALK)
     w['k'], w['a'], w['air'] = a.k, A, AIR
     w['cmd'][0, :a.k] = cmd_of
@@ -256,8 +263,10 @@ def run_draw(draw):
         w['s0'][0, :a.k] = digits((mul * base + add) % SPACE)
         d_cnt.fill(0)
         d_hist.fill(0)
-        kern((GRID,), (a.block,), (d_case, d_ground, cp.asarray(w.view(np.uint8)), np.int64(n), d_hist, d_cnt, d_hits, d_flagged))
+        kern((GRID,), (a.block,), (d_case, d_ground, cp.asarray(w.view(np.uint8)), np.int64(n), d_hist, d_cnt, d_hits, d_flagged,
+                                    d_outc if oc is not None else np.uint64(0)))
         if pending: settle(pending)
+        if oc is not None: oc[base:base + n] = d_outc[:n].get()
         nh, nf = (int(x) for x in d_cnt.get())
         hist += d_hist.get().astype(np.int64)
         raw = d_hits[:nh].get()
@@ -268,6 +277,7 @@ def run_draw(draw):
         redsim.send(draw, fpos)
         pending = (hpos.tolist(), air_pos, fpos)
     if pending: settle(pending)
+    if oc is not None: oc.tofile(os.path.join(a.outcomes, f'{a.k}_{draw}.bin'))
     slots_s = ','.join('[{},{},{}]'.format(*cmds[i][0]) for i in cmd_of)
     orig = [alpha.index(cmds[i][1]) for i in cmd_of]
     rec = {'k': a.k, 'draw': draw, 'shard': 0, 'shards': 1, 'seed': a.seed, 'alphabet': A, 'slots': json.loads(f'[{slots_s}]'),

@@ -8,7 +8,8 @@ legality: g3support.py), counted exactly. A flagged leaf's legal completions go 
 `probe --positions`, as the affine walk's flagged candidates do, up to --max-expand per leaf (beyond it the
 draw stops with an error: nothing is dropped or guessed).
 
-Per draw: {"fewer": ...} lines for the hit patterns whose completion with the most air removes a block,
+Per draw: {"fewer": ...} lines for the listed hit patterns (--keep-hits) whose completion with the most air
+removes a block,
 then the draw's line: redsim's tree line (walk, k, draw, seed, alphabet, slots, original, space,
 support, complete, covered, filtered, hits, refused, hit_patterns, hit_list, hit_counts, fail_tick,
 simulated, leaves, branches, fewer_skipped, seconds, verdict_hash with --verdict-hash), plus nodes,
@@ -54,6 +55,7 @@ class DrawResult:
         self.nodes = self.leaves = self.branches = self.frames = self.covered = self.filtered = self.flagged = self.vhash = 0
         self.hist = []
         self.out = []
+        self.complete = True
 
 
 def parse_twin(text, a):
@@ -160,7 +162,7 @@ def main(a, out):
     A = len(pc.alpha)
     if A ** a.k >= 1 << 64: raise SystemExit(f'tree walk: |alphabet|^k = {A}^{a.k} is past 64 bits')
     if a.budget is not None: raise SystemExit('the tree walk takes no --budget: a draw is one unit')
-    table = g3support.load_table(a.support, A) if a.support else None
+    table = g3support.load_table(a.support) if a.support else None
     if a.backend == 'twin': backend = Twin(a, a.case_g3)
     else:
         import g3_tree_gpu
@@ -179,7 +181,7 @@ def main(a, out):
         packed = []
         for d in group:
             dr = Draw(pc, a.k, d, a.seed, a.every)
-            sup = g3support.Support(table, dr.cmd_of, A)
+            sup = g3support.Support(table, dr.cmd_of, A, (a.k, a.seed, d), [pc.cmds[i][0] for i in dr.cmd_of])
             meta[d] = (dr, sup)
             packed.append((d, sup.pack(case, dr.cmd_of)))
         results = backend.run(packed)
@@ -229,7 +231,7 @@ def finish(a, pc, dr, sup, r, redsim, nrows, out, started):
                 if a.verdict_hash: vh = (vh + vhash(idx, int(ans))) & M64
     fewer, skipped = [], 0
     original = [pc.alpha.index(pc.cmds[i][1]) for i in dr.cmd_of]
-    for h in hit_list:
+    for h in hit_list[:a.keep_hits]:
         full = most_air(sup, h.letters, h.doms, pc.air, original)
         if full is None:
             skipped += 1
@@ -242,14 +244,14 @@ def finish(a, pc, dr, sup, r, redsim, nrows, out, started):
     for f in fewer: print(json.dumps(f, separators=(',', ':')), file=out)
     rec = {'walk': 'tree', 'k': a.k, 'draw': dr.draw, 'seed': a.seed, 'alphabet': A,
            'slots': [list(pc.cmds[i][0]) for i in dr.cmd_of], 'original': original, 'space': dr.space,
-           'support': a.support is not None, 'complete': True, 'covered': covered, 'filtered': r.filtered, 'hits': hits,
+           'support': a.support is not None, 'complete': r.complete, 'covered': covered, 'filtered': r.filtered, 'hits': hits,
            'refused': refused, 'hit_patterns': len(hit_list),
            'hit_list': [h.letters for h in hit_list[:a.keep_hits]], 'hit_counts': [h.count for h in hit_list[:a.keep_hits]],
            'fail_tick': hist, 'simulated': r.frames, 'leaves': r.leaves, 'branches': r.branches, 'fewer_skipped': skipped}
     if not a.no_seconds: rec['seconds'] = round(time.time() - started, 3)
     if a.verdict_hash: rec['verdict_hash'] = vh
     rec.update({'nodes': r.nodes, 'backend': 'g3-' + a.backend, 'to_redsim': to_redsim})
-    if covered + r.filtered + refused != dr.space:
+    if r.complete and covered + r.filtered + refused != dr.space:
         raise SystemExit(f'draw {dr.draw}: covered {covered} + filtered {r.filtered} + refused {refused} is not the space {dr.space}')
     return json.dumps(rec, separators=(',', ':'))
 

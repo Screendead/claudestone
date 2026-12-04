@@ -1,14 +1,13 @@
-"""Support legality for the tree walk, per draw, as redsim's probe has it (probe --walk tree): every block
-with a canSurvive survives where the build puts it, judged on the whole placed build. A draw's holes get a
-domain each (the letters the fixed blocks allow, its own survival on them and theirs on it) and pair
-constraints (the block in hole `dep` survives only on some letters of hole `sup`).
-
-The case-level table says, for each build command and each state it may hold (its own; every letter, for a
-slot), whether the block survives in the original build and which slot, if any, its survival reads, with
-the letters of that slot it survives on. `load_table` reads it as redsim writes it; without one there is no
-filtering (every letter legal).
+"""Support legality for the tree walk, per draw, as redsim's probe has it (probe --walk tree, the rule in
+docs/research/door_compose.md): every block with a canSurvive survives where the build puts it, judged on
+the whole placed build. A draw's holes get a domain each (the letters the fixed blocks allow: its own
+survival on them and theirs on it) and pair constraints (the block in hole `dep` survives only on some
+letters of hole `sup`). The constraints are redsim's own, read from `probe CASE --k K --draws D
+--support-table`; without a table there is no filtering (every letter legal).
 
 Also the C struct g3_draw of g3_tree.h, packed for the twin and the kernel."""
+import json
+
 import numpy as np
 
 MAXK, MAXALPHA, MAXPAIR = 16, 96, 32
@@ -27,46 +26,31 @@ def bits(mask):
     return [(mask >> (32 * w)) & 0xFFFFFFFF for w in range(DW)]
 
 
-class Table:
-    """entry[(cmd, letter)] for slots and entry[(cmd, None)] for every command's own state:
-    (survives in the original build, slot command its survival reads or None, letters of that slot it
-    survives on as an int mask)."""
-    def __init__(self, nalpha, entry):
-        self.nalpha, self.entry = nalpha, entry
-
-
-def load_table(path, nalpha):
-    """Lines `own CMD OK READ MASK` and `letter CMD LETTER OK READ MASK` (READ -1: no slot; MASK hex)."""
-    entry = {}
+def load_table(path):
+    """probe --support-table's lines: {(k, seed, draw): {'slots', 'unary', 'pairs'}}."""
+    t = {}
     for line in open(path):
-        w = line.split()
-        if not w or w[0].startswith('#'): continue
-        if w[0] == 'own': entry[(int(w[1]), None)] = (w[2] == '1', None if w[3] == '-1' else int(w[3]), int(w[4], 16))
-        elif w[0] == 'letter': entry[(int(w[1]), int(w[2]))] = (w[3] == '1', None if w[4] == '-1' else int(w[4]), int(w[5], 16))
-        else: raise SystemExit(f'support table: {line.strip()}')
-    return Table(nalpha, entry)
+        if not line.strip(): continue
+        r = json.loads(line)['support']
+        t[(r['k'], r['seed'], r['draw'])] = r
+    return t
 
 
 class Support:
-    """A draw's constraints: unary[h] (int masks) and pairs [(dep, sup, ok rows per dep letter)]."""
-    def __init__(self, table, cmd_of, nalpha):
+    """A draw's constraints: unary[h] (int masks) and pairs {(dep, sup): ok rows per dep letter}."""
+    def __init__(self, table, cmd_of, nalpha, key=None, slots=None):
         self.a, self.k = nalpha, len(cmd_of)
         full = (1 << nalpha) - 1
         self.unary = [full] * self.k
         self.pairs = {}
         if table is None: return
-        hole = {c: h for h, c in enumerate(cmd_of)}
-        for h, c in enumerate(cmd_of):
-            for l in range(nalpha):
-                ok, rd, row = table.entry[(c, l)]
-                if rd in hole:
-                    self.pairs.setdefault((h, hole[rd]), [full] * nalpha)[l] = row
-                elif not ok:
-                    self.unary[h] &= ~(1 << l)
-        for (c, l), (ok, rd, row) in table.entry.items():
-            if l is None and c not in hole and rd in hole:
-                self.unary[hole[rd]] &= row
-        self.pairs = {p: r for p, r in self.pairs.items() if any(x != full for x in r)}
+        if key not in table: raise SystemExit(f'support table: no line for (k, seed, draw) {key}')
+        r = table[key]
+        if slots is not None and [list(x) for x in slots] != r['slots']: raise SystemExit(f'support table: draw {key} has other slots')
+        self.unary = [int(u, 16) & full for u in r['unary']]
+        for p in r['pairs']:
+            if (p['dep'], p['sup']) in self.pairs: raise SystemExit('support table: a pair twice')
+            self.pairs[(p['dep'], p['sup'])] = [int(x, 16) & full for x in p['ok']]
 
     def domain(self, letters, h):
         """Pending hole h's letters given the holes with letters (-1: pending)."""

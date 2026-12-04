@@ -244,7 +244,6 @@ static void tree_leaf(const char *what, unsigned long long n, const g3_meta *m, 
 static void tree_node(g3_level *L, const g3_snap *snap, g3_meta m, const g3_draw *D, int h, int a, tstats *st) {
   if (h >= 0) g3_assign(&m, D, h, a);
   unsigned long long n = g3_count(&m, D);
-  if (!n) return;
   g3_snap_load(L, snap, GROUND);
   if (h >= 0) g3_place_letter(L, &CASE, D, h, a);
   int row = -1, hole = -1, fr = 0, f0 = L->frame;
@@ -261,10 +260,10 @@ static void tree_node(g3_level *L, const g3_snap *snap, g3_meta m, const g3_draw
   if (r == G3_PASS) {
     st->covered += n;
     if (HASH) st->vhash += g3_leaf_hash(&m, D, G3_VPASS);
-    tree_leaf("hit", n, &m, D, st);
+    if (n) tree_leaf("hit", n, &m, D, st);
     return;
   }
-  if (r == G3_FLAGGED) { st->flagged += n; tree_leaf("flag", n, &m, D, st); return; }
+  if (r == G3_FLAGGED) { st->flagged += n; if (n) tree_leaf("flag", n, &m, D, st); return; }
   if (hole < 0 || m.let[hole] != G3_NOLET) die("tree: touched a cell that is not a pending hole");
   g3_snap_load(L, snap, GROUND);
   if (h >= 0) g3_place_letter(L, &CASE, D, h, a);
@@ -274,7 +273,7 @@ static void tree_node(g3_level *L, const g3_snap *snap, g3_meta m, const g3_draw
   g3_snap *child = malloc(sizeof *child);
   if (!g3_snap_save(L, child)) {  // more cells written than a snapshot holds: redsim takes the node
     st->flagged += n;
-    tree_leaf("flag", n, &m, D, st);
+    if (n) tree_leaf("flag", n, &m, D, st);
   } else {
     for (int b = 0; b < CASE.nalpha; b++) if (g3_has(m.dom[hole], b)) tree_node(L, child, m, D, hole, b, st);
   }
