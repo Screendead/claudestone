@@ -15,6 +15,9 @@
 #include <string.h>
 #include <time.h>
 #include "g3.h"
+#ifdef G3_TREE
+#include "g3_tree.h"
+#endif
 
 static g3_case CASE;
 static unsigned short *GROUND;
@@ -196,6 +199,163 @@ static void props(void) {
   }
 }
 
+#ifdef G3_TREE
+// ---- the tree walk (g3_tree.h) ------------------------------------------------------------------------
+// tree CASE DRAWS [THREADS] [hash]: DRAWS is g3_search.py's binary file, per draw an int32 draw number
+// and the g3_draw struct. Per draw: a header line, the doorway-row histogram of the legal candidates that
+// fail, then one line per hit and per flagged leaf in the walk's canonical order (by the letters along
+// its path), then "end".
+static int NDRAW, *DRAWNO, HASH;
+static g3_draw *DRAWS;
+static void load_draws(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f) die("draws file");
+  int cap = 64, d;
+  DRAWS = malloc(cap * sizeof *DRAWS);
+  DRAWNO = malloc(cap * sizeof *DRAWNO);
+  while (fread(&d, 4, 1, f) == 1) {
+    if (NDRAW == cap) { cap *= 2; DRAWS = realloc(DRAWS, cap * sizeof *DRAWS); DRAWNO = realloc(DRAWNO, cap * sizeof *DRAWNO); }
+    if (fread(&DRAWS[NDRAW], sizeof *DRAWS, 1, f) != 1) die("draws file: short record (g3_draw's layout differs?)");
+    if (DRAWS[NDRAW].nalpha != CASE.nalpha || DRAWS[NDRAW].k > G3_MAXK || DRAWS[NDRAW].npair > G3_MAXPAIR) die("draws file: not this case");
+    DRAWNO[NDRAW++] = d;
+  }
+  fclose(f);
+}
+static void tree_check_case(void) {
+  for (int a = 0; a < CASE.nalpha; a++) if (CASE.alpha[a] == G3_UNSUPPORTED) die("tree: a letter G3 has no code for would be covered unrun; refused");
+  for (int i = 0; i < CASE.ncmd; i++)
+    for (int j = 0; j < i; j++) if (CASE.cmd_cell[i] == CASE.cmd_cell[j]) die("tree: two build commands set one cell");
+}
+
+typedef struct {
+  unsigned long long covered, filtered, flagged, nodes, leaves, branches, frames, vhash, hist[G3_MAXFRAMES];
+  char *buf;
+  size_t len;
+  FILE *out;
+} tstats;
+static void tree_leaf(const char *what, unsigned long long n, const g3_meta *m, const g3_draw *D, tstats *st) {
+  fprintf(st->out, "%s %llu", what, n);
+  for (int j = 0; j < D->k; j++) fprintf(st->out, " %d", m->let[j] == G3_NOLET ? -1 : m->let[j]);
+  for (int j = 0; j < D->k; j++)
+    for (int w = 0; w < G3_DW; w++) fprintf(st->out, " %x", m->let[j] == G3_NOLET ? m->dom[j][w] : 0);
+  fprintf(st->out, "\n");
+}
+// One node: from `snap`, hole h (none: -1) given letter a. Children in letter order: the canonical order.
+static void tree_node(g3_level *L, const g3_level *snap, g3_meta m, const g3_draw *D, int h, int a, tstats *st) {
+  if (h >= 0) g3_assign(&m, D, h, a);
+  unsigned long long n = g3_count(&m, D);
+  if (!n) return;
+  *L = *snap;
+  if (h >= 0) g3_place_letter(L, &CASE, D, h, a);
+  int row = -1, hole = -1, fr = 0, f0 = L->frame;
+  int r = g3_node_run(L, &CASE, D, -1, &row, &hole, &fr);
+  st->nodes++;
+  st->frames += (unsigned long long)(L->frame - f0);
+  if (r != G3_BRANCH) st->leaves++;
+  else st->branches++;
+  if (r == G3_FAIL) {
+    st->hist[row] += n; st->covered += n;
+    if (HASH) st->vhash += g3_leaf_hash(&m, D, (unsigned long long)row);
+    return;
+  }
+  if (r == G3_PASS) {
+    st->covered += n;
+    if (HASH) st->vhash += g3_leaf_hash(&m, D, G3_VPASS);
+    tree_leaf("hit", n, &m, D, st);
+    return;
+  }
+  if (r == G3_FLAGGED) { st->flagged += n; tree_leaf("flag", n, &m, D, st); return; }
+  if (hole < 0 || m.let[hole] != G3_NOLET) die("tree: touched a cell that is not a pending hole");
+  g3_level *child = malloc(sizeof *child);
+  *child = *snap;
+  if (h >= 0) g3_place_letter(child, &CASE, D, h, a);
+  int r2 = g3_node_run(child, &CASE, D, fr, &row, &hole, &fr);
+  if (r2 != G3_STOPPED || child->flags) die("tree: the rerun to the branching frame did not stop clean");
+  st->frames += (unsigned long long)fr;
+  for (int b = 0; b < CASE.nalpha; b++) if (g3_has(m.dom[hole], b)) tree_node(L, child, m, D, hole, b, st);
+  free(child);
+}
+typedef struct { int next; pthread_mutex_t mu; tstats *st; } tjob;
+static tjob TJOB;
+static void *tree_worker(void *arg) {
+  (void)arg;
+  g3_level *L = new_level(), *root = new_level();
+  for (;;) {
+    pthread_mutex_lock(&TJOB.mu);
+    int i = TJOB.next++;
+    pthread_mutex_unlock(&TJOB.mu);
+    if (i >= NDRAW) break;
+    tstats *st = &TJOB.st[i];
+    const g3_draw *D = &DRAWS[i];
+    st->out = open_memstream(&st->buf, &st->len);
+    unsigned char pend[G3_MAXK];
+    for (int j = 0; j < D->k; j++) pend[j] = G3_NOLET;
+    g3_begin_holes(root, &CASE, GROUND, D, pend);
+    g3_meta m;
+    g3_meta_root(&m, D);
+    unsigned long long space = 1;
+    for (int j = 0; j < D->k; j++) space *= (unsigned long long)CASE.nalpha;
+    st->filtered = space - g3_count(&m, D);
+    tree_node(L, root, m, D, -1, -1, st);
+    fclose(st->out);
+  }
+  free(L); free(root);
+  return 0;
+}
+static void tree_main(int argc, char **argv) {
+  if (argc < 4) die("tree CASE DRAWS [THREADS] [hash]");
+  load_case(argv[2]);
+  load_draws(argv[3]);
+  reference();
+  tree_check_case();
+  int threads = argc > 4 ? atoi(argv[4]) : 1;
+  HASH = argc > 5 && !strcmp(argv[5], "hash");
+  TJOB.next = 0;
+  pthread_mutex_init(&TJOB.mu, 0);
+  TJOB.st = calloc(NDRAW, sizeof *TJOB.st);
+  double t0 = now();
+  pthread_t th[256];
+  for (int t = 0; t < threads; t++) pthread_create(&th[t], 0, tree_worker, 0);
+  for (int t = 0; t < threads; t++) pthread_join(th[t], 0);
+  double dt = now() - t0;
+  unsigned long long cov = 0, nodes = 0;
+  for (int i = 0; i < NDRAW; i++) {
+    tstats *st = &TJOB.st[i];
+    printf("draw %d nodes %llu leaves %llu branches %llu frames %llu covered %llu filtered %llu flagged %llu vhash %llu\nhist", DRAWNO[i],
+           st->nodes, st->leaves, st->branches, st->frames, st->covered, st->filtered, st->flagged, st->vhash);
+    for (int r = 0; r < CASE.nrows; r++) printf(" %llu", st->hist[r]);
+    printf("\n");
+    fwrite(st->buf, 1, st->len, stdout);
+    printf("end\n");
+    cov += st->covered;
+    nodes += st->nodes;
+  }
+  fprintf(stderr, "tree: %d draws, %llu nodes, %llu covered in %.3f s on %d threads: %.4g covered/s\n", NDRAW, nodes, cov, dt, threads, cov / dt);
+}
+// meta CASE DRAWS N SEED [OUT]: the metamorphic gate (g3_meta_test), test t on draw t mod the draws.
+static void meta_main(int argc, char **argv) {
+  if (argc < 6) die("meta CASE DRAWS N SEED [OUT]");
+  load_case(argv[2]);
+  load_draws(argv[3]);
+  reference();
+  long n = atol(argv[4]);
+  unsigned long long seed = strtoull(argv[5], 0, 0);
+  g3_mres *res = malloc(n * sizeof *res);
+  g3_level *L = new_level();
+  long touched = 0, verdicts = 0, diffs = 0, bad = 0;
+  double t0 = now();
+  for (long t = 0; t < n; t++) {
+    g3_meta_test(L, &CASE, GROUND, &DRAWS[t % NDRAW], g3_mix(seed ^ (unsigned long long)t * G3_GOLDEN), &res[t]);
+    if (res[t].outcome == -3) touched++;
+    else { verdicts++; diffs += res[t].diffs; bad += res[t].diffs > 0; }
+  }
+  double dt = now() - t0;
+  if (argc > 6) { FILE *o = fopen(argv[6], "wb"); fwrite(res, sizeof *res, n, o); fclose(o); }
+  printf("meta: %ld tests, %ld touched a pending hole, %ld verdicts with pending holes, %ld completions differ (%ld tests), %.1f s\n",
+         n, touched, verdicts, diffs, bad, dt);
+}
+#endif
+
 int main(int argc, char **argv) {
   if (argc < 2) die("usage: g3_twin {props | probe | verify | bench | judge} ...");
   if (!strcmp(argv[1], "props")) { props(); return 0; }
@@ -228,6 +388,11 @@ int main(int argc, char **argv) {
     else fprintf(stderr, "%s: %ld frames\n", argv[3], nf);
     return 0;
   }
+#ifdef G3_TREE
+  if (!strcmp(argv[1], "sizes")) { printf("g3_draw %zu\n", sizeof(g3_draw)); return 0; }
+  if (!strcmp(argv[1], "tree")) { tree_main(argc, argv); return 0; }
+  if (!strcmp(argv[1], "meta")) { meta_main(argc, argv); return 0; }
+#endif
   if (argc < 4) die("CASE CANDS");
   load_case(argv[2]);
   load_cands(argv[3]);

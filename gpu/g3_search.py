@@ -16,8 +16,6 @@ walk's index at base, which is probe's (mul * pos + add) mod space."""
 import sys; sys.stdout.reconfigure(line_buffering=True)
 import argparse, json, subprocess, time
 import numpy as np
-import cudaenv  # noqa: F401
-import cupy as cp
 import g3case
 from g3case import load_case
 
@@ -40,10 +38,29 @@ ap.add_argument('--block', type=int, default=512)
 ap.add_argument('--blocks-per-sm', type=int, default=16)
 ap.add_argument('--chunk', type=int, default=0)
 ap.add_argument('--cflags', default='', help="extra -D for g3.h as one --cflags=... word, e.g. --cflags=-DG3_MAXST=8 (forces flags, for the proof)")
+ap.add_argument('--walk', choices=['affine', 'tree'], default='affine',
+                help='tree: the exact pruned tree walk (g3_tree_search.py); affine: probe\'s walk, draw for draw')
+ap.add_argument('--backend', choices=['gpu', 'twin'], default='gpu', help='tree walk: the 3090, or the CPU twin')
+ap.add_argument('--twin', default='./g3_tree', help='tree walk on the twin: g3_twin.c built with -DG3_TREE -DG3_MAXK=16')
+ap.add_argument('--twin-threads', type=int, default=1)
+ap.add_argument('--twin-batch', type=int, default=64, help='draws per twin process')
+ap.add_argument('--support', help="tree walk: redsim's support table for the case (g3support.py); none: every letter legal")
+ap.add_argument('--verdict-hash', action='store_true', help="tree walk: probe's verdict hash over the legal candidates")
+ap.add_argument('--no-seconds', action='store_true', help='tree walk: leave out seconds (kernel = twin by cmp)')
+ap.add_argument('--max-expand', type=int, default=1000000, help="tree walk: a flagged leaf's completions sent to redsim, at most")
+ap.add_argument('--records', type=int, default=16384, help='tree walk on the GPU: snapshots per depth')
+ap.add_argument('--batch', type=int, default=0, help='tree walk on the GPU: nodes per launch (0: one per resident thread)')
 a = ap.parse_args()
 if not 1 <= a.k <= MAXK: raise SystemExit(f'--k 1..{MAXK}')
 out = open(a.out, 'a') if a.out else sys.stdout
 t_start = time.time()
+if a.walk == 'tree':
+    import g3_tree_search
+    a.t_start = t_start
+    g3_tree_search.main(a, out)
+    sys.exit(0)
+import cudaenv  # noqa: F401
+import cupy as cp
 
 
 # ---- the probe case as probe.rs reads it: build commands, slots, alphabet --------------------------
