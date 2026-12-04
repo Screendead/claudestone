@@ -11,6 +11,8 @@ for sc in refill static; do for lv in local global; do
   echo "== kernel = twin: $sc $lv"
   python3 g3_gpu.py verify case.g3 cands.txt gpu.bin --sched $sc --level $lv --block 128 --blocks-per-sm 8 && cmp gpu.bin twin.bin && echo "cmp $sc $lv: identical"
 done; done
+echo "== kernel = twin: the defaults"
+python3 g3_gpu.py verify case.g3 cands.txt gpu.bin && cmp gpu.bin twin.bin && echo "cmp defaults: identical"
 echo '== bench'
 python3 g3_gpu.py bench case.g3 cands.txt --reps 2 --sched refill,static --level local,global --block 64,128,256 --blocks-per-sm 4,8
 python3 g3_gpu.py bench case.g3 cands.txt --reps 2 --sched static --level local --block 128,256,512 --blocks-per-sm 4,6,8,12,16
