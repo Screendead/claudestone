@@ -14,4 +14,4 @@ jobs:
       - run: pip install -e .
       - run: python -m scripts.lint
       - run: python -m scripts.index --tracked && git diff --exit-code library/INDEX.md
-      - run: pytest -q tests/test_generated.py tests/test_devices.py tests/test_traits.py tests/test_spec_offline.py
+      - run: pytest -q tests/test_generated.py tests/test_devices.py tests/test_traits.py tests/test_spec_offline.py tests/test_volunteer.py

@@ -1,0 +1,25 @@
+{
+ "unit": "door3_k2",
+ "binary": "probe",
+ "cases": {
+  "cases/door_3x3_plane.case": "41c6ba79320c1c393cd5f4083896423a2c634b90854eee9868faf7135d237c67"
+ },
+ "chunks": [
+  {
+   "case": "cases/door_3x3_plane.case",
+   "args": [
+    "--k",
+    "2",
+    "--draws",
+    "2",
+    "--threads",
+    "1",
+    "--keep-hits",
+    "1000000000"
+   ]
+  }
+ ],
+ "source": {
+  "kind": "spec"
+ }
+}

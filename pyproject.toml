@@ -10,7 +10,6 @@ dependencies = ["pyyaml", "pytest"]
 render = ["pillow", "matplotlib", "numpy"]   # scripts.render, scripts.timing --png
 search = ["python-sat", "numpy"]             # scripts.synth_solve, gpu/ CPU twins
 parallel = ["pytest-xdist"]                  # pytest -n N
-kit = ["ziglang", "cargo-zigbuild"]          # scripts.volunteer kit: the Windows build
 
 [build-system]
 requires = ["setuptools>=77"]

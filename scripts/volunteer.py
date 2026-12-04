@@ -1,31 +1,35 @@
-"""The volunteer kit (docs/research/gpu_full_repertoire.md section 6): build it, make batches of units, read results.
+"""The volunteer kit (docs/research/gpu_full_repertoire.md section 6): batches of units, the selftest, results.
 
-  python -m scripts.volunteer kit [--out dist] [--host]
-      dist/claudestone-volunteer-<rev>.zip: tools/volunteer/worker.py and README, Windows builds of redsim's
-      compose and probe, and a selftest whose expected outputs come from this machine's build (--host also
-      ships this machine's binaries, to try the kit here)
+Volunteers clone the repo and run tools/volunteer/worker.py, which builds redsim's compose and probe with cargo.
+
   python -m scripts.volunteer sweep BATCH --areas LO HI [--door 2x2] [--nodes 60] [--fan 10] [--max-sims 2e6]
-      every box of `scripts.compose sweep`, one unit a case (compose --free --plan, one thread)
+      every box of `scripts.compose sweep`, one unit a case (compose --free --plan, one thread), as files
   python -m scripts.volunteer probe BATCH SPEC... --k K --draws D [--first D0] [--budget B] [--shards S]
-      refills of library doors on the probe: a unit a (spec, k, draw), a piece a shard
+      refills of library doors on the probe: a unit a (spec, k, draw), a piece a shard (private, as files)
   python -m scripts.volunteer refill BATCH SPEC... --k K --draws D [--nodes N] [--max-sims N]
-      refills of library doors on compose --refill --plan: a unit a (spec, k, draw)
-  python -m scripts.volunteer split BATCH [--parts 2 | --sample N [--seed S]]
-      sub-batches to send, each a folder and a zip beside BATCH (ingest reads their results against BATCH)
+      refills of library doors on compose --refill --plan: a unit a (spec, k, draw) (private, as files)
+  python -m scripts.volunteer publish BATCH
+      a sweep batch (cases made from scratch only) into tools/volunteer/batches/BATCH: parameters and one
+      compressed file of cases, for volunteers to git pull
+  python -m scripts.volunteer selftest-record
+      run the selftest on this machine's build and write tools/volunteer/selftest/expected.json (after a raise of
+      redsim/SEARCH_REVISION; redsim must be committed)
   python -m scripts.volunteer ingest RESULTS BATCH [--sample 0.01] [--where desktop|local] [--jobs N]
-      RESULTS (a results zip or folder) against our copy of BATCH: every file's unit and binary, a sample of
-      units re-run here or on the desktop and compared line for line; every hit re-run on redsim and written as a
-      spec whose SimRig-runnable tests are run (probe hits: all on probe --eval, the first --max-specs as specs)
+      RESULTS (a results paste, zip or folder) against our copy of BATCH: every unit's hash, a sample of units
+      re-run here or on the desktop with our build and compared line for line; every hit re-run on redsim and
+      written as a spec whose SimRig-runnable tests are run (probe hits: all on probe --eval, the first
+      --max-specs as specs)
 
-A unit is a pure function of (binary, case files, arguments): no time limits, one thread, so any unit can be
-re-run anywhere and must print the same lines (less "seconds"). Batches live outside git
+A unit is a pure function of (search revision, case files, arguments): no time limits, one thread, so any unit can
+be re-run anywhere and must print the same lines (less "seconds"). Batches as files live outside git
 (REDSTONE_VOLUNTEER_UNITS, default ~/development/redstone-ai-tools/volunteer/units): units on record doors stay
-private.
+private and are never published.
 """
 import argparse
 import functools
 import hashlib
 import json
+import lzma
 import os
 import random
 import shutil
@@ -37,27 +41,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-KIT_SRC = REPO / "tools" / "volunteer"
 REDSIM = REPO / "redsim"
 UNITS_HOME = Path(os.environ.get("REDSTONE_VOLUNTEER_UNITS", Path.home() / "development/redstone-ai-tools/volunteer/units"))
-FORMAT = 1
-BINS = ("compose", "probe")
-TARGETS = {
-    "windows-x86_64": ("x86_64-pc-windows-gnu", ".exe"),
-    "linux-x86_64": ("x86_64-unknown-linux-musl", ""),
-}
-# Windows gives the main thread 1 MB of stack, macOS and Linux 8 MB; a deep run that fits here must fit there.
-WINDOWS_FLAGS = "-C link-arg=-Wl,--stack,8388608"
+FORMAT = 2
+LINUX = "x86_64-unknown-linux-musl"
+
+sys.path.insert(0, str(REPO / "tools" / "volunteer"))
+import worker  # noqa: E402
 
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def host_key() -> str:
-    sys.path.insert(0, str(KIT_SRC))
-    import worker
-    return worker.platform_key()
 
 
 def redsim_tree() -> str:
@@ -65,52 +59,21 @@ def redsim_tree() -> str:
 
 
 def redsim_dirty() -> bool:
-    return bool(subprocess.check_output(["git", "status", "--porcelain", "--", "redsim/src", "redsim/Cargo.toml"],
-                                        cwd=REPO, text=True).strip())
+    return worker.checkout()["dirty"]
 
 
 @functools.cache
-def build(platform: str) -> dict[str, Path]:
-    """compose and probe for one platform, paths of this checkout taken out of the binaries."""
-    remap = f"--remap-path-prefix={REDSIM}=redsim --remap-path-prefix={Path.home()}=~"
-    env = dict(os.environ)
-    if platform == host_key():
-        env["RUSTFLAGS"] = remap
-        cmd = ["cargo", "build", "--release", "--target-dir", "target/kit-host"]
-        out = REDSIM / "target/kit-host/release"
-        ext = ".exe" if platform.startswith("windows") else ""
-    else:
-        triple, ext = TARGETS[platform]
-        var = "CARGO_TARGET_" + triple.upper().replace("-", "_") + "_RUSTFLAGS"
-        env[var] = remap + (" " + WINDOWS_FLAGS if platform.startswith("windows") else "")
-        if platform.startswith("windows"):
-            env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env['PATH']}"
-            cmd = ["cargo", "zigbuild", "--release", "--target", triple]
-        else:
-            cmd = ["cargo", "build", "--release", "--target", triple]
-        out = REDSIM / "target" / triple / "release"
-    for b in BINS:
-        cmd += ["--bin", b]
-    if subprocess.run(cmd, cwd=REDSIM, env=env).returncode:
-        raise SystemExit(f"build for {platform} failed" + (" (pip install -e '.[kit]' for cargo-zigbuild)" if "zigbuild" in cmd else ""))
-    return {b + ext: out / (b + ext) for b in BINS}
+def host_bins() -> dict[str, Path]:
+    return worker.cargo_build(quiet=True)
 
 
-def stage(dest: Path, platforms: list[str]) -> dict:
-    """A kit folder: worker, README, binaries, kit.json. Returns kit.json."""
-    (dest / "bin").mkdir(parents=True, exist_ok=True)
-    shutil.copy(KIT_SRC / "worker.py", dest / "worker.py")
-    shutil.copy(KIT_SRC / "README.md", dest / "README.md")
-    kit = {"kit": f"redsim-{redsim_tree()[:12]}", "redsim_tree": redsim_tree(), "binaries": {}}
-    for platform in platforms:
-        d = dest / "bin" / platform
-        d.mkdir(parents=True, exist_ok=True)
-        kit["binaries"][platform] = {}
-        for name, path in build(platform).items():
-            shutil.copy(path, d / name)
-            kit["binaries"][platform][name] = sha256(d / name)
-    (dest / "kit.json").write_text(json.dumps(kit, indent=1) + "\n")
-    return kit
+@functools.cache
+def linux_bins() -> dict[str, Path]:
+    """compose and probe for the desktop's containers (static musl; redsim/.cargo links them with rust-lld)."""
+    cmd = ["cargo", "build", "--release", "--locked", "--target", LINUX] + [x for b in worker.BINS for x in ("--bin", b)]
+    if subprocess.run(cmd, cwd=REDSIM, stdout=subprocess.DEVNULL).returncode:
+        raise SystemExit(f"build for {LINUX} failed")
+    return {b: REDSIM / "target" / LINUX / "release" / b for b in worker.BINS}
 
 
 # ---- units ----------------------------------------------------------------------------------------------------
@@ -123,7 +86,7 @@ def new_batch(path: str, description: str) -> Path:
     (path / "cases").mkdir(exist_ok=True)
     (path / "batch.json").write_text(json.dumps({
         "format": FORMAT, "batch": path.name, "made": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-        "redsim_tree": redsim_tree(), "description": description}, indent=1) + "\n")
+        "redsim_tree": redsim_tree(), "needs_revision": worker.revision(), "description": description}, indent=1) + "\n")
     return path
 
 
@@ -185,154 +148,129 @@ def cmd_refill(a):
     print(f"{batch}: {n} units")
 
 
+
+
 def resolve(batch: str) -> Path:
     p = Path(batch)
     return UNITS_HOME / p if not p.is_absolute() and len(p.parts) == 1 else p
 
 
-def cmd_split(a):
-    """Sub-batches to send: N parts that share the work out, or one random sample. Each is a folder and a zip."""
-    batch = resolve(a.batch)
-    info = json.loads((batch / "batch.json").read_text())
-    names = sorted(p.stem for p in (batch / "units").glob("*.json"))
-    if a.sample:
-        groups = {f"{batch.name}-sample{a.sample}": sorted(random.Random(a.seed).sample(names, a.sample))}
-    else:
-        groups = {f"{batch.name}-{chr(97 + i)}": names[i::a.parts] for i in range(a.parts)}
-    for name, units in groups.items():
-        sub = batch.parent / name
-        if sub.exists():
-            raise SystemExit(f"{sub} exists")
-        (sub / "units").mkdir(parents=True)
-        (sub / "batch.json").write_text(json.dumps(info | {"batch": name, "part_of": info["batch"]}, indent=1) + "\n")
-        for u in units:
-            shutil.copy(batch / "units" / f"{u}.json", sub / "units" / f"{u}.json")
-            for c in json.loads((batch / "units" / f"{u}.json").read_text())["cases"]:
-                (sub / c).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(batch / c, sub / c)
-        with zipfile.ZipFile(sub.with_suffix(".zip"), "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(sub.rglob("*")):
-                if f.is_file():
-                    z.write(f, f.relative_to(batch.parent).as_posix())
-        print(f"{sub.with_suffix('.zip')}: {len(units)} units ({sub.with_suffix('.zip').stat().st_size / 1e6:.1f} MB)")
+def load(batch: str) -> worker.Batch:
+    """A published batch (tools/volunteer/batches) or one as files (UNITS_HOME or a path)."""
+    if len(Path(batch).parts) == 1 and (worker.BATCHES / batch / "batch.json").exists():
+        return worker.load_public(batch)
+    return worker.load_folder(resolve(batch))
 
 
-# ---- the kit ----------------------------------------------------------------------------------------------------
-
-def selftest_batch(dest: Path) -> None:
-    """Known searches, fast, that cover both binaries, a found door, a cap and shards."""
-    b = dest / "selftest"
-    (b / "units").mkdir(parents=True)
-    (b / "cases").mkdir()
-    (b / "batch.json").write_text(json.dumps({"format": FORMAT, "batch": "selftest", "description": "known searches"}) + "\n")
-    subprocess.run([sys.executable, "-m", "scripts.compose", "box", "8", "3", "--door", "4,0,2,2", "--reader", "0,2",
-                    str(b / "cases/box8x3.case")], cwd=REPO, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run([sys.executable, "-m", "scripts.probe", "case", "door_3x3_plane", str(b / "cases/door_3x3_plane.case")],
-                   cwd=REPO, check=True, stdout=subprocess.DEVNULL)
-    plan = ["--free", "--plan", "--threads", "1", "--quiet"]
-    write_unit(b, "box8x3_found", "compose", [{"case": "cases/box8x3.case", "args": plan + ["--nodes", "25"]}], {"kind": "box"})
-    write_unit(b, "box8x3_capped", "compose", [{"case": "cases/box8x3.case", "args": plan + ["--nodes", "25", "--max-sims", "30000"]}],
-               {"kind": "box"})
-    probe = ["--k", "2", "--draws", "2", "--threads", "1", "--keep-hits", "1000000000"]
-    write_unit(b, "door3_k2", "probe", [{"case": "cases/door_3x3_plane.case", "args": probe}], {"kind": "spec"})
-    write_unit(b, "door3_k3_shards", "probe",
-               [{"case": "cases/door_3x3_plane.case", "args": ["--k", "3", "--first", "5", "--draws", "1", "--budget", "6000",
-                                                              "--threads", "1", "--keep-hits", "1000000000", "--shard", f"{s}/3"]}
-                for s in range(3)], {"kind": "spec"})
-
-
-def record_expected(kit_dir: Path) -> None:
-    """Run the selftest with this machine's build; its outputs become what every other build must print."""
-    sys.path.insert(0, str(KIT_SRC))
-    import worker
-    host = host_key()
-    bins = {n.removesuffix(".exe"): p for n, p in build(host).items()}
+def cmd_publish(a):
+    """A batch as files into the repo, as parameters and one compressed file of cases."""
+    src = worker.load_folder(resolve(a.batch))
+    dest = worker.BATCHES / src.name
+    if dest.exists():
+        raise SystemExit(f"{dest} exists: a published batch never changes; make a new one")
+    kinds = {u["source"]["kind"] for u in src.units}
+    if kinds != {"box"}:
+        raise SystemExit(f"{src.name} holds {sorted(kinds)} units: only cases made from scratch (box) go public; "
+                         "units on library or record doors stay private")
+    shapes = {(u["binary"], json.dumps(u["chunks"][0]["args"]), len(u["chunks"]), len(u["cases"])) for u in src.units}
+    if len(shapes) != 1 or next(iter(shapes))[2:] != (1, 1):
+        raise SystemExit(f"{src.name}: units differ in binary or arguments, or have several pieces; publish needs one shape")
+    binary, args = next(iter(shapes))[:2]
+    cases = {}
+    for u in src.units:
+        (path,) = u["cases"]
+        if path != f"cases/{u['unit']}.case":
+            raise SystemExit(f"{u['unit']}: case {path} is not named after the unit")
+        cases[u["unit"]] = (src.root / path).read_text()
+    dest.mkdir(parents=True)
+    blob = lzma.compress(json.dumps(cases, sort_keys=True, separators=(",", ":")).encode(), preset=9 | lzma.PRESET_EXTREME)
+    (dest / "cases.json.xz").write_bytes(blob)
+    info = {"format": FORMAT, "batch": src.name, "made": src.info.get("made"), "description": src.info["description"],
+            "needs_revision": worker.revision(), "binary": binary, "args": json.loads(args), "source": {"kind": "box"},
+            "cases": "cases.json.xz", "cases_sha256": hashlib.sha256(blob).hexdigest(), "units": len(cases)}
+    (dest / "batch.json").write_text(json.dumps(info, indent=1) + "\n")
     with tempfile.TemporaryDirectory() as d:
-        worker.KIT = kit_dir
-        r = worker.run_batch(kit_dir / "selftest", os.cpu_count() or 4, False, 1.0, results=Path(d), quiet=True, bins=bins)
+        pub = worker.load_public(src.name, root=Path(d))
+        mine = {u["unit"]: worker.unit_hash(u) for u in src.units}
+        if {u["unit"]: worker.unit_hash(u) for u in pub.units} != mine:
+            raise SystemExit(f"{dest}: the published units are not the batch's (remove it with trash)")
+    print(f"{dest}: {len(cases)} units, {len(blob) / 1e3:.0f} kB of cases, needs search revision {info['needs_revision']}")
+
+
+def cmd_selftest_record(a):
+    """The selftest run on this machine's build: what every volunteer's build must print."""
+    if redsim_dirty():
+        raise SystemExit("redsim/ has uncommitted changes: record from a committed tree")
+    path = worker.KIT / "selftest" / "expected.json"
+    rev = worker.revision()
+    build = {"revision": rev}
+    with tempfile.TemporaryDirectory() as d:
+        r = worker.run_batch(worker.load_folder(worker.KIT / "selftest"), host_bins(), build, os.cpu_count() or 4, False,
+                             1.0, Path(d), quiet=True)
         if r["failures"]:
             raise SystemExit(f"selftest failed on this machine: {r['failures']}")
-        expected = {}
+        units = {}
         for p in sorted(Path(d).glob("*.json")):
             got = json.loads(p.read_text())
-            expected[got["unit"]] = {"checksum": got["checksum"], "lines": [l for c in got["chunks"] for l in c["lines"]],
-                                     "hits": len(got["hits"])}
-    (kit_dir / "machine.txt").unlink(missing_ok=True)
-    (kit_dir / "selftest" / "expected.json").write_text(json.dumps(expected, indent=1) + "\n")
-    print("selftest recorded: " + ", ".join(f"{u} {e['checksum']} ({e['hits']} hits)" for u, e in expected.items()))
-
-
-def cmd_kit(a):
-    if redsim_dirty():
-        raise SystemExit("redsim/ has uncommitted changes: the kit names its source by the committed tree")
-    out = REPO / a.out
-    out.mkdir(exist_ok=True)
-    platforms = ["windows-x86_64"] + ([host_key()] if a.host and host_key() != "windows-x86_64" else [])
-    with tempfile.TemporaryDirectory() as d:
-        kit_dir = Path(d) / "claudestone-volunteer"
-        kit = stage(kit_dir, platforms)
-        selftest_batch(kit_dir)
-        record_expected(kit_dir)
-        name = f"claudestone-volunteer-{kit['kit'].removeprefix('redsim-')}{'-host' if a.host else ''}.zip"
-        zpath = out / name
-        with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(kit_dir.rglob("*")):
-                if f.is_file():
-                    z.write(f, f.relative_to(kit_dir.parent).as_posix())
-    print(f"{zpath} ({zpath.stat().st_size / 1e6:.1f} MB)")
+            units[got["unit"]] = {"checksum": got["checksum"], "lines": [l for c in got["chunks"] for l in c["lines"]],
+                                  "hits": len(got["hits"])}
+    old = json.loads(path.read_text()) if path.exists() else {}
+    if old.get("revision") == rev and old.get("units") != units:
+        raise SystemExit(f"this build prints other lines than the ones recorded for search revision {rev}: "
+                         "raise redsim/SEARCH_REVISION if the change is meant, else find what changed the output")
+    path.write_text(json.dumps({"revision": rev, "redsim_tree": redsim_tree(), "units": units}, indent=1) + "\n")
+    print("selftest recorded: " + ", ".join(f"{u} {e['checksum']} ({e['hits']} hits)" for u, e in units.items()))
 
 
 # ---- ingest -----------------------------------------------------------------------------------------------------
 
-def read_results(path: Path) -> dict[str, dict]:
-    out = {}
-    if path.suffix == ".zip":
+def read_results(path: Path) -> tuple[dict[str, dict], list[dict]]:
+    """Results by unit and failed pieces, from a paste, a zip or a folder."""
+    out, failed = {}, []
+    if path.is_dir():
+        docs = [json.loads(p.read_text()) for p in path.glob("*.json") if p.name != "selftest-report.json"]
+        failed = [json.loads(p.read_text()) for p in (path / "failed").glob("*.json")]
+    elif path.suffix == ".zip":
         with zipfile.ZipFile(path) as z:
-            for n in z.namelist():
-                if n.endswith(".json") and "/" not in n and n != "selftest-report.json":
-                    d = json.loads(z.read(n))
-                    out[d["unit"]] = d
+            docs = [json.loads(z.read(n)) for n in z.namelist()
+                    if n.endswith(".json") and "/" not in n and n != "selftest-report.json"]
+            failed = [json.loads(z.read(n)) for n in z.namelist() if n.startswith("failed/") and n.endswith(".json")]
     else:
-        for p in path.glob("*.json"):
-            if p.name != "selftest-report.json":
-                d = json.loads(p.read_text())
-                out[d["unit"]] = d
-    return out
+        data = worker.read_paste(path.read_text())
+        docs, failed = data["results"], data["failed"]
+    for d in docs:
+        out[d["unit"]] = d
+    return out, failed
 
 
-def failed_pieces(path: Path) -> list[dict]:
-    if path.suffix == ".zip":
-        with zipfile.ZipFile(path) as z:
-            return [json.loads(z.read(n)) for n in z.namelist() if n.startswith("failed/") and n.endswith(".json")]
-    return [json.loads(p.read_text()) for p in (path / "failed").glob("*.json")]
-
-
-def rerun(batch: Path, units: list[str], where: str, jobs: int) -> dict[str, dict]:
+def rerun(batch: worker.Batch, units: list[str], where: str, jobs: int) -> dict[str, dict]:
     """The units, re-run from our copy of the batch with our own build, here or on the desktop."""
-    platform = "linux-x86_64" if where == "desktop" else host_key()
+    chosen = [u for u in batch.units if u["unit"] in set(units)]
+    if where == "local":
+        with tempfile.TemporaryDirectory() as d:
+            worker.run_batch(batch, host_bins(), {"revision": worker.revision()}, jobs, False, 12.0, Path(d), chosen, quiet=True)
+            return read_results(Path(d))[0]
+    (REPO / "dist").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=REPO / "dist") as d:
-        kit_dir = Path(d) / "kit"
-        stage(kit_dir, [platform])
-        sub = kit_dir / "batch"
+        kit = Path(d)
+        shutil.copy(worker.KIT / "worker.py", kit / "worker.py")
+        (kit / "bin").mkdir()
+        for b, p in linux_bins().items():
+            shutil.copy(p, kit / "bin" / b)
+        sub = kit / "batch"
         (sub / "units").mkdir(parents=True)
-        shutil.copy(batch / "batch.json", sub / "batch.json")
-        for u in units:
-            spec = json.loads((batch / "units" / f"{u}.json").read_text())
-            shutil.copy(batch / "units" / f"{u}.json", sub / "units" / f"{u}.json")
-            for c in spec["cases"]:
+        (sub / "batch.json").write_text(json.dumps({"format": FORMAT, "batch": batch.name}) + "\n")
+        for u in chosen:
+            (sub / "units" / f"{u['unit']}.json").write_text(json.dumps(u) + "\n")
+            for c in u["cases"]:
                 (sub / c).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(batch / c, sub / c)
-        cmd = ["python3", "worker.py", "run", "batch", "--processes", str(jobs), "--skip-selftest"]
-        if where == "desktop":
-            cmd = [sys.executable, "-m", "scripts.remote_run", str(kit_dir), "--jobs", str(jobs), "--", *cmd]
-            cwd = REPO
-        else:
-            cmd[0] = sys.executable
-            cwd = kit_dir
-        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+                shutil.copy(batch.root / c, sub / c)
+        cmd = [sys.executable, "-m", "scripts.remote_run", str(kit), "--jobs", str(jobs), "--", "python3", "worker.py",
+               "run", "--units", "batch", "--bins", "bin", "--results", "results", "--processes", str(jobs)]
+        r = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True)
         if r.returncode:
             raise SystemExit(f"the re-run failed:\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
-        return read_results(sub / "results")
+        return read_results(kit / "results")[0]
 
 
 @functools.cache
@@ -340,7 +278,7 @@ def probe_alphabet(probe: Path, case: Path) -> list[str]:
     return subprocess.check_output([str(probe), str(case), "--alphabet"], text=True).split("\n")
 
 
-def prove_hit(batch: Path, unit: dict, hit: dict, n: int, out: Path, as_spec: bool = True) -> str:
+def prove_hit(root: Path, unit: dict, hit: dict, n: int, out: Path, as_spec: bool = True) -> str:
     """The hit as a spec, every test SimRig can run run on it. Returns one line for the report."""
     if not (REDSIM / "py" / "redsim.so").exists():
         raise SystemExit("SimRig needs redsim/py/redsim.so: build it as redsim/README.md says (cargo build --features python)")
@@ -356,14 +294,14 @@ def prove_hit(batch: Path, unit: dict, hit: dict, n: int, out: Path, as_spec: bo
     path = door_dir / f"{name}.redstone.yaml"
     if "eval" in hit:
         if src["kind"] == "box":
-            cmd = ["scripts.compose", "spec", str(batch / hit["case"]), hit["eval"], name]
+            cmd = ["scripts.compose", "spec", str(root / hit["case"]), hit["eval"], name]
         else:
             cmd = ["scripts.compose", "apply", src["spec"], hit["eval"], name]
     else:
-        probe = build(host_key())["probe" + (".exe" if os.name == "nt" else "")]
-        alphabet = probe_alphabet(probe, batch / hit["case"])
+        probe = host_bins()["probe"]
+        alphabet = probe_alphabet(probe, root / hit["case"])
         answer = ";".join(f"{x},{y},{z}={alphabet[s]}" for (x, y, z), s in zip(hit["slots"], hit["states"]))
-        works = subprocess.check_output([str(probe), str(batch / hit["case"]), "--eval", answer],
+        works = subprocess.check_output([str(probe), str(root / hit["case"]), "--eval", answer],
                                         text=True).strip()
         if works != "works":
             return f"{name}: probe --eval says '{works}'"
@@ -387,25 +325,37 @@ def prove_hit(batch: Path, unit: dict, hit: dict, n: int, out: Path, as_spec: bo
     return f"{path}: {'; '.join(verdicts)}"
 
 
+
+
 def cmd_ingest(a):
     results_path = Path(a.results)
-    batch = resolve(a.batch)
-    info = json.loads((batch / "batch.json").read_text())
-    results = read_results(results_path)
-    units = {p.stem: p for p in (batch / "units").glob("*.json")}
+    batch = load(a.batch)
+    results, failed = read_results(results_path)
+    units = {u["unit"]: u for u in batch.units}
     problems = []
     for u, r in results.items():
         if u not in units:
-            problems.append(f"{u}: not a unit of {info['batch']}")
-        elif r["unit_sha256"] != sha256(units[u]):
-            problems.append(f"{u}: ran a different unit file than ours")
-    kits = {r["kit"] for r in results.values()}
+            problems.append(f"{u}: not a unit of {batch.name}")
+        elif r["unit_sha256"] != worker.unit_hash(units[u]):
+            problems.append(f"{u}: ran a different unit than ours")
     machines = {}
     for r in results.values():
         machines.setdefault(r["machine"], []).append(r["unit"])
-    failed = failed_pieces(results_path)
-    print(f"{info['batch']}: {len(results)} of {len(units)} units returned from {len(machines)} machine(s), "
-          f"kits {', '.join(sorted(kits))}; {len(failed)} pieces failed")
+    print(f"{batch.name}: {len(results)} of {len(units)} units returned from {len(machines)} machine(s); "
+          f"{len(failed)} pieces failed")
+    # Volunteers build their own binaries, so binary hashes differ by design; the redsim they built is what counts.
+    builds = {}
+    for r in results.values():
+        rs = r.get("redsim") or {}
+        key = (rs.get("commit"), rs.get("tree"), rs.get("revision"), rs.get("dirty"), r["platform"], rs.get("rustc"))
+        builds[key] = builds.get(key, 0) + 1
+    for (commit, tree, rev, dirty, plat, rustc), n in sorted(builds.items(), key=str):
+        print(f"  {n} unit(s) from redsim {str(commit)[:12]} (tree {str(tree)[:12]}, revision {rev}{', DIRTY' if dirty else ''}) "
+              f"on {plat}, {rustc}")
+        if dirty:
+            problems.append(f"{n} unit(s) came from a build with local changes to redsim; hold them")
+        if rev is not None and rev < batch.needs:
+            problems.append(f"{n} unit(s) came from search revision {rev}; the batch needs {batch.needs}")
     for f in failed:
         print(f"  failed: {f['unit']} piece {f['chunk']}: {f['error'][:200]}")
     cpu = sum(r.get("cpu_seconds", 0) for r in results.values())
@@ -419,9 +369,11 @@ def cmd_ingest(a):
         sample += rng.sample(us, max(1, round(len(us) * a.sample))) if us else []
     if sample and a.sample > 0:
         tree = redsim_tree()
-        if any(r["kit"] != f"redsim-{tree[:12]}" for u, r in results.items() if u in sample) or redsim_dirty():
-            problems.append(f"the sample was not re-run: this checkout's redsim ({tree[:12]}, committed) is not the kit's; "
-                            "check out the kit's revision to verify")
+        theirs_trees = {(results[u].get("redsim") or {}).get("tree") for u in sample}
+        if theirs_trees != {tree} or redsim_dirty():
+            commits = sorted({str((results[u].get("redsim") or {}).get("commit")) for u in sample})
+            problems.append(f"the sample was not re-run: this checkout's redsim ({tree[:12]}, committed) is not the one they "
+                            f"built; re-run from a checkout of {', '.join(c[:12] for c in commits)}")
         else:
             print(f"  re-running {len(sample)} unit(s) {'on the desktop' if a.where == 'desktop' else 'here'}")
             ours = rerun(batch, sample, a.where, a.jobs)
@@ -439,14 +391,13 @@ def cmd_ingest(a):
 
     hits = [(u, h) for u, r in sorted(results.items()) if u in units for h in r["hits"]]
     print(f"  {len(hits)} hit(s)")
-    out = batch / "ingest"
+    out = UNITS_HOME / batch.name / "ingest"
     specs = 0
     for n, (u, h) in enumerate(hits):
-        unit = json.loads(units[u].read_text())
         # A probe draw can have hundreds of hits (equivalent refills); each is run on redsim, the first few also as specs.
         as_spec = "eval" in h or specs < a.max_specs
         specs += as_spec
-        print("    " + prove_hit(batch, unit, h, n, out, as_spec))
+        print("    " + prove_hit(batch.root, units[u], h, n, out, as_spec))
     for p in problems:
         print("  PROBLEM: " + p)
     return 1 if problems else 0
@@ -455,9 +406,6 @@ def cmd_ingest(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m scripts.volunteer")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    k = sub.add_parser("kit")
-    k.add_argument("--out", default="dist")
-    k.add_argument("--host", action="store_true", help="also ship this machine's binaries")
     s = sub.add_parser("sweep")
     s.add_argument("batch")
     s.add_argument("--areas", type=int, nargs=2, required=True)
@@ -479,11 +427,8 @@ def main(argv=None):
         else:
             p.add_argument("--nodes", type=int, default=60)
             p.add_argument("--max-sims", type=float, default=2e6)
-    sp = sub.add_parser("split")
-    sp.add_argument("batch")
-    sp.add_argument("--parts", type=int, default=2)
-    sp.add_argument("--sample", type=int, help="instead: one sub-batch of this many random units")
-    sp.add_argument("--seed", type=int, default=0)
+    sub.add_parser("publish").add_argument("batch")
+    sub.add_parser("selftest-record")
     i = sub.add_parser("ingest")
     i.add_argument("results")
     i.add_argument("batch")
@@ -493,7 +438,8 @@ def main(argv=None):
     i.add_argument("--jobs", type=int, default=6)
     i.add_argument("--max-specs", type=int, default=10, help="probe hits written as specs and run on SimRig; the rest on probe --eval only")
     a = ap.parse_args(argv)
-    return {"kit": cmd_kit, "split": cmd_split, "sweep": cmd_sweep, "probe": cmd_probe, "refill": cmd_refill, "ingest": cmd_ingest}[a.cmd](a)
+    return {"sweep": cmd_sweep, "probe": cmd_probe, "refill": cmd_refill, "publish": cmd_publish,
+            "selftest-record": cmd_selftest_record, "ingest": cmd_ingest}[a.cmd](a)
 
 
 if __name__ == "__main__":
