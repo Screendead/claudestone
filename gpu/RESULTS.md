@@ -815,9 +815,38 @@ A stone 3x3 one-plane door, built on the twin before any search (`seeds/door_3x3
     arrays. A build with them cut to 4 events (340 bytes; kernel equals twin, and every chain's state matches
     the full build) still gave only 1.348e6/s, so it was not kept.
   - **Not the phase's being a runtime value (COMPUTED):** 465f4a2 had the phase as a compile-time constant;
-    the current code with it fixed at 16 gave 1.239e6/s. What else in 7ad9fed costs the factor of 3.3 is not
-    yet known.
+    the current code with it fixed at 16 gave 1.239e6/s.
   - Phases of 24 and 32 ticks cost a further 1.7-2.1x, since each candidate runs 48 or 64 ticks.
+
+## Rate drop found and fixed (2026-12-04)
+- **Cause (COMPUTED):** since 7ad9fed, `door_eval` reads three switches at run time: whether the candidate fires
+  events, whether its pistons start driven, and whether the plane stands. A toggle candidate on a standing
+  plane, which is every candidate of a search but a firing one, has them fixed (no, yes, yes). Making them
+  constants gives the old rate back; nothing else had to change. Measured by 15 s screens of the default 3x3
+  search on the 3090, each change on its own:
+
+| Build | Rate |
+|---|---|
+| 465f4a2 | 4.18-4.20e6/s |
+| before the fix | 1.30-1.46e6/s |
+| the event arrays added to 465f4a2 (808-byte candidate) | 3.97e6/s |
+| `g1_event`, `g1_command`, `door_mutate`, `door_eval` kept out of line, alone or together | 1.32-1.50e6/s |
+| one call site each for `g1_event` and `g1_command` | 1.39e6/s |
+| no firing mutation, no firing path in `door_eval`, no seeded restarts | 1.34e6/s |
+| the line above, with the three switches as constants | 4.01e6/s |
+
+  - Register spills do not explain it. ptxas reports 952 bytes of spill stores at 465f4a2 and 4,880 before the
+    fix. A build with the switches constant still spills 4,820 bytes and runs at 3.98e6/s.
+  - The twin on the laptop's CPU runs the 3x3 search at the same rate before and after (3.8e5 against 3.9e5
+    per second on 8 threads), so this is the GPU's code, not the work.
+- **Fix:** `door_eval` runs its body (`door_run`, always inlined) with the three switches as constants for that
+  case, and computes them as before for everything else (firing candidates, drive mode, flat planes).
+- **Rate after (COMPUTED):** 60 s of the default 3x3 search (41,984 chains, `--miss 3000`, seed 0x5EED) on the
+  3090, the same run before and after: 1.300e6/s before, 3.946e6/s after (3.0x). The resident search's first
+  phase-24 chunk after the fix ran at 2.9e6/s; phase-24 chunks ran at 0.67-0.88e6/s before.
+- **Results unchanged (COMPUTED):** the 12 kernel-twin batches of the two tables above (2x2 random, 2x2 firing
+  seed with and without `--drive`, 3x3 phase 24, and the eight option batches) give the same sha256 as listed
+  there, on the 3090 and on the laptop's twin. GPU and twin files are `cmp`-identical, 12 of 12.
 
 ## The resident search (from 2026-12-04, running until stopped)
 - **What it is:** `door_resident`, started with `scripts.jobs` (`gpu/door_resident.py` picks each chunk;
@@ -832,7 +861,16 @@ A stone 3x3 one-plane door, built on the twin before any search (`seeds/door_3x3
   - three chunks started from the best stone hit so far, after 4, 8 and 16 random moves.
   - The other two entries are 4x4 with one material per cell, at phase 16 and at phase 24 with two-stage seeds.
 - **Seeds and output:** chunk k uses seed 0x5EED + k, and each chunk writes its own frontier file into
-  `gpu/gpurun/`.
+  `gpu/gpurun/`. k is kept in `gpu/gpurun/resident_next`, so a restarted job continues the rotation with new
+  seeds.
+- **Stone hits go to the server:** before each chunk, every stone hit in the folder's frontier files not yet
+  queued is appended to `gpu/gpurun/stone_queue.json`. `python gpu/door_resident.py check gpu/gpurun --sat dsatN`
+  runs `door_authority.py --trim` on the hits not yet checked, starting the dsat if it is down and stopping it
+  after, and records each verdict in `gpu/gpurun/stone_checked.json`. The first two checks covered all four
+  stone hits found so far, each the hand-built door rescheduled (box 56, 10 pistons, 16 + 18 or 15 + 17
+  ticks). All four matched the server on both walls
+  (`results/door_authority_resident_stone_20261204_*.json`).
+- **Restarted on the fixed kernel (2026-12-04)** at chunk 9.
 - **Stop:** `python -m scripts.jobs stop door_resident`. Log: `server/jobs/door_resident/log`.
 - **First chunks (COMPUTED):**
 
@@ -882,6 +920,7 @@ python gpu/door_authority.py gpu/results/door_control_3x3.json --oracle . --sat 
 python gpu/door_spec.py gpu/results/door_best_3x3.json door_3x3_plane_screen --description "..." > library/door/door_3x3_plane_screen.redstone.yaml
 python -m scripts.jobs start door_resident gpu/gpurun --jobs 2 --gpus --resume 'python3 door_resident.py' -- sh door_resident.sh
 python gpu/door_authority.py gpu/gpurun/door_frontier_<chunk>.json --trim --oracle . --sat dsat6 --tag <name>
+python gpu/door_resident.py check gpu/gpurun --sat dsat6   # every queued stone hit not yet checked
 ```
 
 # G3 S0 speed spike: the 3x3 door's refill, before building G3 (2026-12-04)
