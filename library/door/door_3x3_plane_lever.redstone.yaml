@@ -1,0 +1,93 @@
+name: door_3x3_plane_lever
+description: 'door_3x3_plane with its input device: a lever on the face of the observer that reads the input, inside the mechanism''s 9x9x1 box, in place of the fixture repeater. The lever is flipped by setblock: a player''s flip also updates the neighbours of the observer it hangs on, which are observers and air here, so the update changes nothing. Three open and close cycles.'
+traits: [piston_based, observer_based, entityless]
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  '<': 'observer[facing=west]'
+  '>': 'observer[facing=east]'
+  D: iron_trapdoor
+  'E': 'sticky_piston[facing=east]'
+  'I': 'observer[facing=south]'
+  K: stone
+  N: note_block
+  Q: smooth_quartz
+  'T': 'sticky_piston[facing=down]'
+  'U': 'sticky_piston[facing=up]'
+  'X': 'sticky_piston[facing=west]'
+  '^': 'observer[facing=up]'
+  'v': 'observer[facing=down]'
+  l: {name: lever, block: 'lever[face=wall,facing=south,powered=false]'}
+layers:
+  0: |
+    .........
+    .........
+    .........
+    .........
+  1: |
+    .........
+    >>I<<<<N<
+    ..l......
+    .........
+  2: |
+    .........
+    vv<vU>>Dv
+    .........
+    .........
+  3: |
+    .........
+    v.vKU.v^v
+    .........
+    .........
+  4: |
+    ...WWW...
+    v.E..>v>v
+    ...WWW...
+    .........
+  5: |
+    ..W...W..
+    NE.QQQ.XN
+    ..W...W..
+    .........
+  6: |
+    ..W...W..
+    vE.QQQ.Xv
+    ..W...W..
+    .........
+  7: |
+    ..W...W..
+    NE.QQQ.XN
+    ..W...W..
+    .........
+  8: |
+    ...WWW...
+    ........v
+    ...WWW...
+    .........
+  9: |
+    .........
+    ....T>>>v
+    .........
+    .........
+tests:
+- name: lever
+  steps:
+  - run: setblock ~2 ~1 ~2 lever[face=wall,facing=south,powered=true]
+  - wait: 80
+  - check: if block ~3 ~5 ~1 air if block ~4 ~5 ~1 air if block ~5 ~5 ~1 air if block ~3 ~6 ~1 air if block ~4 ~6 ~1 air if block ~5 ~6 ~1 air if block ~3 ~7 ~1 air if block ~4 ~7 ~1 air if block ~5 ~7 ~1 air
+  - run: setblock ~2 ~1 ~2 lever[face=wall,facing=south,powered=false]
+  - wait: 80
+  - check: if block ~3 ~5 ~1 smooth_quartz if block ~4 ~5 ~1 smooth_quartz if block ~5 ~5 ~1 smooth_quartz if block ~3 ~6 ~1 smooth_quartz if block ~4 ~6 ~1 smooth_quartz if block ~5 ~6 ~1 smooth_quartz if block ~3 ~7 ~1 smooth_quartz if block ~4 ~7 ~1 smooth_quartz if block ~5 ~7 ~1 smooth_quartz
+  - run: setblock ~2 ~1 ~2 lever[face=wall,facing=south,powered=true]
+  - wait: 80
+  - check: if block ~3 ~5 ~1 air if block ~4 ~5 ~1 air if block ~5 ~5 ~1 air if block ~3 ~6 ~1 air if block ~4 ~6 ~1 air if block ~5 ~6 ~1 air if block ~3 ~7 ~1 air if block ~4 ~7 ~1 air if block ~5 ~7 ~1 air
+  - run: setblock ~2 ~1 ~2 lever[face=wall,facing=south,powered=false]
+  - wait: 80
+  - check: if block ~3 ~5 ~1 smooth_quartz if block ~4 ~5 ~1 smooth_quartz if block ~5 ~5 ~1 smooth_quartz if block ~3 ~6 ~1 smooth_quartz if block ~4 ~6 ~1 smooth_quartz if block ~5 ~6 ~1 smooth_quartz if block ~3 ~7 ~1 smooth_quartz if block ~4 ~7 ~1 smooth_quartz if block ~5 ~7 ~1 smooth_quartz
+  - run: setblock ~2 ~1 ~2 lever[face=wall,facing=south,powered=true]
+  - wait: 80
+  - check: if block ~3 ~5 ~1 air if block ~4 ~5 ~1 air if block ~5 ~5 ~1 air if block ~3 ~6 ~1 air if block ~4 ~6 ~1 air if block ~5 ~6 ~1 air if block ~3 ~7 ~1 air if block ~4 ~7 ~1 air if block ~5 ~7 ~1 air
+  - run: setblock ~2 ~1 ~2 lever[face=wall,facing=south,powered=false]
+  - wait: 80
+  - check: if block ~3 ~5 ~1 smooth_quartz if block ~4 ~5 ~1 smooth_quartz if block ~5 ~5 ~1 smooth_quartz if block ~3 ~6 ~1 smooth_quartz if block ~4 ~6 ~1 smooth_quartz if block ~5 ~6 ~1 smooth_quartz if block ~3 ~7 ~1 smooth_quartz if block ~4 ~7 ~1 smooth_quartz if block ~5 ~7 ~1 smooth_quartz

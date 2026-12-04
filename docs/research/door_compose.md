@@ -120,7 +120,7 @@ hashed), then dropped one block the finished door did not need:
     ^<E.QQ.X
     ..E.QQ.X
 
-`sketches/door/door_2x2_plane_composed.redstone.yaml`: 10 blocks, mechanism box 8x3x1 = 24. `toggles` and
+`library/door/door_2x2_plane_composed.redstone.yaml` (moved from `sketches/door/`): 10 blocks, mechanism box 8x3x1 = 24. `toggles` and
 `door_cycle` (3 cycles) pass on the in-memory game (`scripts.try --game`) and on a Docker satellite (dsat2):
 open 18, close 14. The left pistons are fired by one observer, the lower through quasi-connectivity. The right
 pistons are fired from an observer that watches the left door block leave its cell, so the door block carries
