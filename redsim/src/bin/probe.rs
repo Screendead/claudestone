@@ -6,6 +6,8 @@
 //!        add --shard I/N to run one of N processes over the same draws (merged by scripts.probe fit)
 //!        probe CASE --reference         print the original door's doorway trace
 //!        probe CASE --eval 'x,y,z=STATE;...'   one assignment: the first tick that differs
+//!        probe CASE --k K --positions [--seed S] [--every] [--threads T]   "DRAW POS" lines on stdin, a
+//!            blank line ending each batch: the outcome of each (works, the tick that differs, refused)
 //!
 //! Each draw picks k slots at random and walks the |alphabet|^k assignments in a random order
 //! (an affine bijection of the index), up to B candidates (all of them without --budget). A
@@ -198,6 +200,121 @@ impl Rng {
     }
 }
 
+/// One draw: the k slots it empties (as build command indices, in build order), their
+/// original states, and the affine walk of the |alphabet|^k assignments.
+struct Draw {
+    cmd_of: Vec<usize>,
+    original: Vec<usize>,
+    from: usize,
+    a: u128,
+    space: u128,
+    mul: u128,
+    add: u128,
+}
+
+impl Draw {
+    fn new(case: &Case, k: usize, draw: u64, seed: u64, every: bool) -> Draw {
+        let mut rng = Rng(seed ^ (k as u64) << 48 ^ draw.wrapping_mul(0x2545F4914F6CDD1D));
+        let mut pool: Vec<usize> = (0..case.slots.len()).collect();
+        let mut chosen = vec![];
+        if every {
+            assert_eq!(k, 1, "--every walks the slots one at a time");
+            pool = vec![draw as usize % case.slots.len()];
+        }
+        for _ in 0..k {
+            let j = rng.below(pool.len() as u64) as usize;
+            chosen.push(pool.swap_remove(j));
+        }
+        chosen.sort_by_key(|&s| case.slots[s].1);
+        let cmd_of: Vec<usize> = chosen.iter().map(|&s| case.slots[s].1).collect();
+        let original: Vec<usize> = cmd_of.iter().map(|&i| case.alpha.iter().position(|x| x.0 == case.cmds[i].3).unwrap()).collect();
+        let a = case.alpha.len() as u128;
+        let space = a.pow(k as u32);
+        // index i -> (mul * i + add) mod space, a bijection when gcd(mul, space) = 1.
+        let mut mul = (rng.next() as u128 % space.max(1)) | 1;
+        while gcd(mul, space) != 1 {
+            mul = (mul + 2) % space.max(2);
+        }
+        let add = rng.next() as u128 % space.max(1);
+        Draw { from: cmd_of[0], cmd_of, original, a, space, mul, add }
+    }
+
+    /// The candidate at position `pos` of the walk: (command index, alphabet index) per slot.
+    fn sub(&self, pos: u128) -> Vec<(usize, usize)> {
+        let mut idx = (self.mul * pos + self.add) % self.space;
+        self.cmd_of
+            .iter()
+            .map(|&ci| {
+                let s = (ci, (idx % self.a) as usize);
+                idx /= self.a;
+                s
+            })
+            .collect()
+    }
+}
+
+/// --positions: reads batches of "DRAW POS" lines on stdin, each batch ended by a blank line or
+/// EOF, and answers each line in order with "DRAW POS works", "DRAW POS <tick>" (the first doorway
+/// row that differs) or "DRAW POS refused". Another backend sends here what it cannot run.
+fn serve_positions(case: &Case, ground: &Level, reference: &[Vec<Block>], k: usize, seed: u64, every: bool, threads: usize) {
+    use std::io::BufRead;
+    let stdin = std::io::stdin();
+    let mut lines = stdin.lock().lines();
+    let mut draws: std::collections::HashMap<u64, (Draw, Level)> = std::collections::HashMap::new();
+    let mut out = std::io::stdout();
+    loop {
+        let mut batch: Vec<(u64, u128)> = vec![];
+        let mut eof = true;
+        for line in lines.by_ref() {
+            let line = line.expect("stdin");
+            if line.trim().is_empty() {
+                eof = false;
+                break;
+            }
+            let mut w = line.split_whitespace();
+            batch.push((w.next().unwrap().parse().unwrap(), w.next().unwrap().parse().unwrap()));
+        }
+        for &(draw, _) in &batch {
+            draws.entry(draw).or_insert_with(|| {
+                let d = Draw::new(case, k, draw, seed, every);
+                let mut base = ground.clone();
+                for (p, b, strict, _) in &case.cmds[..d.from] {
+                    place(&mut base, case.abs(*p), b, *strict);
+                }
+                (d, base)
+            });
+        }
+        let results: Vec<Mutex<String>> = batch.iter().map(|_| Mutex::new(String::new())).collect();
+        let next = AtomicU64::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..threads {
+                s.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed) as usize;
+                    if i >= batch.len() {
+                        break;
+                    }
+                    let (draw, pos) = batch[i];
+                    let (d, base) = &draws[&draw];
+                    let sub = d.sub(pos);
+                    let r = match catch_unwind(AssertUnwindSafe(|| case.run(base.clone(), d.from, &sub, Some(reference)))) {
+                        Ok(Ok(_)) => "works".to_string(),
+                        Ok(Err(t)) => t.to_string(),
+                        Err(_) => "refused".to_string(),
+                    };
+                    *results[i].lock().unwrap() = format!("{draw} {pos} {r}");
+                });
+            }
+        });
+        for r in results {
+            writeln!(out, "{}", r.into_inner().unwrap()).unwrap();
+        }
+        out.flush().unwrap();
+        if eof {
+            return;
+        }
+    }
+}
+
 fn gcd(a: u128, b: u128) -> u128 {
     if b == 0 { a } else { gcd(b, a % b) }
 }
@@ -303,33 +420,19 @@ fn main() {
     let a = case.alpha.len() as u128;
     let space = a.pow(k as u32);
 
+    if args.iter().any(|a| a == "--positions") {
+        serve_positions(&case, &ground, &reference, k, seed, every, threads);
+        return;
+    }
+
     for draw in first_draw..first_draw + draws {
         let started = Instant::now();
-        let mut rng = Rng(seed ^ (k as u64) << 48 ^ draw.wrapping_mul(0x2545F4914F6CDD1D));
-        let mut pool: Vec<usize> = (0..case.slots.len()).collect();
-        let mut chosen = vec![];
-        if every {
-            assert_eq!(k, 1, "--every walks the slots one at a time");
-            pool = vec![draw as usize % case.slots.len()];
-        }
-        for _ in 0..k {
-            let j = rng.below(pool.len() as u64) as usize;
-            chosen.push(pool.swap_remove(j));
-        }
-        chosen.sort_by_key(|&s| case.slots[s].1);
-        let cmd_of: Vec<usize> = chosen.iter().map(|&s| case.slots[s].1).collect();
-        let original: Vec<usize> = cmd_of.iter().map(|&i| case.alpha.iter().position(|x| x.0 == case.cmds[i].3).unwrap()).collect();
-        let from = cmd_of[0];
+        let d = Draw::new(&case, k, draw, seed, every);
+        let (cmd_of, original, from) = (&d.cmd_of, &d.original, d.from);
         let mut base = ground.clone();
         for (p, b, strict, _) in &case.cmds[..from] {
             place(&mut base, case.abs(*p), b, *strict);
         }
-        // index i -> (mul * i + add) mod space, a bijection when gcd(mul, space) = 1.
-        let mut mul = (rng.next() as u128 % space.max(1)) | 1;
-        while gcd(mul, space) != 1 {
-            mul = (mul + 2) % space.max(2);
-        }
-        let add = rng.next() as u128 % space.max(1);
         let total = budget.map_or(space, |b| b.min(space));
         let next = AtomicU64::new(0);
         let found: Mutex<Vec<(u128, Vec<usize>)>> = Mutex::new(vec![]);
@@ -352,12 +455,7 @@ fn main() {
                         let end = (start + CHUNK as u128).min(total);
                         evaluated.fetch_add((end - start) as u64, Ordering::Relaxed);
                         for pos in start..end {
-                            let mut idx = (mul * pos + add) % space;
-                            let mut sub = Vec::with_capacity(k);
-                            for &ci in &cmd_of {
-                                sub.push((ci, (idx % a) as usize));
-                                idx /= a;
-                            }
+                            let sub = d.sub(pos);
                             match catch_unwind(AssertUnwindSafe(|| case.run(base.clone(), from, &sub, Some(&reference)))) {
                                 Ok(Ok(_)) => found.lock().unwrap().push((pos, sub.iter().map(|s| s.1).collect())),
                                 Ok(Err(t)) => local_fail[t] += 1,
