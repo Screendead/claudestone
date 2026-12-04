@@ -246,7 +246,7 @@ fn wall_update_shape(level: &Level, state: BlockState, pos: BlockPos, d: Directi
 // ---- support ----------------------------------------------------------------------------------
 
 /// canSurvive of the blocks that break when their support goes.
-fn can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+pub(crate) fn can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let facing = || state.get_dir("facing");
     match rule_of(state) {
         Rule::Carpet => !level.get_block_state(pos.below()).is_air(),

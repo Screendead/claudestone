@@ -38,7 +38,7 @@ fn can_survive_on(level: &Level, below_pos: BlockPos, below: BlockState) -> bool
     super::shape::face_sturdy(level, below_pos, below, Direction::Up, super::shape::Support::Rigid)
 }
 
-fn can_survive(level: &Level, pos: BlockPos) -> bool {
+pub(crate) fn can_survive(level: &Level, pos: BlockPos) -> bool {
     can_survive_on(level, pos.below(), level.get_block_state(pos.below()))
 }
 

@@ -8,6 +8,15 @@
 //!        probe CASE --eval 'x,y,z=STATE;...'   one assignment: the first tick that differs
 //!        probe CASE --k K --positions [--seed S] [--every] [--threads T]   "DRAW POS" lines on stdin, a
 //!            blank line ending each batch: the outcome of each (works, the tick that differs, refused)
+//!        probe CASE --k K --draws D --walk tree [--no-support] [--cap-ticks N] [--resume L,L,...]
+//!            [--threads T] [--expand] [--verdict-hash]   the exact pruned tree walk (probe/tree.rs);
+//!            its line has covered, filtered and simulated in place of evaluated and first_hit
+//!        probe CASE --k K --draws D --support [--verdict-hash] ...   the affine walk, its line
+//!            unchanged but for extra fields: filtered, legal_hits, legal_refused, legal_fail_tick, hit_legal
+//!        probe CASE --check-legal FILE.jsonl   each listed hit of probe's lines in FILE (the same case's
+//!            build), judged by the support rule: one line per illegal hit, then a count
+//!        probe CASE --k K --metamorphic N   N random full candidates: a hole untouched up to the
+//!            verdict changes letter, and the verdict must not change
 //!
 //! Each draw picks k slots at random and walks the |alphabet|^k assignments in a random order
 //! (an affine bijection of the index), up to B candidates (all of them without --budget). A
@@ -25,8 +34,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
+#[path = "probe/tree.rs"]
+mod tree;
+
 #[derive(Clone)]
-struct Placed {
+pub(crate) struct Placed {
     input: BlockInput,
     /// Block-entity NBT, loaded as BlockInput.place loads it.
     nbt: Option<redsim::nbt::Value>,
@@ -331,7 +343,9 @@ fn names(row: &[Block]) -> String {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let case = load_case(&args[1]);
-    std::panic::set_hook(Box::new(|_| {}));
+    if std::env::var_os("PROBE_PANICS").is_none() {
+        std::panic::set_hook(Box::new(|_| {}));
+    }
     let ground = case.ground();
     let reference = case.run(ground.clone(), 0, &[], None).expect("reference run");
 
@@ -399,6 +413,10 @@ fn main() {
         return;
     }
 
+    if let Some(file) = arg(&args, "--check-legal") {
+        check_legal(&case, &tree::SupportBase::new(&case, &ground), &file);
+        return;
+    }
     let k: usize = arg(&args, "--k").expect("--k").parse().unwrap();
     let draws: u64 = arg(&args, "--draws").map_or(1, |v| v.parse().unwrap());
     let first_draw: u64 = arg(&args, "--first").map_or(0, |v| v.parse().unwrap());
@@ -413,7 +431,7 @@ fn main() {
         (i.parse().unwrap(), n.parse().unwrap())
     });
     let max_hits: usize = arg(&args, "--keep-hits").map_or(200, |v| v.parse().unwrap());
-    let mut out: Box<dyn std::io::Write> = match arg(&args, "--out") {
+    let mut out: Box<dyn std::io::Write + Send> = match arg(&args, "--out") {
         Some(p) => Box::new(std::fs::OpenOptions::new().create(true).append(true).open(p).unwrap()),
         None => Box::new(std::io::stdout()),
     };
@@ -422,6 +440,49 @@ fn main() {
 
     if args.iter().any(|a| a == "--positions") {
         serve_positions(&case, &ground, &reference, k, seed, every, threads);
+        return;
+    }
+    if let Some(n) = arg(&args, "--metamorphic") {
+        let (tried, free, bad) = tree::metamorphic(&case, &ground, &reference, k, n.parse().unwrap(), seed);
+        println!("{{\"metamorphic\":{{\"k\":{k},\"seed\":{seed},\"candidates\":{tried},\"with_untouched_hole\":{free},\"verdict_changed\":{bad}}}}}");
+        return;
+    }
+    let tree_walk = match arg(&args, "--walk").as_deref() {
+        None | Some("affine") => false,
+        Some("tree") => true,
+        Some(w) => panic!("--walk affine|tree, not {w}"),
+    };
+    let use_support = tree_walk && !args.iter().any(|a| a == "--no-support") || args.iter().any(|a| a == "--support");
+    let support_base = use_support.then(|| tree::SupportBase::new(&case, &ground));
+    let want_hash = args.iter().any(|a| a == "--verdict-hash");
+    if tree_walk {
+        assert!(budget.is_none() && shards == 1, "the tree walk takes no --budget or --shard: a draw is one unit (split it with --cap-ticks and --resume)");
+        if let Some(b) = &support_base {
+            tree::check_late_placement(&case, b);
+        }
+        let opts = TreeOpts {
+            expand: args.iter().any(|a| a == "--expand"),
+            hash: want_hash,
+            cap: arg(&args, "--cap-ticks").map_or(u64::MAX, |v| v.parse::<f64>().unwrap() as u64),
+            resume: arg(&args, "--resume").map_or(vec![], |v| v.split(',').map(|x| x.parse().unwrap()).collect()),
+            keep_hits: max_hits,
+        };
+        let next = AtomicU64::new(first_draw);
+        let out = Mutex::new(out);
+        std::thread::scope(|s| {
+            for _ in 0..threads {
+                s.spawn(|| loop {
+                    let draw = next.fetch_add(1, Ordering::Relaxed);
+                    if draw >= first_draw + draws {
+                        break;
+                    }
+                    let text = tree_draw(&case, &ground, &reference, support_base.as_ref(), k, draw, seed, every, &opts);
+                    let mut o = out.lock().unwrap();
+                    o.write_all(text.as_bytes()).unwrap();
+                    o.flush().unwrap();
+                });
+            }
+        });
         return;
     }
 
@@ -434,6 +495,8 @@ fn main() {
             place(&mut base, case.abs(*p), b, *strict);
         }
         let total = budget.map_or(space, |b| b.min(space));
+        let sup = support_base.as_ref().map(|b| b.draw(&case, cmd_of));
+        let legal_tally = Mutex::new(LegalTally { fail: vec![0; reference.len() + 1], ..Default::default() });
         let next = AtomicU64::new(0);
         let found: Mutex<Vec<(u128, Vec<usize>)>> = Mutex::new(vec![]);
         let refused = AtomicU64::new(0);
@@ -444,6 +507,7 @@ fn main() {
             for _ in 0..threads {
                 s.spawn(|| {
                     let mut local_fail = vec![0u64; reference.len() + 1];
+                    let mut lt = LegalTally { fail: vec![0; reference.len() + 1], ..Default::default() };
                     loop {
                         let start = next.fetch_add(CHUNK, Ordering::Relaxed) as u128;
                         if start >= total {
@@ -456,12 +520,34 @@ fn main() {
                         evaluated.fetch_add((end - start) as u64, Ordering::Relaxed);
                         for pos in start..end {
                             let sub = d.sub(pos);
-                            match catch_unwind(AssertUnwindSafe(|| case.run(base.clone(), from, &sub, Some(&reference)))) {
-                                Ok(Ok(_)) => found.lock().unwrap().push((pos, sub.iter().map(|s| s.1).collect())),
-                                Ok(Err(t)) => local_fail[t] += 1,
+                            let letters: Vec<usize> = sub.iter().map(|s| s.1).collect();
+                            let legal = sup.as_ref().is_none_or(|s| s.legal(&letters));
+                            let code = match catch_unwind(AssertUnwindSafe(|| case.run(base.clone(), from, &sub, Some(&reference)))) {
+                                Ok(Ok(_)) => {
+                                    found.lock().unwrap().push((pos, letters.clone()));
+                                    tree::PASS
+                                }
+                                Ok(Err(t)) => {
+                                    local_fail[t] += 1;
+                                    t as u64
+                                }
                                 Err(_) => {
                                     refused.fetch_add(1, Ordering::Relaxed);
+                                    tree::REFUSED
                                 }
+                            };
+                            if !legal {
+                                lt.filtered += 1;
+                                continue;
+                            }
+                            match code {
+                                tree::PASS => lt.hits += 1,
+                                tree::REFUSED => lt.refused += 1,
+                                t => lt.fail[t as usize] += 1,
+                            }
+                            if want_hash {
+                                let idx = letters.iter().rev().fold(0u128, |x, &l| x * a + l as u128);
+                                lt.hash = lt.hash.wrapping_add(tree::verdict_hash(idx, code));
                             }
                         }
                     }
@@ -469,6 +555,7 @@ fn main() {
                     for (x, y) in f.iter_mut().zip(local_fail) {
                         *x += y;
                     }
+                    legal_tally.lock().unwrap().add(&lt);
                 });
             }
         });
@@ -497,7 +584,235 @@ fn main() {
             started.elapsed().as_secs_f64()
         )
         .unwrap();
+        let lt = legal_tally.into_inner().unwrap();
+        let legal_hash = lt.hash;
+        if let Some(sup) = &sup {
+            let legal: Vec<&str> = hits.iter().take(max_hits).map(|h| if sup.legal(&h.1) { "true" } else { "false" }).collect();
+            line.pop();
+            write!(
+                line,
+                ",\"filtered\":{},\"legal_hits\":{},\"legal_refused\":{},\"legal_fail_tick\":[{}],\"hit_legal\":[{}]",
+                lt.filtered,
+                lt.hits,
+                lt.refused,
+                lt.fail.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","),
+                legal.join(",")
+            )
+            .unwrap();
+            line.push('}');
+        }
+        if want_hash {
+            line.pop();
+            write!(line, ",\"verdict_hash\":{}}}", legal_hash).unwrap();
+        }
         writeln!(out, "{line}").unwrap();
         out.flush().unwrap();
     }
+}
+
+/// The affine walk's tally of the candidates `--support` calls legal.
+#[derive(Default)]
+struct LegalTally {
+    filtered: u64,
+    hits: u64,
+    refused: u64,
+    fail: Vec<u64>,
+    hash: u64,
+}
+
+impl LegalTally {
+    fn add(&mut self, o: &LegalTally) {
+        self.filtered += o.filtered;
+        self.hits += o.hits;
+        self.refused += o.refused;
+        for (x, y) in self.fail.iter_mut().zip(&o.fail) {
+            *x += y;
+        }
+        self.hash = self.hash.wrapping_add(o.hash);
+    }
+}
+
+struct TreeOpts {
+    expand: bool,
+    hash: bool,
+    cap: u64,
+    resume: Vec<usize>,
+    keep_hits: usize,
+}
+
+fn mulmod(a: u128, b: u128, m: u128) -> u128 {
+    match a.checked_mul(b) {
+        Some(x) => x % m,
+        None => {
+            let (mut r, mut a, mut b) = (0u128, a % m, b);
+            while b > 0 {
+                if b & 1 == 1 {
+                    r = (r + a) % m;
+                }
+                a = (a + a) % m;
+                b >>= 1;
+            }
+            r
+        }
+    }
+}
+
+/// x with x * a = 1 mod m (gcd(a, m) = 1).
+fn modinv(a: u128, m: u128) -> u128 {
+    let (mut t, mut nt, mut r, mut nr) = (0i128, 1i128, m as i128, (a % m) as i128);
+    while nr != 0 {
+        let q = r / nr;
+        (t, nt) = (nt, t - q * nt);
+        (r, nr) = (nr, r - q * nr);
+    }
+    assert_eq!(r, 1, "not invertible");
+    (if t < 0 { t + m as i128 } else { t }) as u128
+}
+
+/// One draw by the tree walk: its JSON line, after a {"fewer": ...} line for each hit pattern
+/// whose completion with the most air removes a block.
+#[allow(clippy::too_many_arguments)]
+fn tree_draw(case: &Case, ground: &Level, reference: &[Vec<Block>], base: Option<&tree::SupportBase>, k: usize, draw: u64, seed: u64, every: bool, o: &TreeOpts) -> String {
+    let started = Instant::now();
+    let d = Draw::new(case, k, draw, seed, every);
+    let a = case.alpha.len();
+    let sup = match base {
+        Some(b) => b.draw(case, &d.cmd_of),
+        None => tree::Support { a, unary: vec![if a == 128 { u128::MAX } else { (1u128 << a) - 1 }; k], pairs: vec![] },
+    };
+    let mut w = tree::Walk::new(case, reference, &sup, &d.cmd_of);
+    w.expand = o.expand;
+    w.hash = o.hash.then_some(0);
+    w.cap = o.cap;
+    w.resume = o.resume.clone();
+    w.keep_hits = o.keep_hits;
+    let start = w.start(ground, &d.cmd_of);
+    w.run(start);
+    let space = d.space;
+    let complete = w.stopped.is_none() && o.resume.is_empty();
+    if w.stopped.is_none() && o.resume.is_empty() {
+        assert_eq!(w.covered + w.filtered, space, "draw {draw}: covered + filtered is not the space");
+    }
+    let air = case.alpha.iter().position(|x| x.0 == "air" || x.0 == "minecraft:air");
+    let inv = modinv(d.mul, space);
+    let mut text = String::new();
+    let mut fewer_skipped = 0;
+    for h in &w.hit_list {
+        let pending: u64 = h.letters.iter().enumerate().filter(|(_, l)| l.is_none()).fold(0, |m, (i, _)| m | 1 << i);
+        let Some(full) = sup.most_air(pending, &h.letters, air, &d.original) else {
+            fewer_skipped += 1;
+            continue;
+        };
+        let removed = full.iter().filter(|&&l| Some(l) == air).count();
+        if removed == 0 {
+            continue;
+        }
+        let idx = full.iter().rev().fold(0u128, |x, &l| x * a as u128 + l as u128);
+        let pos = mulmod((idx + space - d.add % space) % space, inv, space);
+        let cells: Vec<String> = d
+            .cmd_of
+            .iter()
+            .zip(&full)
+            .zip(&d.original)
+            .filter(|((_, l), o)| l != o)
+            .map(|((&ci, &l), _)| {
+                let p = case.cmds[ci].0;
+                format!("[{},{},{},\"{}\"]", p.0, p.1, p.2, case.alpha[l].0)
+            })
+            .collect();
+        writeln!(text, "{{\"fewer\":{{\"k\":{k},\"seed\":{seed},\"draw\":{draw},\"pos\":{pos},\"removed\":{removed},\"cells\":[{}],\"walk\":\"tree\"}}}}", cells.join(",")).unwrap();
+    }
+    let slots: Vec<String> = d.cmd_of.iter().map(|&i| format!("[{},{},{}]", case.cmds[i].0 .0, case.cmds[i].0 .1, case.cmds[i].0 .2)).collect();
+    let orig: Vec<String> = d.original.iter().map(|o| o.to_string()).collect();
+    let pat = |h: &tree::Hit| format!("[{}]", h.letters.iter().map(|l| l.map_or("-1".to_string(), |x| x.to_string())).collect::<Vec<_>>().join(","));
+    let hit_list: Vec<String> = w.hit_list.iter().map(pat).collect();
+    let hit_counts: Vec<String> = w.hit_list.iter().map(|h| h.count.to_string()).collect();
+    write!(
+        text,
+        "{{\"walk\":\"tree\",\"k\":{k},\"draw\":{draw},\"seed\":{seed},\"alphabet\":{a},\"slots\":[{}],\"original\":[{}],\"space\":{space},\
+         \"support\":{},\"complete\":{complete},\"covered\":{},\"filtered\":{},\"hits\":{},\"refused\":{},\"hit_patterns\":{},\
+         \"hit_list\":[{}],\"hit_counts\":[{}],\"fail_tick\":[{}],\"simulated\":{},\"leaves\":{},\"branches\":{},\"fewer_skipped\":{fewer_skipped},\"seconds\":{:.3}",
+        slots.join(","),
+        orig.join(","),
+        base.is_some(),
+        w.covered,
+        w.filtered,
+        w.hits,
+        w.refused,
+        w.hit_patterns,
+        hit_list.join(","),
+        hit_counts.join(","),
+        w.fail.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","),
+        w.simulated,
+        w.leaves,
+        w.branches,
+        started.elapsed().as_secs_f64()
+    )
+    .unwrap();
+    if !o.resume.is_empty() {
+        write!(text, ",\"resumed\":[{}]", o.resume.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")).unwrap();
+    }
+    if let Some(r) = &w.stopped {
+        write!(text, ",\"resume\":[{}]", r.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")).unwrap();
+    }
+    if let Some(h) = w.hash {
+        write!(text, ",\"verdict_hash\":{h}").unwrap();
+    }
+    if o.expand {
+        let mut e = w.expanded.clone();
+        e.sort();
+        let list: Vec<String> = e.iter().map(|x| format!("[{}]", x.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(","))).collect();
+        write!(text, ",\"expanded\":[{}]", list.join(",")).unwrap();
+    }
+    text.push_str("}\n");
+    text
+}
+
+/// --check-legal: every hit listed in probe lines, judged by the support rule.
+fn check_legal(case: &Case, base: &tree::SupportBase, file: &str) {
+    let (mut hits, mut illegal) = (0u64, 0u64);
+    for line in std::fs::read_to_string(file).expect("hits file").lines() {
+        let field = |name: &str| -> Option<&str> {
+            let i = line.find(&format!("\"{name}\":"))? + name.len() + 3;
+            let rest = &line[i..];
+            let mut depth = 0;
+            for (j, c) in rest.char_indices() {
+                match c {
+                    '[' => depth += 1,
+                    ']' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(&rest[..=j]);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None
+        };
+        let (Some(slots), Some(list)) = (field("slots"), field("hit_list")) else { continue };
+        let nums = |s: &str| -> Vec<i64> { s.split(|c: char| !(c.is_ascii_digit() || c == '-')).filter(|x| !x.is_empty()).map(|x| x.parse().unwrap()).collect() };
+        let sv = nums(slots);
+        let holes: Vec<usize> = sv.chunks(3).map(|c| case.cmds.iter().position(|x| x.0 == (c[0] as i32, c[1] as i32, c[2] as i32)).expect("slot not in the build")).collect();
+        if holes.is_empty() {
+            continue;
+        }
+        let sup = base.draw(case, &holes);
+        for h in nums(list).chunks(holes.len()) {
+            let letters: Vec<usize> = h.iter().map(|&x| x as usize).collect();
+            hits += 1;
+            if !sup.legal(&letters) {
+                illegal += 1;
+                let why: Vec<String> = (0..holes.len())
+                    .filter(|&j| sup.unary[j] >> letters[j] & 1 == 0)
+                    .map(|j| format!("{:?}={}", case.cmds[holes[j]].0, case.alpha[letters[j]].0))
+                    .chain(sup.pairs.iter().filter(|p| p.ok[letters[p.dep]] >> letters[p.sup] & 1 == 0).map(|p| {
+                        format!("{:?}={} on {:?}={}", case.cmds[holes[p.dep]].0, case.alpha[letters[p.dep]].0, case.cmds[holes[p.sup]].0, case.alpha[letters[p.sup]].0)
+                    }))
+                    .collect();
+                println!("illegal {slots} {h:?}: {}", why.join("; "));
+            }
+        }
+    }
+    println!("{{\"hits\":{hits},\"illegal\":{illegal}}}");
 }

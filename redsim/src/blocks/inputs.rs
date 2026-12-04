@@ -25,7 +25,7 @@ fn connected(state: BlockState) -> Direction {
 }
 
 /// FaceAttachedHorizontalDirectionalBlock.canSurvive (canAttach, FULL).
-fn attached_can_survive(level: &Level, pos: BlockPos, state: BlockState) -> bool {
+pub(crate) fn attached_can_survive(level: &Level, pos: BlockPos, state: BlockState) -> bool {
     let d = connected(state).opposite();
     let p = pos.relative(d);
     face_sturdy(level, p, level.get_block_state(p), d.opposite(), Support::Full)

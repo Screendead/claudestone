@@ -37,7 +37,7 @@ fn clockwise(d: Direction) -> Direction {
 
 // --- DoorBlock ---
 
-fn door_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+pub(crate) fn door_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let below = level.get_block_state(pos.below());
     if state.get("half") == Some("lower") { face_sturdy(level, pos.below(), below, Direction::Up, Support::Full) } else { below.is(state.block()) }
 }
@@ -94,7 +94,7 @@ fn bell_support(state: BlockState) -> Direction {
     }
 }
 
-fn bell_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+pub(crate) fn bell_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let d = bell_support(state);
     let np = pos.relative(d);
     let n = level.get_block_state(np);
@@ -148,7 +148,7 @@ pub fn head_neighbor_changed(level: &mut Level, state: BlockState, pos: BlockPos
 
 // --- BigDripleafBlock, BigDripleafStemBlock ---
 
-fn leaf_can_survive(level: &Level, pos: BlockPos) -> bool {
+pub(crate) fn leaf_can_survive(level: &Level, pos: BlockPos) -> bool {
     let k = kinds();
     let below = level.get_block_state(pos.below());
     below.is(k.big_dripleaf) || below.is(k.big_dripleaf_stem) || below.is_tagged(SUPPORTS_BIG_DRIPLEAF)
@@ -194,7 +194,7 @@ pub fn leaf_tick(level: &mut Level, state: BlockState, pos: BlockPos) {
     }
 }
 
-fn stem_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+pub(crate) fn stem_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let below = level.get_block_state(pos.below());
     let above = level.get_block_state(pos.above());
     (below.is(state.block()) || below.is_tagged(SUPPORTS_BIG_DRIPLEAF)) && (above.is(state.block()) || above.is(kinds().big_dripleaf))

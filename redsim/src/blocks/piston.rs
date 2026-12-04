@@ -328,7 +328,7 @@ fn is_fitting_base(arm: BlockState, base: BlockState) -> bool {
     base.is(base_block) && base.get_bool("extended") && base.get_dir("facing") == arm.get_dir("facing")
 }
 
-fn head_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+pub(crate) fn head_can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
     let facing = state.get_dir("facing");
     let base = level.get_block_state(pos.relative(facing.opposite()));
     is_fitting_base(state, base) || (base.is(kinds().moving_piston) && base.get_dir("facing") == facing)

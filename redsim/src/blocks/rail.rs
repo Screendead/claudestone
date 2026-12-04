@@ -29,7 +29,7 @@ fn is_slope(shape: &str) -> bool {
 }
 
 /// Block.canSupportRigidBlock.
-fn can_support_rigid(level: &Level, pos: BlockPos) -> bool {
+pub(crate) fn can_support_rigid(level: &Level, pos: BlockPos) -> bool {
     face_sturdy(level, pos, level.get_block_state(pos), Direction::Up, Support::Rigid)
 }
 

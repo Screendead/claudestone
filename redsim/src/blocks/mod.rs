@@ -317,6 +317,28 @@ pub fn events_modelled(state: BlockState) -> bool {
     )
 }
 
+/// BlockState.canSurvive: the ported canSurvive of the block's class where it overrides one,
+/// else BlockBehaviour's default (true). A canSurvive not ported here panics.
+pub fn can_survive(level: &Level, state: BlockState, pos: BlockPos) -> bool {
+    if !state.block().overrides().iter().any(|m| m.starts_with("canSurvive@")) {
+        return true;
+    }
+    match kind(state) {
+        Kind::Diode => repeater::can_survive(level, pos),
+        Kind::RedstoneWire => wire::can_survive(level, pos),
+        Kind::Torch => torch::can_survive(level, pos, state),
+        Kind::PistonHead => piston::head_can_survive(level, state, pos),
+        Kind::PlainRule => plain::can_survive(level, state, pos),
+        Kind::Lever | Kind::Button => inputs::attached_can_survive(level, pos, state),
+        Kind::Door => actuator::door_can_survive(level, state, pos),
+        Kind::Bell => actuator::bell_can_survive(level, state, pos),
+        Kind::BigDripleaf => actuator::leaf_can_survive(level, pos),
+        Kind::DripleafStem => actuator::stem_can_survive(level, state, pos),
+        Kind::Rail | Kind::PoweredRail | Kind::DetectorRail => rail::can_support_rigid(level, pos.below()),
+        _ => panic!("canSurvive of {} ({:?}) not ported", state.block().name(), state.block().overrides().iter().filter(|m| m.starts_with("canSurvive@")).collect::<Vec<_>>()),
+    }
+}
+
 pub fn is_redstone_conductor(_level: &Level, state: BlockState, _pos: BlockPos) -> bool {
     // The table holds each state's predicate read with an empty level. Every block that
     // `supported` admits has a predicate of the state alone (pistons: NOT_EXTENDED_PISTON).

@@ -143,6 +143,8 @@ pub struct Level {
     pub listeners: HashMap<(i32, i32, i32), Vec<usize>>,
     /// Which cells of a box the run has read or written, and when (bin/compose); None unless asked for.
     pub touch: Option<Box<TouchLog>>,
+    /// Cells whose contents are not decided yet (probe's tree walk); None unless asked for.
+    pub holes: Option<Box<HoleWatch>>,
     /// Block states written so far: unchanged over a tick, no block changed in it.
     pub writes: u64,
 }
@@ -210,6 +212,88 @@ impl TouchLog {
     }
 }
 
+/// Up to 64 watched cells, each pending or not, and which pending ones the run has read or
+/// written (a block state, or a block entity through get_block_entity) since `clear`, the first
+/// of them apart. A run that touched no pending cell is the same whatever the pending cells hold.
+pub struct HoleWatch {
+    lo: BlockPos,
+    hi: BlockPos,
+    cells: Vec<BlockPos>,
+    pending: std::sync::atomic::AtomicU64,
+    touched: std::sync::atomic::AtomicU64,
+    /// 0, or 1 + the index of the first pending cell touched.
+    first: std::sync::atomic::AtomicU32,
+}
+
+impl Clone for HoleWatch {
+    fn clone(&self) -> Self {
+        use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+        HoleWatch {
+            lo: self.lo,
+            hi: self.hi,
+            cells: self.cells.clone(),
+            pending: AtomicU64::new(self.pending.load(Relaxed)),
+            touched: AtomicU64::new(self.touched.load(Relaxed)),
+            first: AtomicU32::new(self.first.load(Relaxed)),
+        }
+    }
+}
+
+impl HoleWatch {
+    /// Every cell pending.
+    pub fn new(cells: Vec<BlockPos>) -> HoleWatch {
+        use std::sync::atomic::{AtomicU32, AtomicU64};
+        assert!(!cells.is_empty() && cells.len() <= 64, "1 to 64 watched cells");
+        let lo = BlockPos::new(cells.iter().map(|c| c.x).min().unwrap(), cells.iter().map(|c| c.y).min().unwrap(), cells.iter().map(|c| c.z).min().unwrap());
+        let hi = BlockPos::new(cells.iter().map(|c| c.x).max().unwrap(), cells.iter().map(|c| c.y).max().unwrap(), cells.iter().map(|c| c.z).max().unwrap());
+        let all = if cells.len() == 64 { u64::MAX } else { (1u64 << cells.len()) - 1 };
+        HoleWatch { lo, hi, cells, pending: AtomicU64::new(all), touched: AtomicU64::new(0), first: AtomicU32::new(0) }
+    }
+
+    #[inline]
+    fn touch(&self, p: BlockPos) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if p.x < self.lo.x || p.y < self.lo.y || p.z < self.lo.z || p.x > self.hi.x || p.y > self.hi.y || p.z > self.hi.z {
+            return;
+        }
+        let pending = self.pending.load(Relaxed);
+        for (i, c) in self.cells.iter().enumerate() {
+            if *c == p && pending >> i & 1 == 1 {
+                self.touched.fetch_or(1 << i, Relaxed);
+                if self.first.load(Relaxed) == 0 {
+                    self.first.store(i as u32 + 1, Relaxed);
+                }
+            }
+        }
+    }
+
+    /// The index of the first pending cell touched since `clear`.
+    pub fn first(&self) -> Option<usize> {
+        let f = self.first.load(std::sync::atomic::Ordering::Relaxed);
+        (f != 0).then(|| f as usize - 1)
+    }
+
+    /// The pending cells touched since `clear`, one bit each.
+    pub fn touched(&self) -> u64 {
+        self.touched.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn clear(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.first.store(0, Relaxed);
+        self.touched.store(0, Relaxed);
+    }
+
+    pub fn pending(&self) -> u64 {
+        self.pending.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Cell i is decided from now on.
+    pub fn decide(&self, i: usize) {
+        self.pending.fetch_and(!(1u64 << i), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 fn section_key(p: BlockPos) -> (i32, i32, i32) {
     (p.x >> 4, p.y >> 4, p.z >> 4)
 }
@@ -257,6 +341,7 @@ impl Level {
             block_drops: true,
             listeners: HashMap::new(),
             touch: None,
+            holes: None,
             writes: 0,
         }
     }
@@ -275,6 +360,9 @@ impl Level {
     pub fn get_block_state(&self, p: BlockPos) -> BlockState {
         if let Some(t) = &self.touch {
             t.touch(p, self.game_time);
+        }
+        if let Some(h) = &self.holes {
+            h.touch(p);
         }
         self.peek(p)
     }
@@ -299,6 +387,9 @@ impl Level {
     fn chunk_set_block_state(&mut self, pos: BlockPos, state: BlockState, fl: i32) -> Option<BlockState> {
         if let Some(t) = &self.touch {
             t.touch(pos, self.game_time);
+        }
+        if let Some(h) = &self.holes {
+            h.touch(pos);
         }
         self.writes += 1;
         let key = section_key(pos);
@@ -371,6 +462,9 @@ impl Level {
 
     /// LevelChunk.getBlockEntity(pos, CHECK): a removed entry is dropped and not returned.
     pub fn get_block_entity(&mut self, pos: BlockPos) -> Option<usize> {
+        if let Some(h) = &self.holes {
+            h.touch(pos);
+        }
         let id = *self.block_entities.get(&pos)?;
         if self.be_arena[id].removed {
             self.block_entities.remove(&pos);

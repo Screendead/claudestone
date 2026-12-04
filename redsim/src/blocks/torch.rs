@@ -31,7 +31,7 @@ fn has_neighbor_signal(level: &Level, pos: BlockPos, state: BlockState) -> bool 
 }
 
 /// BaseTorchBlock.canSurvive (canSupportCenter: CENTER) and the wall torch's (FULL).
-fn can_survive(level: &Level, pos: BlockPos, state: BlockState) -> bool {
+pub(crate) fn can_survive(level: &Level, pos: BlockPos, state: BlockState) -> bool {
     if is_wall(state) {
         let f = state.get_dir("facing");
         let p = pos.relative(f.opposite());
