@@ -4,6 +4,7 @@
 //! usage: probe CASE --k K --draws D [--first D0] [--seed S] [--budget B] [--threads T] [--out FILE]
 //!        probe CASE --k 1 --every --draws D   draw d empties slot d
 //!        add --shard I/N to run one of N processes over the same draws (merged by scripts.probe fit)
+//!        add --feed S for tools/search_viz's progress lines on stdout (tools/search_viz/README.md)
 //!        probe CASE --reference         print the original door's doorway trace
 //!        probe CASE --eval 'x,y,z=STATE;...'   one assignment: the first tick that differs
 //!        probe CASE --k K --positions [--seed S] [--every] [--threads T]   "DRAW POS" lines on stdin, a
@@ -419,6 +420,11 @@ fn main() {
     };
     let a = case.alpha.len() as u128;
     let space = a.pow(k as u32);
+    let feed: f64 = arg(&args, "--feed").map_or(0.0, |v| v.parse().unwrap());
+    let case_name = args[1].rsplit('/').next().unwrap().to_string();
+    let t0 = Instant::now();
+    let unix0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let next_feed = AtomicU64::new(0);
 
     if args.iter().any(|a| a == "--positions") {
         serve_positions(&case, &ground, &reference, k, seed, every, threads);
@@ -434,6 +440,20 @@ fn main() {
             place(&mut base, case.abs(*p), b, *strict);
         }
         let total = budget.map_or(space, |b| b.min(space));
+        if feed > 0.0 {
+            let slots: Vec<String> = cmd_of.iter().map(|&i| format!("[{},{},{}]", case.cmds[i].0 .0, case.cmds[i].0 .1, case.cmds[i].0 .2)).collect();
+            let orig: Vec<String> = original.iter().map(|o| o.to_string()).collect();
+            println!(
+                "{{\"feed\":\"unit\",\"backend\":\"redsim\",\"case\":\"{case_name}\",\"k\":{k},\"draw\":{draw},\"seed\":{seed},\"alphabet\":{a},\"slots\":[{}],\"original\":[{}],\"size\":{total},\
+                 \"space\":\"{space}\",\"mul\":\"{}\",\"add\":\"{}\",\"first\":{first_draw},\"draws\":{draws},\"shard\":[{shard},{shards}],\"chunk\":64,\"threads\":{threads},\"t\":{:.3}}}",
+                slots.join(","),
+                orig.join(","),
+                d.mul,
+                d.add,
+                unix0 + t0.elapsed().as_secs_f64()
+            );
+            next_feed.store((t0.elapsed().as_secs_f64() + feed).to_bits(), Ordering::Relaxed);
+        }
         let next = AtomicU64::new(0);
         let found: Mutex<Vec<(u128, Vec<usize>)>> = Mutex::new(vec![]);
         let refused = AtomicU64::new(0);
@@ -453,7 +473,20 @@ fn main() {
                             continue;
                         }
                         let end = (start + CHUNK as u128).min(total);
-                        evaluated.fetch_add((end - start) as u64, Ordering::Relaxed);
+                        let simulated = evaluated.fetch_add((end - start) as u64, Ordering::Relaxed) + (end - start) as u64;
+                        if feed > 0.0 {
+                            let due = next_feed.load(Ordering::Relaxed);
+                            let now = t0.elapsed().as_secs_f64();
+                            if now >= f64::from_bits(due)
+                                && next_feed.compare_exchange(due, (now + feed).to_bits(), Ordering::Relaxed, Ordering::Relaxed).is_ok()
+                            {
+                                let hits = found.lock().unwrap().len();
+                                println!(
+                                    "{{\"feed\":\"tick\",\"draw\":{draw},\"shard\":{shard},\"done\":{end},\"simulated\":{simulated},\"covered\":{simulated},\"hits\":{hits},\"t\":{:.3}}}",
+                                    unix0 + now
+                                );
+                            }
+                        }
                         for pos in start..end {
                             let sub = d.sub(pos);
                             match catch_unwind(AssertUnwindSafe(|| case.run(base.clone(), from, &sub, Some(&reference)))) {
