@@ -8,7 +8,35 @@ is a real candidate. The page takes the walk position the search has reached at 
 feed line, advanced at the measured rate) and decodes it, so frames step about rate/60 candidates apart.
 The strip at the bottom adds one column per frame, one row per hole, coloured by the block in it.
 
-## On the GPU machine (the normal way)
+## Run it on your own PC (from a fresh clone)
+
+You need a PC with an NVIDIA GPU and Docker. On Windows that is Docker Desktop with the WSL 2 backend and a
+current NVIDIA driver; on Linux it is Docker and the NVIDIA Container Toolkit. Nothing else is needed: no
+Minecraft, Python or Rust on the PC itself.
+
+```sh
+git clone https://github.com/Screendead/claudestone.git
+cd claudestone/tools/search_viz
+docker compose up -d --build
+```
+
+Then open http://localhost:8765 and press Start. The first build takes a few minutes: it compiles redsim and
+installs CuPy. The service starts with Docker from then on, and comes back running or stopped as you left it.
+Its files are in `tools/search_viz/data/`:
+
+- `plan.txt` lists the steps to work through, `CASE K DRAWS BUDGET` per line. The first plan searches the
+  library's `door_3x3_plane`, k = 6, 1000 draws of 2e8 candidates.
+- Your own cases (`python -m scripts.probe case SPEC OUT.txt --plane`) go next to it as `NAME.txt`, with a
+  `NAME K DRAWS BUDGET` line in `plan.txt`. They are compiled for G3 when the service starts, so run
+  `docker compose restart` after adding one.
+- `log` is the search's output; each result is a `{"k"` line (`hits`, `hit_list`, per draw).
+
+`SEARCH_VIZ_PORT=8766 docker compose up -d` serves on another port. `docker compose down` removes the service
+and leaves `data/` alone. After `git pull`, `docker compose up -d --build` rebuilds it.
+
+## Installing from another computer
+
+(How the project's own desktop is set up, from the Mac.)
 
 The search runs as a resident service on the machine with the GPU, like a folding client: a page on that
 machine's own `http://localhost:8765` with Start and Stop, and the live view. Nothing runs or relays from
