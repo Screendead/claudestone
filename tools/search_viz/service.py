@@ -5,9 +5,11 @@ g3_search_resident.py reads the log and prints the next chunk's arguments, g3_se
 chunk (exit 255: run the next one; DONE: finished). Output is appended to DIR/log, which the page follows.
 Stop kills the chunk's process group; its unfinished draw has no result line, so Start runs it again.
 Whether it runs is kept in DIR/state.json, so a restarted container comes back as it was left.
+The lane (plan.txt's `lane I/N` line, gpu/g3_search_resident.py) is set from the page too.
 """
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -23,6 +25,7 @@ class Controller:
         self.state_file = job / "state.json"
         self.lock = threading.Lock()
         self.child: subprocess.Popen | None = None
+        self.restarting = False
         saved = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
         self.want = saved.get("want", "stopped")
         self.status = "stopped"
@@ -31,7 +34,34 @@ class Controller:
         threading.Thread(target=self._gpu, daemon=True).start()
 
     def state(self) -> dict:
-        return {"want": self.want, "status": self.status, "detail": self.detail}
+        return {"want": self.want, "status": self.status, "detail": self.detail, "lane": self.lane()}
+
+    def lane(self) -> str:
+        plan = self.job / "plan.txt"
+        lines = plan.read_text().splitlines() if plan.exists() else []
+        return next((l.split()[1] for l in reversed(lines) if l.split()[:1] == ["lane"] and len(l.split()) > 1), "")
+
+    def set_lane(self, lane: str) -> str | None:
+        """Write plan.txt's lane line ('' removes it); a running chunk is restarted so it takes effect now.
+        Returns an error for the page, or None."""
+        lane = lane.strip().replace(" ", "")
+        if lane:
+            m = re.fullmatch(r"(\d+(?:,\d+)*)/(\d+)", lane)
+            mine = [int(i) for i in m.group(1).split(",")] if m else []
+            if not m or not all(1 <= i <= int(m.group(2)) for i in mine) or len(set(mine)) != len(mine):
+                return "a lane is I/N with 1 <= I <= N, e.g. 2/3, or several: 2,3/5"
+        plan = self.job / "plan.txt"
+        with self.lock:
+            lines = [l for l in (plan.read_text().splitlines() if plan.exists() else []) if l.split()[:1] != ["lane"]]
+            plan.write_text("\n".join(lines + ([f"lane {lane}"] if lane else [])) + "\n")
+            self._say(f"lane {lane or 'none (every draw)'}")
+            child = self.child
+            if child:
+                self.restarting = True
+            self._announce()
+        if child:
+            self._kill(child)
+        return None
 
     def _announce(self):
         self.state_file.write_text(json.dumps({"want": self.want}))
@@ -52,16 +82,21 @@ class Controller:
             child = self.child
             self._announce()
         if child:
-            for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, None)):
-                try:
-                    os.killpg(child.pid, sig)
-                except ProcessLookupError:
-                    break
-                try:
-                    child.wait(wait)
-                    break
-                except subprocess.TimeoutExpired:
-                    pass
+            self._kill(child)
+
+    @staticmethod
+    def _kill(child: subprocess.Popen):
+        """The chunk's process group; its unfinished draw has no result line, so it is run again."""
+        for sig, wait in ((signal.SIGTERM, 10), (signal.SIGKILL, None)):
+            try:
+                os.killpg(child.pid, sig)
+            except ProcessLookupError:
+                break
+            try:
+                child.wait(wait)
+                break
+            except subprocess.TimeoutExpired:
+                pass
 
     def _loop(self):
         env = dict(os.environ, JOB_LOG=str(self.log), JOB_DIR=str(self.job), PYTHONUNBUFFERED="1")
@@ -98,7 +133,8 @@ class Controller:
             code = self.child.wait()
             with self.lock:
                 self.child = None
-            if self.want != "running":
+                restarted, self.restarting = self.restarting, False
+            if self.want != "running" or restarted:
                 continue
             if code not in (0, 255):
                 self.status, self.detail, self.want = "failed", f"chunk exited {code} (see the log)", "stopped"

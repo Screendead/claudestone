@@ -155,7 +155,16 @@ def replay(hub: Hub, path: Path, speed: float, once: bool, gap: float = 1.5):
         time.sleep(2)
 
 
-def handler(hub: Hub, control=None):
+def results(log: Path, plan: Path | None) -> bytes:
+    """The log's results only, to send to whoever pools them (scripts.probe fit reads it, and so does
+    g3_search_resident.py as a log): the plan as # lines, then each chunk line and its {"k"/{"fewer" lines."""
+    out = [f"# plan.txt: {l}\n" for l in (plan.read_text().splitlines() if plan and plan.exists() else []) if l.strip()]
+    with open(log, errors="replace") as f:
+        out += [l for l in f if l.startswith(("chunk ", '{"k"', '{"fewer"'))]
+    return "".join(out).encode()
+
+
+def handler(hub: Hub, control=None, log: Path | None = None):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -177,6 +186,16 @@ def handler(hub: Hub, control=None):
                         self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError):
                     return
+            elif self.path == "/results" and log:
+                lane = control.lane().replace("/", "of").replace(",", "+") if control else ""
+                name = f"search-results{'-lane' + lane if lane else ''}-{time.strftime('%Y%m%d-%H%M')}.log"
+                body = results(log, control.job / "plan.txt" if control else None)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
             elif self.path in ("/", "/index.html"):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -186,6 +205,15 @@ def handler(hub: Hub, control=None):
                 self.send_error(404)
 
         def do_POST(self):
+            if control is not None and self.path == "/lane":
+                err = control.set_lane(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()[:100])
+                body = (err or "").encode()
+                self.send_response(400 if err else 200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if control is None or self.path not in ("/start", "/stop"):
                 self.send_error(404)
                 return
@@ -237,7 +265,7 @@ def main(argv=None):
     else:
         target = lambda: follow(hub, a.log)  # noqa: E731
     threading.Thread(target=target, daemon=True).start()
-    srv = ThreadingHTTPServer((a.bind, a.port), handler(hub, control))
+    srv = ThreadingHTTPServer((a.bind, a.port), handler(hub, control, None if a.replay else a.log))
     srv.daemon_threads = True
     print(f"search_viz: http://127.0.0.1:{a.port}/  ({a.replay or a.log})", file=sys.stderr)
     try:
