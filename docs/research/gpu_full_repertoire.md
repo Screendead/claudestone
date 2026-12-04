@@ -121,8 +121,12 @@ desktop's memory. Units and results move as files, as below.
 lines are recorded from this machine's build. Both binaries now print an order-free checksum of every run's
 candidate and outcome, and `compose --plan --max-sims` replaces the sweep's wall-clock `timeout`, so a unit is
 a pure function of (binary, case, arguments). `fill` and SAT instances are not in it yet, nor the GPU parts
-below. Checked: the Windows build's output equals the macOS build's line for line (less `seconds`) on the
-selftest and a 32-unit sample of the sweep, run natively on the desktop's Windows.
+below. Checked natively on the desktop's Windows (i9-9900K, 16 processes): the selftest passed, so the Windows
+build printed the macOS build's lines exactly (less `seconds`), and of a random 32 of the first batch's 4,198 units
+(the compose sweep, areas 12 to 32, `--nodes 60 --fan 10 --max-sims 2e6`) the 5 re-run on the laptop matched line
+for line, the one door found (a 5x6 box, area 30) included. Those 32 took 1,242 s each on average (max 2,929 s),
+at 714 runs a second per process: about 1,450 process-hours for the batch on that CPU (MEASURED on 32 units;
+the batch total is extrapolated). Results: 12 exhausted, 12 out of nodes, 7 out of runs, 1 found.
 
 **What they get.** A zip: `worker.py`, the `gpu/` headers and a `requirements.txt` (CuPy for CUDA 12 with an NVRTC
 of 12.8 or newer, which Blackwell cards need; a current NVIDIA driver). They install Python and the requirements
