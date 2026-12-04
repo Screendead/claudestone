@@ -1,8 +1,8 @@
 // The door screen's CPU twin as a shared library for door.py (ctypes).
 #include "door.h"
 
-// gv: w, h, m, phase, cmdt, drive
-static door_geo geo(const int *v) { door_geo g = {v[0], v[1], v[2], v[3], v[4], v[5]}; return g; }
+// gv: w, h, m, phase, cmdt, drive, mat, deep
+static door_geo geo(const int *v) { door_geo g = {v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]}; return g; }
 static void res(const door_res *r, int *o) {
   int v[16] = {r->flags, r->flag_tick, r->hit, r->door_left, r->moving, r->mismatch, r->open_t, r->close_t, r->box,
                r->r0, r->c0, r->r1, r->c1, r->pistons, r->blocks, r->energy};
