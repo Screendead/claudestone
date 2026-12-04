@@ -1,7 +1,7 @@
 """Summaries of probe's --touch-stats and --merge-stats output.
 
 usage: python -m scripts.probe.prune_report touch A FILE   (lines: draw cand k touched stop door)
-       python -m scripts.probe.prune_report merge FILE     (lines: sample A full to_stop stop_rows passfail refused stop door)
+       python -m scripts.probe.prune_report merge FILE     (lines: sample A full to_stop stop_rows passfail refused stop door touched)
 
 touch: an exact walk that branches only on holes a run touches has one leaf per (touched holes,
 their letters); a candidate with j untouched holes shares its leaf with A^j - 1 others, so
@@ -54,14 +54,16 @@ def merge(path):
     rows = [l.split() for l in open(path)]
     used = [r for r in rows if r[1] != "none"]
     print(f"{len(rows)} samples, {len(rows) - len(used)} with no touched hole (skipped)")
-    for label, sel in (("all", used), ("no doorway hole", [r for r in used if r[8] == "0"]), ("doorway hole", [r for r in used if r[8] == "1"])):
+    groups = [("all", used), ("varied hole not in the doorway", [r for r in used if r[8] == "0"]), ("varied hole in the doorway", [r for r in used if r[8] == "1"])]
+    groups += [(f"{t} holes touched", [r for r in used if r[9] == str(t)]) for t in sorted({int(r[9]) for r in used})]
+    for label, sel in groups:
         if not sel:
             continue
         a = int(sel[0][1])
         n = len(sel)
         ctx = Counter("works" if r[7] == "-1" else "refused" if r[7] == "-2" else "stops" for r in sel)
         print(f"{label}: {n} touched holes, A={a}, contexts {dict(ctx)}, refused letters {sum(int(r[6]) for r in sel) / (n * a):.3%}")
-        for col, name in ((2, "full trace"), (3, "trace to own stop + stop row"), (4, "stop row"), (5, "works/fails")):
+        for col, name in ((2, "full trace + stop row"), (3, "trace to own stop + stop row"), (4, "stop row"), (5, "works/fails")):
             v = sorted(int(r[col]) for r in sel)
             mean = sum(v) / n
             dist = Counter(v)

@@ -655,7 +655,9 @@ mod measure {
     /// letter), one hole it touched, and that hole run through the whole alphabet to the end of the
     /// schedule. Classes: the trace of every other cell of the box (full; up to the variant's own
     /// stop row with the row), the stop row alone, and works/fails. A refused letter is one class.
-    /// "sample hole_letter_count trace_full trace_to_stop stop_row passfail refused stop door"
+    /// "sample A trace_full trace_to_stop stop_row passfail refused stop door touched": door is
+    /// whether the varied hole is a doorway cell; the full trace is keyed with the stop row (a
+    /// doorway hole's own letter is outside the trace but decides the verdict).
     pub fn merge_stats(c: &Ctx, k: usize, samples: u64, seed: u64, threads: usize, near: bool) {
         let grow = 4;
         let (lo, hi) = (BlockPos::new(c.lo.x - grow, (c.lo.y - grow).max(c.case.floor.1[4]), c.lo.z - grow), BlockPos::new(c.hi.x + grow, c.hi.y + grow, c.hi.z + grow));
@@ -665,7 +667,7 @@ mod measure {
             let sub: Vec<(usize, usize)> = if near { d.cmd_of.iter().zip(&d.original).map(|(&ci, &o)| (ci, o)).collect() } else { random_sub(&d, &mut rng) };
             let (stop, t) = touched_run(c, d.from, &sub);
             if t.is_empty() {
-                return format!("{i} none - - - - - {stop} {}", door_hole(c, &sub) as u8);
+                return format!("{i} none - - - - - {stop} - 0");
             }
             let h = t[rng.below(t.len() as u64) as usize];
             let hp = c.case.abs(c.case.cmds[sub[h].0].0);
@@ -718,9 +720,11 @@ mod measure {
                 let mut v = snaps[..cut].to_vec();
                 v.push(stop_row as u64);
                 to_stop.insert(v);
+                snaps.push(stop_row as u64);
                 full.insert(snaps);
             }
-            format!("{i} {} {} {} {} {} {refused} {stop} {}", c.case.alpha.len(), full.len(), to_stop.len(), rows.len(), pf.len(), door_hole(c, &sub) as u8)
+            let door = c.case.watch.contains(&c.case.cmds[sub[h].0].0) as u8;
+            format!("{i} {} {} {} {} {} {refused} {stop} {door} {}", c.case.alpha.len(), full.len(), to_stop.len(), rows.len(), pf.len(), t.len())
         });
         let mut so = std::io::stdout().lock();
         for l in lines {
