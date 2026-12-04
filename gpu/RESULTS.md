@@ -750,7 +750,8 @@ alike. Box: 23 x 24 x 17 cells (the build's bounds grown by 3 for moves, then 4 
 | k = 2, 40 draws x 1,000 (6,937 of them probe hits) | 40,001 | 84 | **0** |
 | k = 3, 20 draws x 250 | 5,001 | 89 | **0** |
 
-  The flagged runs agree up to their flag's frame. Every flag in them is a repeater on a moving piston.
+  The flagged runs agree up to their flag's frame. Every flag in these judged runs is a repeater on a
+  moving piston (the flags of the 500,000 and 2,000,000 sets below were counted, not broken down).
 - **The probe's own figures match.** On the first two sets, the twin in probe mode gives `probe`'s
   hits, first hit and fail-tick histogram per draw, the flagged candidates excepted.
 - **The judge is live.** Mutated twins on the 3,001: shape updates in `Direction` value order instead
@@ -795,7 +796,7 @@ gentle, both under `taskpolicy -c utility`, the same 40,000 candidates (k = 2, 4
 **Gate 2, the 3090 against the 12-thread twin.** The twin on the desktop (i9-9900K, 8 cores, 16
 threads; `remote_run --jobs 12`, a 12-CPU container), on the 500,000 candidates: 1.997e5, 1.996e5,
 1.998e5/s on 12 threads; 2.517e4/s on 1 thread (7.9x for 12 threads). Beside it ran another agent's
-2-CPU GPU job; no other search held CPUs. The GPU (`remote_run --gpus --jobs 2`) on the same
+2-CPU GPU job and dsat6 (up, its use not measured); no other search held CPUs. The GPU (`remote_run --gpus --jobs 2`) on the same
 candidates, the GPU otherwise idle (1.2 GB of 24 GB used by others, 0% at the start):
 
 | Schedule, level | Block x blocks per SM (grid) | Candidates/s | / 12-thread twin |
@@ -809,16 +810,25 @@ candidates, the GPU otherwise idle (1.2 GB of 24 GB used by others, 0% at the st
 | static, local | 512 x 16 (1,312), now the default | 1.51e6 (also in the verify run) | **7.5x** |
 | static, local | 256 x 24 (1,968) | 1.54e6 - 1.57e6 | **7.8x** |
 
-- The rate grows with the grid well past the threads the 3090 holds at once (82 SMs x 1,536).
-  INFERRED cause: with more blocks than fit, a block that finishes early is replaced at once, so the
-  block scheduler balances the uneven candidates (most stop in a few ticks, a hit runs all 225 frames). At 512 x 16,
-  671,744 threads for 500,000 candidates, every candidate has a thread of its own.
-- **On a longer stream.** On 2,000,000 candidates (k = 2, 2,000 draws), static, local, 512 x 16 gives
-  1.33e6/s (1.334e6, 1.329e6). The twin was not timed on those
-  2,000,000 on the desktop (another job held its search CPUs by then). On the laptop's twin, 1 thread,
-  the 2,000,000 run at 3.89e4/s against 3.23e4 and 3.47e4/s for the 500,000 (fewer hits, so earlier
-  exits): 1.16x. **INFERRED:** the 12-thread twin on the 2,000,000 at about 1.998e5 x 1.16 = 2.32e5/s,
-  so the GPU at about **5.7x** on that stream.
+- **The rate depends on candidates per thread in one launch.** Every figure in the table is one
+  launch of all 500,000 candidates; at 512 x 16 that is 671,744 threads, at most one candidate each.
+  The same settings on 2,000,000 candidates (k = 2, 2,000 draws, one launch), three reps where shown:
+
+  | Static, local | 500,000 | 2,000,000 |
+  |---|---|---|
+  | 128 x 8 (656) | 5.9e5 | 3.65e5 |
+  | 256 x 8 (656) | 1.12e6 | 6.65e5 |
+  | 256 x 16 (1,312) | 1.47e6 | 1.05e6 |
+  | 512 x 16 (1,312) | 1.51e6 | 1.33e6 |
+
+  The twin runs the 2,000,000 faster, not slower (laptop, 1 thread: 3.89e4/s against 3.23e4 and
+  3.47e4/s for the 500,000; fewer hits, so earlier exits), so the drop is not the candidates' mix: a
+  launch slows as each thread takes more candidates in turn. **The 7.5x holds for launches of at most
+  about one candidate per thread**; the three back-to-back 500,000 reps at 1.51e6 show launches of that
+  size keep the rate. A long search would feed the GPU in such launches. INFERRED, not measured: a
+  2,000,000 stream in four 500,000 launches at about 1.5e6/s. As one launch of 2,000,000 at 512 x 16
+  it is 1.33e6/s against the twin's rate there (not timed on the desktop, its CPUs held by then;
+  scaled by the laptop's 1.16x, about 2.32e5/s, INFERRED): about 5.7x.
 - The level in global memory, one per lane, is 1.6 to 4x slower than in local memory (INFERRED: local
   memory interleaves a warp's words, a per-lane level does not). Refill, which balances a lane at a
   time, is slower than static with a large grid at every size tried.
@@ -829,9 +839,9 @@ candidates, the GPU otherwise idle (1.2 GB of 24 GB used by others, 0% at the st
 
 ## Verdict
 - **Gate 1, twin against redsim per thread: 10.6x, bar 4x. Pass.**
-- **Gate 2, 3090 against the 12-thread twin: 7.5x on the same 500,000 candidates (measured; 7.8x at
-  256 x 24), and about 5.7x on a 2,000,000-candidate stream (INFERRED, the twin's rate there scaled
-  from the laptop), bar 5x. Pass, with less margin on the longer stream.**
+- **Gate 2, 3090 against the 12-thread twin: 7.5x on the same 500,000 candidates in one launch
+  (measured; 7.8x at 256 x 24), bar 5x. Pass.** It needs launches of at most about one candidate per
+  thread: 2,000,000 in one launch gives about 5.7x (the twin's rate there INFERRED).
 - **Exactness: 0 unflagged differences** in 48,003 whole-schedule runs (the original door and three
   candidate sets, k = 2 and 3), every cell G3 may write on every frame; kernel = twin byte for byte on
   500,000 and 2,000,000 candidates.
@@ -846,7 +856,9 @@ redsim/target/release/g3ref trim case.txt case_s0.txt
 redsim/target/release/g3ref compile case_s0.txt case_s0.g3      # prints the box, the -D sizes below
 redsim/target/release/g3ref draw case_s0.txt --k 2 --draws 40 --budget 1000 c2b.txt
 redsim/target/release/g3ref draw case_s0.txt --k 3 --draws 20 --budget 250 c3.txt
+redsim/target/release/g3ref draw case_s0.txt --k 2 --draws 10 --budget 300 c2.txt
 redsim/target/release/g3ref draw case_s0.txt --k 2 --draws 500 --budget 1000 c2_500k.txt
+redsim/target/release/g3ref draw case_s0.txt --k 2 --draws 2000 --budget 1000 c2_2m.txt
 cc -O3 -march=native -pthread -DG3_DX=23 -DG3_DY=24 -DG3_DZ=17 -o g3_twin gpu/g3_twin.c
 # twin against redsim: every frame of the whole schedule
 redsim/target/release/g3ref props > props_redsim.txt; ./g3_twin props | diff - props_redsim.txt
@@ -861,6 +873,12 @@ redsim/target/release/probe case_s0.txt --k 2 --draws 40 --budget 1000 > probe.j
 sh gpu/g3_make.sh case_s0.g3 c2_500k.txt
 python -m scripts.remote_run gpu/g3twin --jobs 12 --memory 4g -- sh run.sh sh -c './g3_twin bench case.g3 cands.txt 12 3 && ./g3_twin bench case.g3 cands.txt 1 1'
 python -m scripts.remote_run gpu/g3run --gpus --jobs 2 --memory 4g -- sh run.sh sh g3_gpu_all.sh
+# the 2,000,000 rows: sh gpu/g3_make.sh case_s0.g3 c2_2m.txt, then the same remote_run
+# the untrimmed case: redsim against the twin, whose flagged candidates would go to redsim
+redsim/target/release/g3ref compile case.txt case_full.g3
+redsim/target/release/g3ref draw case.txt --k 2 --draws 40 --budget 1000 cf2.txt
+redsim/target/release/probe case.txt --k 2 --draws 40 --budget 1000 > probe_full.jsonl
+./g3_twin probe case_full.g3 cf2.txt > twin_full.jsonl     # the rate, and "flagged" per draw
 ```
 The mutants of "Twin against redsim" are small edits to `g3.h`, judged with the commands above:
 neighbour updates in `Direction` value order, the observer's delay, the vacated cells in insertion
@@ -872,3 +890,5 @@ order, the repeater's tick priority, short retraction off.
 - A load that exercises the hash order of vacated cells (slime or honey beside observed cells), so the
   three mutants above are told apart.
 - The repeater on a moving piston (every flag in the judged runs above) followed instead of flagged.
+- Launches sized to about one candidate per thread (a `--chunk` in `g3_gpu.py`), and the 12-thread twin
+  timed on a 2,000,000 stream, to replace the inferred figures above.
