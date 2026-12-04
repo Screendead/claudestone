@@ -1180,6 +1180,49 @@ the vacated cells. At origin (370, 56, 210) redsim's order removes the second ob
 `vacated_observer_order_flipped.txt`, at (374, 56, 210), the order and the outcome reverse. The twin matches
 redsim at both origins, and so does the case at (-1234, 56, -777).
 
+**Mutants (MEASURED, the final header).** `gpu/g3_mutants.py` makes 24 mutants. Each changes one rule of `g3.h`
+by one exact text replacement, and the twin built from the copy is judged against redsim on every set:
+- door: 3,001 runs.
+- the seven fuzz profiles: 10,200 runs each.
+- the 5 hand-made cases.
+- the 964 equal library tests, as scripts.
+
+A mutant counts as caught when a run differs before any flag. The unmutated header differs nowhere. 22 of the
+24 are caught; the two that are not cannot be reached by anything G3 runs. Run time: 12 min 52 s on the laptop,
+6 jobs.
+
+| Mutant | Caught by |
+|---|---|
+| `dust_set_insertion_order` | door, dust, torch, comparator, lamp_target, moving_support, mixed, specs |
+| `dust_incoming_no_diagonals` | dust, torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `dust_no_line_fixup` | door, dust, torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `dust_no_indirect` | dust, torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `dust_sees_own_power` | door, dust, torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `dust_no_neighbouring_wires` | dust, torch, comparator, lamp_target, lever_button, moving_support, mixed |
+| `torch_burnout_9` | torch, comparator, lamp_target, mixed, cases, specs |
+| `torch_delay_3` | torch, comparator, lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `torch_prune_59` | torch, cases |
+| `comparator_subtract_as_compare` | comparator, mixed, specs |
+| `comparator_side_diodes_only` | comparator, moving_support, mixed, specs |
+| `comparator_priority_swapped` | door, comparator, moving_support, mixed, specs |
+| `comparator_output_kept_across_block_change` | not caught (below) |
+| `comparator_output_reset_on_same_block` | comparator, moving_support, mixed, specs |
+| `lamp_off_delay_2` | torch, comparator, lamp_target, lever_button, moving_support, mixed, specs |
+| `repeater_locked_by_repeaters_only` | comparator, moving_support, specs |
+| `wall_torch_powers_support` | door, torch, comparator, lamp_target, lever_button, moving_support, mixed, specs |
+| `moving_face_always_sturdy` | door, lamp_target, lever_button, moving_support, mixed |
+| `moving_face_never_sturdy` | door, lever_button, moving_support, mixed, specs |
+| `lever_button_direct_all_sides` | lamp_target, lever_button, moving_support, mixed, specs |
+| `button_tick_no_support_update` | not caught (below) |
+| `target_no_on_place_reset` | lamp_target, lever_button, moving_support, mixed, cases, specs |
+| `vacated_insertion_order` | cases |
+| `observer_delay_3` | door, dust, torch, lamp_target, moving_support, mixed, specs |
+
+`comparator_output_kept_across_block_change` would only show if a comparator were set over a dust, repeater or
+note block, whose codes use the same bits. `button_tick_no_support_update` breaks the button's own release
+tick, which G3 keeps for completeness: the harness, on the server and on SimRig, releases a pressed button
+with a setblock, and the probe's alphabet places buttons raw.
+
 **How to rerun the S1 gates.** These need the redsim Python extension built for the venv's Python (redsim's README).
 ```
 redsim/target/release/g3ref props | diff - <(./g3_twin props)          # a twin built for any box

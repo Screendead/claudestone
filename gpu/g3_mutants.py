@@ -104,12 +104,12 @@ MUTANTS = [
 ]
 
 
-# Mutants no probe case can tell apart: the reason replaces NOT CAUGHT and they do not fail the run.
+# Mutants nothing G3 runs can tell apart: the reason replaces NOT CAUGHT and they do not fail the run.
 UNREACHABLE = {
     'comparator_output_kept_across_block_change':
-        'a comparator is only placed by the case (raw writes); no set_block ever puts one over another block',
+        'nothing places a comparator over a block whose code has output bits: builds go down on air, the clone pass through a barrier',
     'button_tick_no_support_update':
-        'nothing schedules a button tick: only a press does, and the case format has no press',
+        'nothing in G3\'s inputs presses a button through the game: the harness releases a button with a setblock',
 }
 
 
