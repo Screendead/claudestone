@@ -806,7 +806,18 @@ A stone 3x3 one-plane door, built on the twin before any search (`seeds/door_3x3
 - **Not a record category:** slime and honey door blocks are not the plain categories' default door blocks
   (`docs/rules/`), so this door counts for knowledge, not for a record. A stone door under box 48 is what
   would be worth wiring.
-- **Rates:** RATE_PLACEHOLDER
+- **Rates:** about 1.1-1.3e6/s at phase 16, against 4.06e6/s in the first screen's table. This change is not
+  the cause: 60 s of the default 3x3 search (41,984 chains, `--miss 3000`) on the 3090 gives 1.255e6/s with
+  `door.h` as it was before this change and 1.301e6/s with it.
+  - **Where it came in (COMPUTED):** the code from before firing candidates (commit 465f4a2) gives 4.113e6/s on
+    the same run, so the drop came with commit 7ad9fed (phase length, firing candidates, seeds).
+  - **Not the candidate's size (COMPUTED):** 7ad9fed grew `door_cand` from 324 to 808 bytes with event
+    arrays. A build with them cut to 4 events (340 bytes; kernel equals twin, and every chain's state matches
+    the full build) still gave only 1.348e6/s, so it was not kept.
+  - **Leading suspect (INFERRED, untested):** 465f4a2 had the phase as a compile-time constant (`D_PHASE 16`)
+    and 7ad9fed made it a runtime value, which may stop the compiler unrolling the tick loop. Making it a
+    template or compile-time parameter per search again would test this.
+  - Phases of 24 and 32 ticks cost a further 1.7-2.1x, since each candidate runs 48 or 64 ticks.
 
 RESIDENT_PLACEHOLDER
 
