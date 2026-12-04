@@ -83,7 +83,7 @@ enum { K_AIR, K_STONE, K_SANDSTONE, K_CONCRETE, K_QUARTZ, K_GLASS, K_OBSIDIAN, K
 #define K_BARRIER 31  // only between the two writes of a clone onto itself
 enum { D_DOWN, D_UP, D_NORTH, D_SOUTH, D_WEST, D_EAST };
 enum { PR_EXTREMELY_HIGH = -3, PR_VERY_HIGH = -2, PR_HIGH = -1, PR_NORMAL = 0 };
-enum { F_UNSUPPORTED = 1, F_OUTSIDE = 2, F_OVERFLOW = 4, F_MOVING_SHAPE = 8, F_HASH_BIN = 16, F_OVERDUE = 32 };
+enum { F_UNSUPPORTED = 1, F_OUTSIDE = 2, F_OVERFLOW = 4, F_MOVING_SHAPE = 8, F_HASH_BIN = 16, F_OVERDUE = 32, F_PENDING = 64 };
 enum { S_FULL, S_CENTER, S_RIGID };
 #define G3_UNSUPPORTED 0xFFFF
 
@@ -144,6 +144,10 @@ typedef struct {
   int tog_t[G3_MAXTOG];
   // the run's progress (g3_begin / g3_advance)
   int phase_cycle, phase_half, phase_tick, row, result;
+#ifdef G3_TREE
+  int touch;                          // the pending cell touched first (F_PENDING)
+  unsigned int dbit[(G3_N + 31) / 32];  // the cells in dirty: a cell is listed once, so a snapshot is the list
+#endif
 } g3_level;
 
 G3_FN void g3_flag(g3_level *L, int f) {
@@ -218,7 +222,22 @@ G3_FN int g3_sticky_block(unsigned short c) { return KIND(c) == K_SLIME || KIND(
 G3_FN int g3_is_piston(unsigned short c) { return KIND(c) == K_PISTON || KIND(c) == K_STICKY; }
 
 // ---- cells ----------------------------------------------------------------------------------
-#define AT(L, i) ((L)->c[i])
+// Every read or write of a cell's state goes through AT. RAW is for what is not the game: placing the
+// build, resetting, snapshots and frame hashes.
+#define RAW(L, i) ((L)->c[i])
+#ifdef G3_TREE
+// The tree walk (g3_tree.h): a hole not yet given a letter holds G3_PENDING, a code no block has. The
+// first access to one, unless a flag came first, stops the run with F_PENDING: what it did next would
+// depend on the letter.
+#define G3_PENDING 30
+G3_FN unsigned short *g3_cell(g3_level *L, int i) {
+  if (L->c[i] == G3_PENDING && !L->flags) { L->flags = F_PENDING; L->touch = i; }
+  return &L->c[i];
+}
+#define AT(L, i) (*g3_cell((L), (i)))
+#else
+#define AT(L, i) RAW(L, i)
+#endif
 G3_FN void g3_coords(int i, int *x, int *y, int *z) {
   *x = i % G3_DX; *z = (i / G3_DX) % G3_DZ; *y = i / G3_DXZ;
 }
@@ -227,10 +246,23 @@ G3_FN int g3_inside(const g3_case *C, int i) {
   g3_coords(i, &x, &y, &z);
   return x >= C->lo[0] && x <= C->hi[0] && y >= C->lo[1] && y <= C->hi[1] && z >= C->lo[2] && z <= C->hi[2];
 }
-G3_FN void g3_write(g3_level *L, int i, unsigned short v) {
+G3_FN void g3_write_raw(g3_level *L, int i, unsigned short v) {
+#ifdef G3_TREE
+  if (!((L->dbit[i >> 5] >> (i & 31)) & 1)) {
+    L->dbit[i >> 5] |= 1u << (i & 31);
+#endif
   if (L->ndirty < G3_MAXDIRTY) L->dirty[L->ndirty++] = (unsigned short)i;
   else L->ndirty = G3_MAXDIRTY + 1;  // reset copies the whole box
-  AT(L, i) = v;
+#ifdef G3_TREE
+  }
+#endif
+  RAW(L, i) = v;
+}
+G3_FN void g3_write(g3_level *L, int i, unsigned short v) {
+#ifdef G3_TREE
+  (void)g3_cell(L, i);
+#endif
+  g3_write_raw(L, i, v);
 }
 
 // Java's HashMap<BlockPos, BlockState> iteration order (and HashSet) for up to 12 keys (table of 16).
@@ -260,7 +292,7 @@ G3_FN int g3_will_tick_this_tick(const g3_level *L, int cell, int blk) {
 }
 
 // ---- block entities (moving pistons) and their tickers ---------------------------------------
-G3_FN int g3_be_at(const g3_level *L, int pos) {
+G3_FN int g3_be_at(g3_level *L, int pos) {
   unsigned short c = AT(L, pos);
   if (KIND(c) != K_MOVING) return -1;
   int s = MOV_SLOT(c);
@@ -610,7 +642,7 @@ G3_FN int g3_head_fits(unsigned short arm, unsigned short base) {
   int want = BIT(arm, 8) ? K_STICKY : K_PISTON;
   return KIND(base) == want && BIT(base, 8) && FACE(base) == FACE(arm);
 }
-G3_FN int g3_head_survives(const g3_level *L, unsigned short st, int pos) {
+G3_FN int g3_head_survives(g3_level *L, unsigned short st, int pos) {
   unsigned short base = AT(L, pos - g3_step(FACE(st)));
   return g3_head_fits(st, base) || (KIND(base) == K_MOVING && FACE(base) == FACE(st));
 }
@@ -653,7 +685,7 @@ G3_FN int g3_comparator_output(g3_level *L, int pos, unsigned short st) {
   int side = g3_diode_alternate(L, pos, st);
   return side > in ? 0 : BIT(st, 9) ? in - side : in;
 }
-G3_FN int g3_diode_prioritize(const g3_level *L, int pos, unsigned short st) {
+G3_FN int g3_diode_prioritize(g3_level *L, int pos, unsigned short st) {
   int d = g3_opp(FACE(st));
   unsigned short o = AT(L, pos + g3_step(d));
   return g3_is_diode(o) && FACE(o) != d;
@@ -977,8 +1009,8 @@ G3_FN int g3_res_index(const g3_res *r, int pos) {
   for (int i = 0; i < r->n; i++) if (r->list[i] == pos) return i;
   return -1;
 }
-G3_BIG int g3_add_line(g3_res *r, const g3_level *L, int start, int dir);
-G3_FN int g3_branch(g3_res *r, const g3_level *L, int from) {
+G3_BIG int g3_add_line(g3_res *r, g3_level *L, int start, int dir);
+G3_FN int g3_branch(g3_res *r, g3_level *L, int from) {
   unsigned short fs = AT(L, from);
   for (int d = 0; d < 6; d++) {
     if (g3_axis(d) == g3_axis(r->push)) continue;
@@ -987,7 +1019,7 @@ G3_FN int g3_branch(g3_res *r, const g3_level *L, int from) {
   }
   return 1;
 }
-G3_BIG int g3_add_line(g3_res *r, const g3_level *L, int start, int dir) {
+G3_BIG int g3_add_line(g3_res *r, g3_level *L, int start, int dir) {
   unsigned short next = AT(L, start);
   if (KIND(next) == K_AIR) return 1;
   if (!g3_pushable(next, r->push, 0, dir)) return 1;
@@ -1030,7 +1062,7 @@ G3_BIG int g3_add_line(g3_res *r, const g3_level *L, int start, int dir) {
     added++;
   }
 }
-G3_BIG int g3_resolve(g3_res *r, const g3_level *L, int ppos, int dir, int extending) {
+G3_BIG int g3_resolve(g3_res *r, g3_level *L, int ppos, int dir, int extending) {
   r->ppos = ppos; r->pdir = dir; r->n = 0; r->nd = 0;
   r->push = extending ? dir : g3_opp(dir);
   int start = extending ? ppos + g3_step(dir) : ppos + 2 * g3_step(dir);
@@ -1349,8 +1381,12 @@ G3_FN void g3_clear(g3_level *L) {
 }
 // The level back to the ground (floor and flush); the whole box the first time (ndirty < 0).
 G3_BIG void g3_reset(g3_level *L, const unsigned short *ground) {
-  if (L->ndirty < 0 || L->ndirty > G3_MAXDIRTY) for (int i = 0; i < G3_N; i++) AT(L, i) = ground[i];
-  else for (int j = 0; j < L->ndirty; j++) AT(L, L->dirty[j]) = ground[L->dirty[j]];
+#ifdef G3_TREE
+  if (L->ndirty < 0 || L->ndirty > G3_MAXDIRTY) for (int w = 0; w < (G3_N + 31) / 32; w++) L->dbit[w] = 0;
+  else for (int j = 0; j < L->ndirty; j++) L->dbit[L->dirty[j] >> 5] &= ~(1u << (L->dirty[j] & 31));
+#endif
+  if (L->ndirty < 0 || L->ndirty > G3_MAXDIRTY) for (int i = 0; i < G3_N; i++) RAW(L, i) = ground[i];
+  else for (int j = 0; j < L->ndirty; j++) RAW(L, L->dirty[j]) = ground[L->dirty[j]];
   L->ndirty = 0;
   g3_clear(L);
 }
@@ -1426,7 +1462,7 @@ G3_BIG void g3_begin(g3_level *L, const g3_case *C, const unsigned short *ground
     unsigned short code = C->cmd_code[i];
     for (int j = 0; j < k->k; j++) if (k->cmd[j] == i) code = C->alpha[k->alpha[j]];
     if (code == G3_UNSUPPORTED) { g3_flag(L, F_UNSUPPORTED); break; }
-    g3_write(L, C->cmd_cell[i], code);
+    g3_write_raw(L, C->cmd_cell[i], code);
   }
   L->phase_cycle = 0; L->phase_half = 0; L->phase_tick = -1 - C->settle; L->row = 0; L->result = -1;
 }
@@ -1447,7 +1483,7 @@ G3_BIG int g3_advance(g3_level *L, const g3_case *C, int *row) {
   return 1;
 }
 // The probe's test of one row: the doorway's blocks against the original door's.
-G3_FN int g3_row_differs(const g3_level *L, const g3_case *C, int row) {
+G3_FN int g3_row_differs(g3_level *L, const g3_case *C, int row) {
   for (int w = 0; w < C->nwatch; w++)
     if (KIND(AT(L, C->watch[w])) != C->ref[row * G3_MAXWATCH + w]) return 1;
   return 0;
@@ -1460,14 +1496,15 @@ G3_FN unsigned long long g3_mix(unsigned long long z) {
   return z ^ (z >> 31);
 }
 // The frame hash g3ref computes: every writable cell's code, and a moving piston's block entity.
-G3_FN unsigned long long g3_frame_hash(const g3_level *L, const g3_case *C) {
+G3_FN unsigned long long g3_frame_hash_masked(g3_level *L, const g3_case *C, const int *skip, int nskip) {
   unsigned long long h = 0x6A09E667F3BCC909ULL;
   for (int y = C->lo[1]; y <= C->hi[1]; y++)
     for (int z = C->lo[2]; z <= C->hi[2]; z++)
       for (int x = C->lo[0]; x <= C->hi[0]; x++) {
-        int i = (y * G3_DZ + z) * G3_DX + x;
-        unsigned short c = AT(L, i);
-        if (!c) continue;
+        int i = (y * G3_DZ + z) * G3_DX + x, skipped = 0;
+        for (int j = 0; j < nskip; j++) skipped |= skip[j] == i;
+        unsigned short c = RAW(L, i);
+        if (!c || skipped) continue;
         h = g3_mix(h ^ ((unsigned long long)VIEW(c) | (unsigned long long)i << 16));
         if (KIND(c) == K_MOVING) {
           int s = g3_be_at(L, i);
@@ -1481,6 +1518,7 @@ G3_FN unsigned long long g3_frame_hash(const g3_level *L, const g3_case *C) {
       }
   return h;
 }
+G3_FN unsigned long long g3_frame_hash(g3_level *L, const g3_case *C) { return g3_frame_hash_masked(L, C, 0, 0); }
 
 // The probe's outcome of one candidate: -1 works, else the first row that differs; -2 flagged first.
 // 16-byte result: final-state hash, outcome, flags, flag frame, frames run.
