@@ -87,6 +87,13 @@ tick; doors need it to measure opening and closing times, volume and seamlessnes
 - **Lead waits out another run's 3-hour hold** (2026-11-22, asked when the no-progress counter reached 3). Jack's
   answer, verbatim: "A · Wait it out". Acted on: a cloud PR pushed in the last 3 hours stays another run's claim; idle
   runs wait rather than take it over sooner.
+- **GPUs on the whole repertoire** (2026-12-04; plan `docs/research/gpu_full_repertoire.md`). Three calls:
+  build one engine for every block (G3), built like G1 and G2, after a 2-day speed test with a stop rule; when a
+  volunteer starts (now, on CPU work with a Windows build of redsim, their GPUs once G3 passes its gates); and
+  rewrite this plan's branch to drop a first draft that quoted local-only search figures. Jack's answer, verbatim:
+  "i accept all of your recommended choices". Acted on: the branch was squashed and force-pushed; the G3 speed test,
+  the volunteer kit and the 3090's day-one door screen run started the same day. GPU jobs run at full priority and
+  hold the card while they run (Jack, 2026-12-04).
 
 ## Queued
 
