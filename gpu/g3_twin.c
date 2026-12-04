@@ -5,6 +5,8 @@
 //   g3_twin probe CASE CANDS [--threads T]          the probe's outcome per draw, as `probe` prints it, and the rate
 //   g3_twin verify CASE CANDS THREADS OUT           the 16-byte result of every candidate (kernel = twin: cmp)
 //   g3_twin bench CASE CANDS THREADS [REPS]         candidates/s, with the probe's early exit
+//   g3_twin script CASE OUT                         a recorded library test (g3ref script-compile): a frame
+//                                                   hash after each command and each tick (g3ref script-judge)
 //   g3_twin judge CASE CANDS OUT                    per frame hashes for the original door and every candidate,
 //                                                   the whole schedule (twin = redsim: g3_judge.py)
 #include <pthread.h>
@@ -19,6 +21,7 @@ static unsigned short *GROUND;
 static g3_cand *CANDS;
 static int *DRAW;
 static long NCAND;
+static int NOPS, (*OPS)[6];
 
 static void die(const char *m) { fprintf(stderr, "%s\n", m); exit(2); }
 
@@ -55,6 +58,11 @@ static void load_case(const char *path) {
     } else if (!strcmp(w, "alpha")) {
       if (fscanf(f, "%d", &CASE.nalpha) != 1 || CASE.nalpha > G3_MAXALPHA) die("alpha");
       for (int i = 0, c; i < CASE.nalpha; i++) { if (fscanf(f, "%d", &c) != 1) die("alpha"); CASE.alpha[i] = (unsigned short)c; }
+    } else if (!strcmp(w, "ops")) {
+      if (fscanf(f, "%d", &NOPS) != 1) die("ops");
+      OPS = malloc((NOPS + 1) * sizeof *OPS);
+      for (int i = 0; i < NOPS; i++)
+        for (int j = 0; j < 6; j++) if (fscanf(f, "%d", &OPS[i][j]) != 1) die("op");
     } else die(w);
   }
   fclose(f);
@@ -191,6 +199,35 @@ static void props(void) {
 int main(int argc, char **argv) {
   if (argc < 2) die("usage: g3_twin {props | probe | verify | bench | judge} ...");
   if (!strcmp(argv[1], "props")) { props(); return 0; }
+  if (!strcmp(argv[1], "script")) {
+    if (argc < 4) die("script CASE OUT");
+    load_case(argv[2]);
+    g3_level *L = new_level();
+    g3_reset(L, GROUND);
+    L->t = CASE.flush;
+    long nf = 0;
+    for (int i = 0; i < NOPS; i++) nf += OPS[i][0] == 2 ? OPS[i][1] : 1;
+    unsigned long long *h = malloc((nf + 1) * sizeof *h);
+    long f = 0;
+    for (int i = 0; i < NOPS && !L->flags; i++) {
+      int *o = OPS[i];
+      L->frame = (int)f;
+      if (o[0] == 0) g3_cmd_setblock(L, &CASE, o[1], (unsigned short)o[2], o[3], o[4], o[5]);
+      else if (o[0] == 1) g3_cmd_clone_self(L, &CASE, o[1]);
+      else {
+        for (int n = 0; n < o[1] && !L->flags; n++) { L->frame = (int)f; g3_tick(L, &CASE); if (!L->flags) h[f++] = g3_frame_hash(L, &CASE); }
+        continue;
+      }
+      if (!L->flags) h[f++] = g3_frame_hash(L, &CASE);
+    }
+    for (; f < nf; f++) h[f] = 0xFFFFFFFFFFFFFFFEULL;
+    FILE *out = fopen(argv[3], "wb");
+    fwrite(h, 8, nf, out);
+    fclose(out);
+    if (L->flags) fprintf(stderr, "%s: %ld frames, flagged %#x at frame %d\n", argv[3], nf, L->flags, L->flag_frame);
+    else fprintf(stderr, "%s: %ld frames\n", argv[3], nf);
+    return 0;
+  }
   if (argc < 4) die("CASE CANDS");
   load_case(argv[2]);
   load_cands(argv[3]);

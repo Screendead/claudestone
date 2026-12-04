@@ -12,6 +12,11 @@
 //!                                                run on redsim for the whole schedule; per frame, a hash of
 //!                                                every cell G3 may write, in G3's codes (u64 LE)
 //!   g3ref frames CASE 'i=a;...' [--from F --to T]   the cells that change, per frame, in G3's codes
+//!   g3ref names                                  the block names G3 has codes for
+//!   g3ref script-compile SCRIPT OUT              a recorded library test (gpu/g3_specs.py) as the twin's
+//!                                                case and commands; exit 3 when G3 cannot hold it
+//!   g3ref script-judge SCRIPT OUT                the script on redsim: a frame hash after each command
+//!                                                and each tick
 //!
 //! Frames: 0 after the build is placed, then one after each settle tick, then per half cycle one
 //! after the input's setblock and one after each tick.
@@ -217,6 +222,13 @@ fn all_codes() -> Vec<u16> {
     }
     v.extend(PLAIN.iter().map(|n| plain_code(n).unwrap()));
     v
+}
+
+fn cmd_names() {
+    let mut names: Vec<String> = all_codes().into_iter().map(|c| decode(c).block().name().to_string()).collect();
+    names.sort();
+    names.dedup();
+    println!("{}", names.join("\n"));
 }
 
 fn cmd_props() {
@@ -746,6 +758,226 @@ fn cmd_frames(args: &[String]) {
     });
 }
 
+// ---- scripts: a library test's commands as SimRig sent them to redsim (gpu/g3_specs.py) -----------
+
+enum Op {
+    Set { p: (i32, i32, i32), block: Placed, strict: bool, nbt: Option<String> },
+    Clone((i32, i32, i32)),
+    Tick(u32),
+}
+
+struct Script {
+    ground: Vec<((i32, i32, i32), Placed)>,
+    flush: u32,
+    ops: Vec<Op>,
+}
+
+/// Script lines: `set X Y Z STATE strict|update [NBT]`, `clone X Y Z` (onto itself, force), `tick N`, in
+/// absolute coordinates. The strict sets before the first tick are the ground; that tick is the flush.
+fn load_script(path: &str) -> Script {
+    let text = std::fs::read_to_string(path).expect("script file");
+    let mut s = Script { ground: vec![], flush: 0, ops: vec![] };
+    let mut in_ground = true;
+    for line in text.lines() {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        let p = |i: usize| (w[i].parse().unwrap(), w[i + 1].parse().unwrap(), w[i + 2].parse().unwrap());
+        let op = match w[0] {
+            "set" => Op::Set { p: p(1), block: placed(w[4]), strict: w[5] == "strict", nbt: w.get(6).map(|n| n.to_string()) },
+            "clone" => Op::Clone(p(1)),
+            "tick" => Op::Tick(w[1].parse().unwrap()),
+            _ => panic!("script line: {line}"),
+        };
+        match op {
+            Op::Set { p, block, strict: true, nbt: None } if in_ground => s.ground.push((p, block)),
+            Op::Tick(n) if in_ground => {
+                s.flush = n;
+                in_ground = false;
+            }
+            _ => {
+                assert!(!in_ground, "a script starts with its ground and the flush: {line}");
+                s.ops.push(op);
+            }
+        }
+    }
+    s
+}
+
+impl Script {
+    /// The box in absolute coordinates: the commands' cells grown by MOVE, then READ, each dimension
+    /// rounded up to a multiple of 4 so twins built for one box serve many scripts.
+    fn boxed(&self) -> Boxed {
+        let mut lo = (i32::MAX, i32::MAX, i32::MAX);
+        let mut hi = (i32::MIN, i32::MIN, i32::MIN);
+        for op in &self.ops {
+            if let Op::Set { p, .. } | Op::Clone(p) = op {
+                lo = (lo.0.min(p.0), lo.1.min(p.1), lo.2.min(p.2));
+                hi = (hi.0.max(p.0), hi.1.max(p.1), hi.2.max(p.2));
+            }
+        }
+        let allow_lo = (lo.0 - MOVE, lo.1 - MOVE, lo.2 - MOVE);
+        let allow_hi = (hi.0 + MOVE, hi.1 + MOVE, hi.2 + MOVE);
+        let r = |a: i32, b: i32| (b - a + 1 + 2 * READ + 3) / 4 * 4;
+        Boxed {
+            lo: (allow_lo.0 - READ, allow_lo.1 - READ, allow_lo.2 - READ),
+            dims: (r(allow_lo.0, allow_hi.0), r(allow_lo.1, allow_hi.1), r(allow_lo.2, allow_hi.2)),
+            allow_lo,
+            allow_hi,
+        }
+    }
+
+    fn frames(&self) -> usize {
+        self.ops.iter().map(|o| if let Op::Tick(n) = o { *n as usize } else { 1 }).sum()
+    }
+
+    /// The script on redsim; `frame` sees the level after each command and each tick.
+    fn run(&self, mut frame: impl FnMut(&Level)) {
+        let mut level = Level::new();
+        let pos = |p: (i32, i32, i32)| BlockPos::new(p.0, p.1, p.2);
+        for (p, b) in &self.ground {
+            setblock(&mut level, pos(*p), &b.input, true);
+        }
+        for _ in 0..self.flush {
+            level.tick();
+        }
+        for op in &self.ops {
+            match op {
+                Op::Set { p, block, strict, nbt: None } => {
+                    setblock(&mut level, pos(*p), &block.input, *strict);
+                }
+                Op::Set { p, block, strict, nbt: Some(n) } => {
+                    let v = redsim::nbt::parse(n).unwrap();
+                    redsim::commands::setblock_nbt(&mut level, pos(*p), &block.input, *strict, &v).unwrap();
+                }
+                Op::Clone(p) => {
+                    redsim::commands::clone_self(&mut level, pos(*p));
+                }
+                Op::Tick(n) => {
+                    for _ in 0..*n {
+                        level.tick();
+                        frame(&level);
+                    }
+                    continue;
+                }
+            }
+            frame(&level);
+        }
+    }
+}
+
+/// The comparator OutputSignal a set's NBT loads, -1 for none; None: data G3 does not hold.
+fn script_out(block: &Placed, nbt: &Option<String>) -> Option<i32> {
+    let Some(n) = nbt else { return Some(-1) };
+    if block.input.state.block().name() != "comparator" {
+        return None;
+    }
+    let v = redsim::nbt::parse(n).ok()?;
+    if !v.keys().iter().all(|&k| k == "OutputSignal") {
+        return None;
+    }
+    v.get("OutputSignal").map_or(Some(0), |x| x.as_int())
+}
+
+/// The properties a set names that G3 keeps over the shape updates (g3_cmd_setblock's mask).
+fn script_mask(block: &Placed) -> u32 {
+    let mut m = 0;
+    for (k, _) in &block.input.defined {
+        m |= match k.as_str() {
+            "north" => 1,
+            "east" => 2,
+            "south" => 4,
+            "west" => 8,
+            "locked" => 16,
+            "instrument" => 32,
+            _ => 0,
+        };
+    }
+    m
+}
+
+fn cmd_script_compile(path: &str, out: &str) {
+    let s = load_script(path);
+    let b = s.boxed();
+    let cells = b.dims.0 as i64 * b.dims.1 as i64 * b.dims.2 as i64;
+    if cells > 65535 {
+        eprintln!("not in G3: box {:?} has {cells} cells", b.dims);
+        std::process::exit(3);
+    }
+    let rel = |p: (i32, i32, i32)| (p.0 - b.lo.0, p.1 - b.lo.1, p.2 - b.lo.2);
+    let inside = |p: (i32, i32, i32)| {
+        let r = rel(p);
+        r.0 >= 0 && r.1 >= 0 && r.2 >= 0 && r.0 < b.dims.0 && r.1 < b.dims.1 && r.2 < b.dims.2
+    };
+    let idx = |p: (i32, i32, i32)| b.index(p);
+    let code = |pl: &Placed| {
+        let c = encode(pl.input.state).unwrap_or(UNSUPPORTED);
+        if c == UNSUPPORTED {
+            eprintln!("not in G3: {}", pl.text);
+            std::process::exit(3);
+        }
+        c
+    };
+    use std::fmt::Write as _;
+    let mut t = String::new();
+    writeln!(t, "g3case 1").unwrap();
+    writeln!(t, "dims {} {} {}", b.dims.0, b.dims.1, b.dims.2).unwrap();
+    writeln!(t, "abs {} {} {}", b.lo.0, b.lo.1, b.lo.2).unwrap();
+    let (l, h) = (rel(b.allow_lo), rel(b.allow_hi));
+    writeln!(t, "allow {} {} {} {} {} {}", l.0, h.0, l.1, h.1, l.2, h.2).unwrap();
+    writeln!(t, "flush {}", s.flush).unwrap();
+    let mut ground: std::collections::BTreeMap<usize, u16> = Default::default();
+    for (p, pl) in &s.ground {
+        if inside(*p) {
+            ground.insert(idx(*p), code(pl));
+        }
+    }
+    let mut by_code: std::collections::BTreeMap<u16, Vec<usize>> = Default::default();
+    for (i, c) in ground {
+        if c != 0 {
+            by_code.entry(c).or_default().push(i);
+        }
+    }
+    for (c, v) in by_code {
+        write!(t, "floor {c} {}", v.len()).unwrap();
+        for i in v {
+            write!(t, " {i}").unwrap();
+        }
+        writeln!(t).unwrap();
+    }
+    writeln!(t, "ops {}", s.ops.len()).unwrap();
+    for op in &s.ops {
+        match op {
+            Op::Set { p, block, strict, nbt } => {
+                let Some(o) = script_out(block, nbt) else {
+                    eprintln!("not in G3: {} {}", block.text, nbt.as_deref().unwrap_or(""));
+                    std::process::exit(3);
+                };
+                writeln!(t, "0 {} {} {} {} {}", idx(*p), code(block), *strict as i32, script_mask(block), o).unwrap();
+            }
+            Op::Clone(p) => writeln!(t, "1 {} 0 0 0 0", idx(*p)).unwrap(),
+            Op::Tick(n) => writeln!(t, "2 {n} 0 0 0 0").unwrap(),
+        }
+    }
+    std::fs::write(out, t).unwrap();
+    eprintln!("{out}: box {:?}, {} ground cells, {} commands, {} frames", b.dims, s.ground.len(), s.ops.len(), s.frames());
+}
+
+fn cmd_script_judge(path: &str, out: &str) {
+    let s = load_script(path);
+    let b = s.boxed();
+    let cells: Vec<(usize, BlockPos)> = b.allowed().into_iter().map(|(i, p)| (i, BlockPos::new(p.0, p.1, p.2))).collect();
+    let mut hashes = Vec::with_capacity(s.frames());
+    std::panic::set_hook(Box::new(|_| {}));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.run(|l| hashes.push(frame_hash(l, &cells)))));
+    if r.is_err() {
+        hashes = vec![u64::MAX; s.frames()];
+    }
+    let mut w = std::io::BufWriter::new(std::fs::File::create(out).unwrap());
+    for h in &hashes {
+        w.write_all(&h.to_le_bytes()).unwrap();
+    }
+    eprintln!("{out}: {} frames{}", hashes.len(), if r.is_err() { ", refused by redsim" } else { "" });
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -755,6 +987,9 @@ fn main() {
         Some("draw") => cmd_draw(&args),
         Some("judge") => cmd_judge(&args),
         Some("frames") => cmd_frames(&args),
+        Some("script-compile") => cmd_script_compile(&args[2], &args[3]),
+        Some("script-judge") => cmd_script_judge(&args[2], &args[3]),
+        Some("names") => cmd_names(),
         _ => {
             eprintln!("usage: g3ref {{props | compile CASE OUT | trim CASE OUT | draw CASE --k K --draws D [--budget B] OUT | judge CASE CANDS OUT | frames CASE 'i=a;...'}}");
             std::process::exit(2);
