@@ -1,0 +1,11 @@
+origin 370 56 210
+floor sandstone 368 375 208 214 55 55
+flush 3
+cmd setblock ~1 ~0 ~1 stone strict
+cmd setblock ~1 ~1 ~1 redstone_wire[east=none,north=side,power=0,south=none,west=side] strict
+cmd setblock ~1 ~0 ~0 redstone_wire[east=none,north=side,power=0,south=up,west=none] strict
+cmd setblock ~2 ~1 ~1 stone strict
+cmd setblock ~3 ~1 ~1 piston[extended=false,facing=west] strict
+input ~3 ~1 ~2
+schedule 5 1 10
+watch ~1 ~0 ~0

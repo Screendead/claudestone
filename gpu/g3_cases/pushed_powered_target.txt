@@ -1,0 +1,8 @@
+origin 370 56 210
+floor sandstone 368 375 208 214 55 55
+flush 3
+cmd setblock ~2 ~0 ~1 target[power=15] strict
+cmd setblock ~3 ~0 ~1 piston[extended=false,facing=west] strict
+input ~3 ~0 ~2
+schedule 5 1 10
+watch ~1 ~0 ~1

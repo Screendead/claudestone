@@ -1087,6 +1087,7 @@ G3_BIG int g3_move_blocks(g3_level *L, const g3_case *C, int ppos, int dir, int 
       if (vac[j] && g3_bucket(C, r.list[j]) == b) g3_update_neighbour_shapes(L, C, K_AIR, r.list[j], 2, 512);
   for (int j = r.nd - 1; j >= 0; j--) {
     g3_affect_after_removal(L, C, gone[j], r.destroy[j], 0);
+    if (KIND(gone[j]) == K_WIRE) g3_wire_indirect(L, C, gone[j], r.destroy[j], 2, 512);
     g3_update_neighbors(L, C, r.destroy[j], -1);
   }
   for (int i = n - 1; i >= 0; i--) g3_update_neighbors(L, C, r.list[i], -1);
