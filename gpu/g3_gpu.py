@@ -10,7 +10,10 @@ Static with a grid of several times the resident threads is the fastest measured
 the block scheduler then balances the load a block at a time.
 --level local keeps each thread's level in local memory, --level global one per lane in a device buffer.
 bench takes comma lists for --sched, --level, --block and --blocks-per-sm and runs every combination.
-Timing excludes the NVRTC compile and a warm-up launch, and synchronises before each clock read."""
+--chunk N runs the list as successive launches of N candidates each (a long search fed in launches of
+about one candidate per thread); the timing covers every launch and its host work.
+Timing excludes the NVRTC compile, the candidates' upload and a warm-up launch, and synchronises before
+each clock read."""
 import sys; sys.stdout.reconfigure(line_buffering=True)
 import argparse, ctypes, time
 import numpy as np
@@ -30,11 +33,13 @@ ap.add_argument('--level', default='local',
                 help="local: each thread's level in local memory; global: one per lane in a device buffer")
 ap.add_argument('--stack', type=int, default=0, help='cudaLimitStackSize in bytes; 0: the kernel frame plus 16384')
 ap.add_argument('--limit', type=int, default=0, help='first N candidates only')
+ap.add_argument('--chunk', default='0', help='candidates per launch; 0: all in one launch; bench takes a comma list')
 a = ap.parse_args()
 SCHEDS, LEVELS = a.sched.split(','), a.level.split(',')
 BLOCKS, BPS = [int(x) for x in a.block.split(',')], [int(x) for x in a.blocks_per_sm.split(',')]
+CHUNKS = [int(x) for x in a.chunk.split(',')]
 if not set(SCHEDS) <= {'static', 'refill'} or not set(LEVELS) <= {'local', 'global'}: raise SystemExit('--sched, --level')
-if a.mode == 'verify' and len(SCHEDS) * len(LEVELS) * len(BLOCKS) * len(BPS) > 1: raise SystemExit('verify: one config')
+if a.mode == 'verify' and len(SCHEDS) * len(LEVELS) * len(BLOCKS) * len(BPS) * len(CHUNKS) > 1: raise SystemExit('verify: one config')
 
 MAXCMD, MAXWATCH, MAXALPHA, MAXFRAMES = 128, 16, 96, 512
 
@@ -122,8 +127,9 @@ __device__ static inline void acc_add(unsigned long long *acc, unsigned long lon
   }
   if ((threadIdx.x & 31) == 0) { atomicAdd(acc, sum); atomicAdd(acc + 1, hits); atomicAdd(acc + 2, flagged); }
 }
+// cands and out start at candidate `base` of the list; the checksum keys each result by its index in the list.
 extern "C" __global__ void run_static(const g3_case *C, const unsigned short *ground, const g3_cand *cands, long long n,
-                                      g3_out *out, unsigned long long *acc, g3_level *levels) {
+                                      g3_out *out, unsigned long long *acc, g3_level *levels, long long base) {
 #if G3_LEVEL_GLOBAL
   g3_level &L = levels[(long long)blockIdx.x * blockDim.x + threadIdx.x];
 #else
@@ -135,13 +141,14 @@ extern "C" __global__ void run_static(const g3_case *C, const unsigned short *gr
     g3_out o;
     g3_probe_one(&L, C, ground, &cands[i], &o);
     if (out) out[i] = o;
-    sum += g3_check(&o, (unsigned long long)i); hits += o.outcome == -1; flagged += o.outcome == -2;
+    sum += g3_check(&o, (unsigned long long)(base + i)); hits += o.outcome == -1; flagged += o.outcome == -2;
   }
   acc_add(acc, sum, hits, flagged);
 }
 // One frame per pass; a lane whose candidate is decided writes its result and takes the next.
 extern "C" __global__ void run_refill(const g3_case *C, const unsigned short *ground, const g3_cand *cands, long long n,
-                                      g3_out *out, unsigned long long *acc, unsigned long long *next, g3_level *levels) {
+                                      g3_out *out, unsigned long long *acc, unsigned long long *next, g3_level *levels,
+                                      long long base) {
 #if G3_LEVEL_GLOBAL
   g3_level &L = levels[(long long)blockIdx.x * blockDim.x + threadIdx.x];
 #else
@@ -161,7 +168,7 @@ extern "C" __global__ void run_refill(const g3_case *C, const unsigned short *gr
       o.outcome = (short)(L.flags ? -2 : outcome); o.flags = (unsigned short)L.flags; o.flag_frame = (short)L.flag_frame;
       o.frames = (unsigned short)L.frame; o.hash = g3_frame_hash(&L, C);
       if (out) out[cur] = o;
-      sum += g3_check(&o, (unsigned long long)cur); hits += o.outcome == -1; flagged += o.outcome == -2;
+      sum += g3_check(&o, (unsigned long long)(base + cur)); hits += o.outcome == -1; flagged += o.outcome == -2;
       cur = (long long)atomicAdd(next, 1ULL);
       outcome = -1;
       if (cur < n) g3_begin(&L, C, ground, &cands[cur]);
@@ -169,7 +176,10 @@ extern "C" __global__ void run_refill(const g3_case *C, const unsigned short *gr
   }
   acc_add(acc, sum, hits, flagged);
 }''')
+t_compile = time.perf_counter()
 MODS = {lv: cp.RawModule(code=source(lv), options=('-std=c++14',)) for lv in LEVELS}
+for m in MODS.values(): m.compile()
+t_compile = time.perf_counter() - t_compile
 mod = MODS[LEVELS[0]]
 d_size = cp.zeros(1, cp.int32)
 mod.get_function('level_size')((1,), (1,), (d_size,))
@@ -183,7 +193,7 @@ stack = a.stack or max(k.local_size_bytes for k in KERNELS.values()) + 16384
 cp.cuda.runtime.deviceSetLimit(0, stack)
 stack_set = cp.cuda.runtime.deviceGetLimit(0)
 if stack_set < stack: raise SystemExit(f'stack limit {stack_set} < {stack}')
-print(props['name'].decode(), 'SMs', SMS, 'sizeof level', LEVEL, 'stack', stack_set, 'candidates', N)
+print(props['name'].decode(), 'SMs', SMS, 'sizeof level', LEVEL, 'stack', stack_set, 'candidates', N, f'compile {t_compile:.1f} s')
 for (sc, lv), k in KERNELS.items(): print(f'  run_{sc} level {lv}: regs {k.num_regs}, local bytes {k.local_size_bytes}')
 
 d_case = cp.asarray(np.frombuffer(bytes(case), np.uint8))
@@ -197,16 +207,23 @@ if int(d_flag.get()[0]):
     raise SystemExit(f'the original door is flagged on the GPU: {int(d_flag.get()[0]):#x}')
 
 
-def run(sc, lv, block, grid, levels, n, out=None):
+CAND_BYTES, OUT_BYTES = cands.shape[1], 16
+
+
+def run(sc, lv, block, grid, levels, n, out=None, chunk=0):
     acc = cp.zeros(3, cp.uint64)
-    o = out if out is not None else np.uint64(0)
     ls = levels if levels is not None else np.uint64(0)
     k = KERNELS[(sc, lv)]
-    if sc == 'static':
-        k((grid,), (block,), (d_case, d_ground, d_cands, np.int64(n), o, acc, ls))
-    else:
-        nxt = cp.zeros(1, cp.uint64)
-        k((grid,), (block,), (d_case, d_ground, d_cands, np.int64(n), o, acc, nxt, ls))
+    step = chunk or n
+    nxt = cp.zeros(-(-n // step), cp.uint64) if sc == 'refill' else None
+    for j, base in enumerate(range(0, n, step)):
+        m = min(step, n - base)
+        c = d_cands[base * CAND_BYTES:]
+        o = out[base * OUT_BYTES:] if out is not None else np.uint64(0)
+        if sc == 'static':
+            k((grid,), (block,), (d_case, d_ground, c, np.int64(m), o, acc, ls, np.int64(base)))
+        else:
+            k((grid,), (block,), (d_case, d_ground, c, np.int64(m), o, acc, nxt[j:], ls, np.int64(base)))
     cp.cuda.Device().synchronize()
     return [int(x) for x in acc.get()]
 
@@ -214,9 +231,9 @@ def run(sc, lv, block, grid, levels, n, out=None):
 for sc in SCHEDS:
     for lv in LEVELS:
         for block in BLOCKS:
-            for bps in BPS:
+            for bps, chunk in [(b, c) for b in BPS for c in CHUNKS]:
                 grid = SMS * bps
-                tag = f'sched {sc} level {lv} block {block} grid {grid}'
+                tag = f'sched {sc} level {lv} block {block} grid {grid}' + (f' chunk {chunk} ({-(-N // chunk)} launches)' if chunk else ' one launch')
                 levels = None
                 try:
                     if lv == 'global': levels = cp.zeros(grid * block * LEVEL, cp.uint8)
@@ -224,14 +241,14 @@ for sc in SCHEDS:
                     if a.mode == 'verify':
                         out = cp.zeros(N * 16, cp.uint8)
                         t0 = time.perf_counter()
-                        h = run(sc, lv, block, grid, levels, N, out)
+                        h = run(sc, lv, block, grid, levels, N, out, chunk)
                         dt = time.perf_counter() - t0
                         out.get().tofile(a.out)
                         print(f'verify {tag}: {N} candidates, checksum {h[0]:016x}, hits {h[1]}, flagged {h[2]}; {dt:.3f} s, {N / dt:.4g}/s')
                     else:
                         for r in range(a.reps):
                             t0 = time.perf_counter()
-                            h = run(sc, lv, block, grid, levels, N)
+                            h = run(sc, lv, block, grid, levels, N, chunk=chunk)
                             dt = time.perf_counter() - t0
                             print(f'bench {tag}: {N} candidates, {dt:.3f} s, {N / dt:.4g}/s, checksum {h[0]:016x}, hits {h[1]}, flagged {h[2]}')
                 except cp.cuda.driver.CUDADriverError as e:

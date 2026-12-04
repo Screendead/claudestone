@@ -10,7 +10,7 @@ cands=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
 cd "$(dirname "$0")"
 mkdir -p g3twin g3run
 cp g3.h g3_twin.c g3twin/
-cp cudaenv.py g3.h g3_gpu.py g3_gpu_all.sh g3_twin.c g3run/
+cp cudaenv.py g3.h g3_gpu.py g3_gpu_all.sh g3_s1.sh g3_twin.c g3run/
 for d in g3twin g3run; do cp "$case" $d/case.g3; cp "$cands" $d/cands.txt; done
 printf "ziglang\n" > g3twin/requirements.txt
 cat requirements.txt > g3run/requirements.txt; printf "ziglang\n" >> g3run/requirements.txt
