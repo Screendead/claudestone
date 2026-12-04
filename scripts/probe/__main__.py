@@ -2,7 +2,8 @@
 
   case SPEC OUT [--settle N --cycles N --half N]   write the searcher's case for a door spec
       (REDSTONE_SPEC_PATH finds specs outside library/). Slots: every non-air cell of the build
-      but the door's own blocks. Alphabet: ALPHABET plus every slot's own state.
+      but the door's own blocks (--plane: only those in the doorway's plane, the mechanism of a
+      one-plane door without its hallway walls). Alphabet: ALPHABET plus every slot's own state.
   check SPEC RESULTS --server dsatN [--limit N]   run each searcher hit (and, with --misses N,
       a sample of misses) on that Docker satellite and compare the doorway on every tick.
   fit RESULTS...                                    the curve: per k, candidates to the first
@@ -13,6 +14,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from redstone import door as door_mod
 from redstone.build import block_id
 
 from . import case as case_mod
@@ -37,6 +39,10 @@ def cmd_case(a):
     (inp,) = spec.inputs.values()
     slots = sorted(p for p, s in spec.build.blocks.items()
                    if p != inp and p not in spec.fixtures and block_id(s) != "minecraft:air" and block_id(s) not in door_blocks)
+    if a.plane:
+        d = spec.door["doorway"]
+        normal = door_mod._axes(d["facing"])[0]
+        slots = [p for p in slots if p[normal] == d["origin"][normal]]
     case_mod.write_case(spec, Path(a.out), slots, ALPHABET, a.settle, a.cycles, a.half)
     print(f"{a.out}: {len(slots)} slots, alphabet {len(ALPHABET)} plus the slots' own states")
 
@@ -50,6 +56,7 @@ def main():
     c.add_argument("--settle", type=int, default=60)
     c.add_argument("--cycles", type=int, default=2)
     c.add_argument("--half", type=int, default=40)
+    c.add_argument("--plane", action="store_true", help="slots in the doorway's plane only")
     k = sub.add_parser("check")
     k.add_argument("spec")
     k.add_argument("case")
