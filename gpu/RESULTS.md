@@ -893,6 +893,65 @@ order, the repeater's tick priority, short retraction off.
 - Launches sized to about one candidate per thread (a `--chunk` in `g3_gpu.py`), and the 12-thread twin
   timed on a 2,000,000 stream, to replace the inferred figures above.
 
+# G3 S1: twin = redsim (2026-12-04)
+
+S1 adds these to `g3.h`, each ported from redsim with redsim as the judge: redstone dust (the legacy evaluator, its
+seven-cell update in Java HashSet order), torches (burnout), comparators (both modes, analog reads through a
+block), lamps, targets, levers and stone and oak buttons. It also covers plain full blocks, which carry the note
+block instrument they give, and a moving piston's face support (taken from its block entity's boxes, not
+flagged). A twin run that leaves what G3 follows sets a flag and stops. It never guesses. The flag bits are
+unsupported, outside the box, overflow, moved shape, hash bin and overdue.
+
+**Props (MEASURED).** `g3_twin props` and `g3ref props` print the same table for all 1,658 codes: conductor,
+push reaction, block entity, the full, center and rigid face masks, instrument, sticky, signal source, analog
+and full box.
+
+**Door gate, the full alphabet (MEASURED).** `door_3x3_plane`'s probe case, untrimmed: alphabet 71, of which 0
+are not in G3. Every frame of the whole schedule (225 frames) is compared with `g3_judge.py`, the original
+door included:
+
+| Candidates | Runs | Differ | Flagged | Header |
+|---|---|---|---|---|
+| k = 2, 10 draws x 300 | 3,001 | 0 | 0 | `1b8239e` |
+| k = 2, 40 draws x 1,000 | 40,001 | 0 | 42, all outside the box | `a1206bf` |
+| k = 3, 20 draws x 250 | 5,001 | 0 | 3, all outside the box | `1b8239e` |
+
+A run flagged "outside" pushes a block past the box's 3-cell margin. The twin stops it there and redsim runs
+on, so it goes to redsim in a search. On the k = 2 set, 37.6% of the candidates that S0 flagged now run to the
+end in G3. On k = 3 the figure is 49.7%.
+
+**Random cases per family (MEASURED, `1b8239e`).** `gpu/g3_fuzz.py`: 50 bases per profile, each a 6 x 3 x 7
+region above a sandstone floor filled from the profile's palette, with every cell a slot. Each base is drawn
+at k = 3 (50 candidates) and run in four variants: at origins (370, 56, 210), (-1234, 56, -777) and
+(53, 56, -4001), and mirrored in x at the second. That gives 10,200 runs per profile, every frame compared.
+
+| Profile | Runs | Differ | Flagged | Refused by redsim |
+|---|---|---|---|---|
+| dust | 10,200 | 0 | 30 overflow | 0 |
+| torch | 10,200 | 0 | 1 overflow | 0 |
+| comparator | 10,200 | 0 | 0 | 0 |
+| lamp_target | 10,200 | 0 | 0 | 0 |
+| lever_button | 10,200 | 0 | 0 | 0 |
+| moving_support | 10,200 | 0 | 4 outside the box | 0 |
+| mixed | 10,200 | 0 | 4 moved shape (redsim refused the same 4) | 4 |
+
+The fuzzer found one real bug before these runs. When a push destroys dust, the dust beside it diagonally was
+not updated (redsim's `updateIndirectNeighbourShapes`, missing from the destroy loop of `g3_move_blocks`). It
+gave 24 differing runs and was fixed in `1b8239e`. Three targeted cases in `gpu/g3_cases/` keep it, the
+torch burnout window and a pushed powered target covered.
+
+**Overflow.** The 31 overflow flags mean a fixed capacity ran out: the update stack (`G3_MAXU`, 256), the
+scheduled ticks, block events or the torch burnout list (32). All 31 come from the dust and torch profiles.
+Which capacity ran out is not yet broken down. These runs go to redsim. A larger capacity costs memory in
+every GPU thread, so the capacities stay until a search shows that the flagged share matters (INFERRED).
+
+**Hash order of vacated cells (MEASURED).** `gpu/g3_cases/vacated_observer_order.txt` pushes two powered
+observers in one move. Each observer is the only power for a sticky piston, and both pistons can pull the
+same stone. The observer removed first wins the stone, so the outcome follows the Java HashMap bin order of
+the vacated cells. At origin (370, 56, 210) redsim's order removes the second observer first. In
+`vacated_observer_order_flipped.txt`, at (374, 56, 210), the order and the outcome reverse. The twin matches
+redsim at both origins, and so does the case at (-1234, 56, -777).
+
 # G3 S1: the full alphabet on the GPU (2026-12-04)
 
 S1 puts dust, torches, comparators, lamps, targets, levers and buttons in `g3.h`, so the probe's
