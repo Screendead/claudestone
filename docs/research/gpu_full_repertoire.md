@@ -111,44 +111,61 @@ machine, so a multi-GPU host runs one job per card.
 ## 6. The volunteer kit: their hardware, run by them, no access for us
 
 Decided (Jack, 2026-12-04): the volunteer starts at once on CPU work, and their GPUs join once G3 passes its gates.
-The first kit carries a Windows build of redsim's search binaries (`compose`, `probe`, `fill`) and runs the work
-that needs no new engine: the compose sweep, compaction refills on redsim, and SAT instances too large for the
-desktop's memory. Units and results move as files, as below.
+They work from a clone of this repo, never a zip from us (Jack, 2026-12-04: "they should just be able to clone the
+repo"). The CPU work is what needs no new engine: the compose sweep, compaction refills on redsim, and SAT instances
+too large for the desktop's memory.
 
-**Built so far (2026-12-04), CPU only.** `python -m scripts.volunteer kit` makes the zip: `tools/volunteer/worker.py`
-(standard library only) and its README, `compose.exe` and `probe.exe` cross-built here with `cargo zigbuild`
-(no DLLs beyond Windows' own; an 8 MB main-thread stack as on macOS and Linux), and a selftest whose expected
-lines are recorded from this machine's build. Both binaries now print an order-free checksum of every run's
-candidate and outcome, and `compose --plan --max-sims` replaces the sweep's wall-clock `timeout`, so a unit is
-a pure function of (binary, case, arguments). `fill` and SAT instances are not in it yet, nor the GPU parts
-below. Checked natively on the desktop's Windows (i9-9900K, 16 processes): the selftest passed, so the Windows
-build printed the macOS build's lines exactly (less `seconds`), and of a random 32 of the first batch's 4,198 units
-(the compose sweep, areas 12 to 32, `--nodes 60 --fan 10 --max-sims 2e6`) the 5 re-run on the laptop matched line
-for line, the one door found (a 5x6 box, area 30) included. Those 32 took 1,242 s each on average (max 2,929 s),
-at 714 runs a second per process: about 1,450 process-hours for the batch on that CPU (MEASURED on 32 units;
-the batch total is extrapolated). Results: 12 exhausted, 12 out of nodes, 7 out of runs, 1 found.
+**Built so far (2026-12-04), CPU only.** The volunteer installs Git, Python 3.11+ and Rust (rustup; on Windows the
+MSVC toolchain, whose installer offers the Visual Studio Build Tools), clones the repo and runs
+`python tools/volunteer/worker.py setup`. That builds `compose` and `probe` from `redsim/` with
+`cargo build --release --locked`; `redsim/build.rs` gives Windows builds the 8 MB main-thread stack macOS and Linux
+have, so a plain `cargo build` gets it too, and setup reads the stack size back from the exe's header on Windows.
+Then the selftest: four known searches (both binaries, a found door, a cap, shards) whose every line (less
+`seconds`) and checksum must equal `tools/volunteer/selftest/expected.json`, recorded here. Both binaries print an
+order-free checksum of every run's candidate and outcome, and `compose --plan --max-sims` replaces the sweep's
+wall-clock `timeout`, so a unit is a pure function of (search revision, case, arguments).
 
-**What they get.** A zip: `worker.py`, the `gpu/` headers and a `requirements.txt` (CuPy for CUDA 12 with an NVRTC
-of 12.8 or newer, which Blackwell cards need; a current NVIDIA driver). They install Python and the requirements
-themselves. No Docker, no SSH, nothing of ours on their machine, and nothing of theirs leaves but the results they
-choose to send.
+`redsim/SEARCH_REVISION` is raised whenever compose or probe could print something else; `scripts.volunteer
+selftest-record` then records the selftest again (a test holds the two in step). A batch names the revision it needs:
+a build older than that refuses it, and a build made before a `git pull` that changed `redsim/` refuses to run until
+setup rebuilds. Results record the commit and tree of `redsim/` they were built from, the Rust version and the
+platform.
 
-**How it runs.**
-1. `worker.py selftest`: each GPU runs the sched, G1, G2 and G3 verify runs; their checksums must equal the ones
-   recorded in `gpu/RESULTS.md` bit for bit, or the worker refuses to run and writes a report to send back.
-2. `worker.py run units/`: one process per GPU, full priority unless started with `--gentle` (a duty cycle; CUDA
-   has no priority between processes). A unit is a pure function of (kernel, case, seed range, parameters).
-   Results checkpoint per chunk, so stopping loses at most one chunk. Their CPU cores run the G3 twin on the same
-   units.
-3. Results: one JSON file per unit with counters, every hit, and an order-free checksum over all candidates'
-   outcomes. They send the folder back; `python -m scripts.gpu_ingest` reads it here.
+Public batches live in `tools/volunteer/batches/<name>/`: parameters in `batch.json` and every case in one
+`cases.json.xz` (the sweep's cases come from `scripts.compose`, which needs pyyaml, so they are committed, not
+generated on the volunteer's side). `scripts.volunteer publish` makes one from a batch built as files and refuses any
+unit that is not a from-scratch box. The first is `sweep-001`: 4,198 units of the compose sweep over 2x2-door boxes
+of area 12 to 32, `--nodes 60 --fan 10 --max-sims 2e6`, 54 kB of cases. `run sweep-001 --part I/N` takes the units
+whose name hashes to part I of N, so parts never move when units are added. Checkpoints, resume, `--gentle`, one
+process per hardware thread and keep-awake are as before; `--limit N` runs a few units as a trial.
 
-Units come to them as files, by the same channel results go back, not from the public repo: units on record doors
-stay private under the public-repo rule.
+Checked: the Mac build with `build.rs` prints the selftest lines the cross-built Windows exe printed natively on the
+desktop (i9-9900K, 16 processes) before this change, byte for byte; a fresh clone from GitHub on the Mac ran setup,
+the selftest, units of part 1/2 and both ways of returning results. Not yet checked: a native MSVC build on
+Windows. The desktop has no Rust, and nothing was installed there; the selftest is what will prove that build when a
+volunteer first runs it. Earlier measurement, on the desktop: a random 32 of sweep-001's units took 1,242 s each on
+average (max 2,929 s), at 714 runs a second per process, about 1,450 process-hours for the batch on that CPU
+(MEASURED on 32 units; the batch total is extrapolated). Results: 12 exhausted, 12 out of nodes, 7 out of runs, 1
+found.
 
-**Why we need not trust the results.** Every hit is re-run on redsim and proven on a server before it counts. For
-misses, 1% of units are re-run on the 3090 and their checksums compared; a unit that differs puts that machine's
-results on hold.
+**Results back.** `worker.py paste BATCH` writes one text file (xz, base64) for a secret gist, the recommended path;
+`worker.py pack BATCH` writes a zip to send any other way. Not an issue or a pull request: those are public and would
+put a volunteer's timings and platform, and unproven hits, on the repo. `python -m scripts.volunteer ingest` reads
+either.
+
+**GPU work, later.** The same clone gains the `gpu/` headers and a `requirements.txt` (CuPy for CUDA 12 with an
+NVRTC of 12.8 or newer, which Blackwell cards need; a current NVIDIA driver). The selftest then also runs the
+sched, G1, G2 and G3 verify runs on each GPU, whose checksums must equal the ones recorded in `gpu/RESULTS.md` bit
+for bit; one process per GPU, full priority unless `--gentle` (a duty cycle; CUDA has no priority between
+processes); their CPU cores run the G3 twin on the same units.
+
+Units on record doors (refills and probes of our record candidates) never go in the public repo. They stay batches
+as files outside git (`worker.py run --units DIR`), moved by a private channel when the time comes.
+
+**Why we need not trust the results.** Volunteers build their own binaries, so their hashes differ from ours by
+design; trust rests on the selftest lines, on a 1% sample of each machine's units re-run here from the same `redsim/`
+tree and compared line for line (a unit that differs puts that machine's results on hold), and on every hit re-run on
+redsim and proven on a server before it counts.
 
 **Privacy.** Nothing about a volunteer, their machine or their name goes into this repo.
 
