@@ -23,7 +23,11 @@
 // Each phase lasts phase ticks; toggles and events fall in its first cmdt, then everything lands.
 // drive: a firing candidate is scored as the driver commands a flat harness case places (door_eval's
 // how 3), so every hit can be checked on the server; otherwise as piston events.
-typedef struct { int w, h, m, phase, cmdt, drive; } door_geo;
+// mat, the doorway's blocks in a fresh candidate: 0 stone, 1 slime, 2 honey, 3 one of the three per
+// candidate, 4 one per cell (3 and 4 add a move that redraws them). deep: seeded candidates pull each
+// doorway edge cell that is not a corner with a two-stage puller (door_deep). Neither is scored, and
+// at 0 neither draws, so the default chains are the ones before they existed.
+typedef struct { int w, h, m, phase, cmdt, drive, mat, deep; } door_geo;
 // Iterations without improvement before a chain restarts; random moves applied to a seed at a restart.
 typedef struct { int miss, hit, perturb; } door_lim;
 
@@ -119,6 +123,32 @@ G1_FN void d_put(const door_geo *g, door_cand *d, int i, int air, unsigned long 
   d->cell[i] = (unsigned char)v;
 }
 
+G1_FN int d_mat(unsigned long long *s) { return K_STONE + g1_below(s, 3); }
+G1_FN void d_doorway(const door_geo *g, door_cand *d, unsigned long long *s) {
+  if (!g->mat) return;
+  int one = g->mat < 3 ? K_STONE + g->mat : d_mat(s);
+  for (int i = 0; i < G1_CELLS; i++)
+    if (d_door(g, i)) d->cell[i] = (unsigned char)(g->mat == 4 ? d_mat(s) : one);
+}
+
+// A two-stage puller on the line out of doorway edge cell i (facing f outward), cells o1..o4 from the
+// doorway: sticky I at o2 and sticky O at o4, both extended and driven, aimed at the doorway. I off
+// pulls the edge block to o1; O off then pulls I back to o3, and I on, I off fetches the block on to
+// o2, or, once the edge block has left the line, the block behind it. Returns I's cell, or -1.
+G1_FN int door_deep(const door_geo *g, door_cand *d, int i, int f) {
+  int st = g1_step(f), o[5];
+  for (int k = 1; k <= 4; k++) {
+    o[k] = i + k * st;
+    if (!d_region(g, o[k]) || d_door(g, o[k])) return -1;
+  }
+  for (int k = 2; k <= 4; k += 2) {
+    d->cell[o[k]] = (unsigned char)(K_STICKY | g1_opp(f) << 3 | C_EXT);
+    d->cell[o[k - 1]] = (unsigned char)d_head_of(d->cell[o[k]]);
+  }
+  return o[2];
+}
+G1_FN int d_tick(const door_geo *g, int t) { return t < g->cmdt ? t : g->cmdt - 1; }
+
 // A fresh candidate. Half are seeded: each doorway edge cell gets, with chance 7/8, an extended
 // sticky piston two cells out facing it, toggled in the first ticks, as the simplest door pulls it.
 G1_FN void door_init(const door_geo *g, door_cand *d, unsigned long long *s) {
@@ -129,11 +159,22 @@ G1_FN void door_init(const door_geo *g, door_cand *d, unsigned long long *s) {
   for (int i = 0; i < G1_CELLS; i++)
     if (d_region(g, i) && !d_door(g, i)) d_put(g, d, i, seeded ? 94 : 60, s);
   d->no = 0;
+  int carrier[4 * D_SLOTS], ncar = 0;
   if (seeded)
     for (int i = 0; i < G1_CELLS; i++) {
       if (!d_door(g, i)) continue;
       // top and bottom rows pull up and down, so side pullers never stack (QC); the rest pull sideways
-      int r = i / G1_N, f = r == g->m + 1 ? 0 : r == g->m + g->h ? 1 : 2 + g1_below(s, 2);
+      int r = i / G1_N, cc = i % G1_N;
+      if (g->deep && (r == g->m + 1 || r == g->m + g->h) != (cc == g->m + 1 || cc == g->m + g->w)) {
+        int f = r == g->m + 1 ? 0 : r == g->m + g->h ? 1 : cc == g->m + 1 ? 2 : 3;
+        if (g1_below(s, 8) == 0) continue;
+        int at = door_deep(g, d, i, f);
+        if (at < 0) continue;
+        if (f >= 2) carrier[ncar++] = at;
+        if (d->no < D_SLOTS) { d->ot[d->no] = (unsigned char)g1_below(s, 3); d->oc[d->no++] = (unsigned char)at; }
+        continue;
+      }
+      int f = r == g->m + 1 ? 0 : r == g->m + g->h ? 1 : 2 + g1_below(s, 2);
       if (f >= 2 && d_door(g, i + g1_step(f))) f ^= 1;
       int o = i + g1_step(f), pp = o + g1_step(f);
       if (d_door(g, o) || !d_region(g, pp) || g1_below(s, 8) == 0) continue;
@@ -141,6 +182,17 @@ G1_FN void door_init(const door_geo *g, door_cand *d, unsigned long long *s) {
       d->cell[o] = (unsigned char)d_head_of(d->cell[pp]);
       if (d->no < D_SLOTS) { d->ot[d->no] = (unsigned char)g1_below(s, 3); d->oc[d->no++] = (unsigned char)pp; }
     }
+  // One side line runs the whole two-stage pull. On a line above or below the doorway, once O has
+  // pulled I against itself the upper one's driver quasi-powers the lower, so no close restores it.
+  if (ncar && d->no + 3 <= D_SLOTS) {
+    int at = carrier[g1_below(s, ncar)], f = C_FACE(d->cell[at]), t = 0;
+    for (int k = 0; k < d->no; k++) if (d->oc[k] == at) t = d->ot[k];
+    int o3 = at - g1_step(f), o4 = o3 - g1_step(f);
+    // 3 apart: a command in the tick a move lands runs before the landing
+    t += 3; d->ot[d->no] = (unsigned char)d_tick(g, t); d->oc[d->no++] = (unsigned char)o4;
+    for (int k = 0; k < 2; k++) { t += 3; d->ot[d->no] = (unsigned char)d_tick(g, t); d->oc[d->no++] = (unsigned char)o3; }
+  }
+  d_doorway(g, d, s);
   door_fix(g, d);
   int extra = seeded ? g1_below(s, 2) : 1 + g1_below(s, 4);
   for (int k = 0; k < extra && d->no < D_SLOTS; k++) {
@@ -285,6 +337,13 @@ G1_FN void door_mutate_fire(const door_geo *g, door_cand *d, unsigned long long 
 
 G1_FN void door_mutate(const door_geo *g, door_cand *d, unsigned long long *s) {
   if (d->fire) { door_mutate_fire(g, d, s); return; }
+  if (g->mat >= 3 && g1_below(s, 16) == 0) {
+    if (g->mat == 3) {
+      int v = d_mat(s);
+      for (int i = 0; i < G1_CELLS; i++) if (d_door(g, i)) d->cell[i] = (unsigned char)v;
+    } else d->cell[(g->m + 1 + g1_below(s, g->h)) * G1_N + g->m + 1 + g1_below(s, g->w)] = (unsigned char)d_mat(s);
+    return;
+  }
   int op = g1_below(s, 100);
   if (op < 45) {
     int i = d_free_cell(g, s);

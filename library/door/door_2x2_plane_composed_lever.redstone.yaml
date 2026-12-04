@@ -1,0 +1,57 @@
+name: door_2x2_plane_composed_lever
+description: 'door_2x2_plane_composed with its input device: a lever on the face of the observer that reads the input, inside the mechanism''s 8x3x1 box, in place of the fixture repeater. The lever is flipped by setblock: a player''s flip also updates the neighbours of the observer it hangs on, which are an observer and air here, so the update changes nothing. Three open and close cycles.'
+update_pass: strict
+palette:
+  .: air
+  W: white_concrete
+  '<': 'observer[facing=west]'
+  'E': 'sticky_piston[facing=east]'
+  'I': 'observer[facing=south]'
+  K: stone
+  Q: smooth_quartz
+  'X': 'sticky_piston[facing=west]'
+  '^': 'observer[facing=up]'
+  'v': 'observer[facing=down]'
+  l: {name: lever, block: 'lever[face=wall,facing=south,powered=false]'}
+layers:
+  0: |
+    ....WW..
+    ........
+    ....WW..
+    ........
+  1: |
+    ...W..W.
+    ..E.QQ.X
+    ...W..W.
+    ........
+  2: |
+    ...W..W.
+    ^<E.QQ.X
+    ...W..W.
+    ........
+  3: |
+    ....WW..
+    I...v<<K
+    l...WW..
+    ........
+tests:
+- name: lever
+  steps:
+  - run: setblock ~0 ~3 ~2 lever[face=wall,facing=south,powered=true]
+  - wait: 60
+  - check: if block ~4 ~1 ~1 air if block ~5 ~1 ~1 air if block ~4 ~2 ~1 air if block ~5 ~2 ~1 air
+  - run: setblock ~0 ~3 ~2 lever[face=wall,facing=south,powered=false]
+  - wait: 60
+  - check: if block ~4 ~1 ~1 smooth_quartz if block ~5 ~1 ~1 smooth_quartz if block ~4 ~2 ~1 smooth_quartz if block ~5 ~2 ~1 smooth_quartz
+  - run: setblock ~0 ~3 ~2 lever[face=wall,facing=south,powered=true]
+  - wait: 60
+  - check: if block ~4 ~1 ~1 air if block ~5 ~1 ~1 air if block ~4 ~2 ~1 air if block ~5 ~2 ~1 air
+  - run: setblock ~0 ~3 ~2 lever[face=wall,facing=south,powered=false]
+  - wait: 60
+  - check: if block ~4 ~1 ~1 smooth_quartz if block ~5 ~1 ~1 smooth_quartz if block ~4 ~2 ~1 smooth_quartz if block ~5 ~2 ~1 smooth_quartz
+  - run: setblock ~0 ~3 ~2 lever[face=wall,facing=south,powered=true]
+  - wait: 60
+  - check: if block ~4 ~1 ~1 air if block ~5 ~1 ~1 air if block ~4 ~2 ~1 air if block ~5 ~2 ~1 air
+  - run: setblock ~0 ~3 ~2 lever[face=wall,facing=south,powered=false]
+  - wait: 60
+  - check: if block ~4 ~1 ~1 smooth_quartz if block ~5 ~1 ~1 smooth_quartz if block ~4 ~2 ~1 smooth_quartz if block ~5 ~2 ~1 smooth_quartz

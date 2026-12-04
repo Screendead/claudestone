@@ -704,3 +704,370 @@ gpu/build/door_twin 16384 256 6 gpu/build/twin_2x2_seeded.bin 2 2 4 1000 8000 16
 gpu/build/door_twin 16384 256 6 gpu/build/twin_3x3.bin 3 3 4 1000 8000 24 20
 python gpu/door_authority.py FRONTIER.json --oracle . --sat dsat6 --planes flat wall_x wall_z --tag NAME
 ```
+
+# Door screen widened: door-block material, two-stage pullers, long phases (2026-12-04)
+
+**Question.** The screen found no 3x3 or 4x4 door in about 1.2e9 candidates each. The section above named
+four untested things that might change that (INFERRED). Three of them are now options of the screen,
+and the 3090 ran each on its own at 3x3.
+
+**Options** (`door.h`'s `door_geo` gains `mat` and `deep`; `door_gpu.py --mat K --deep 1 --phase P`):
+- **Door blocks** (`--mat`): 0 stone (as before), 1 slime, 2 honey, 3 one of the three per candidate, 4 one per
+  cell. Modes 3 and 4 add a move that redraws the doorway's material (one move in 16). Nothing else in the
+  model changed: G1 already moved slime and honey, and `door_fix` already kept them in a doorway.
+- **Two-stage pullers** (`--deep 1`): in a seeded restart, each doorway edge cell that is not a corner gets a
+  line of two sticky pistons straight out from it, both extended and driven: I two cells out, O four out.
+  I off pulls the edge block out one cell. O off then pulls I back one cell, and I on, I off fetches the block
+  one cell further. One side line gets that whole sequence, 3 ticks apart: a command in the tick a move
+  lands runs before the landing, so 2 apart flags. Only a side line can run it. On a line above or below the
+  doorway, once O has pulled I against itself, the upper piston's driver quasi-powers the lower one, so no
+  close can restore it (G1 flags it; checked on the twin). Corners keep the old single pullers.
+- **Long phases** (`--phase 24` or `32`): already an option. `--settle` now defaults to a quarter of the
+  phase, so toggles fall in ticks 0-11, 0-17 or 0-23.
+- **Defaults draw nothing new.** The twin's output at 2x2 and 3x3 (16,384 chains × 256) and at the 2x2
+  firing seed is `cmp`-identical before and after the change. The default 2x2 batch still hashes
+  `4e87be96dbf96d92`, as in the table above.
+- **Seeds:** among fresh 3x3 candidates, two-stage seeds are flagged as often as the old seeds (0.56 against 0.57).
+
+## Proof chain (COMPUTED)
+- **Kernel equals twin.** 16,384 chains × 256 iterations each, `cmp` byte-identical between the 3090 and the
+  laptop's `door_twin`. 8 of 8:
+
+| Batch | 2x2 sha256 (first 16) | 3x3 sha256 (first 16) |
+|---|---|---|
+| phase 32, `--mat 3 --deep 1` | `beb0093eb1ed4ba0` | `c7da6ba833442a40` |
+| phase 24, `--mat 4 --deep 1` | `7d621e9385164f5f` | `19decd7d735d31fe` |
+| phase 16, `--mat 1` | `8c5e3f63fa4512c4` | `acba6f0714ee4b95` |
+| phase 16, `--mat 2 --deep 1` | `61e76304d3f0bc63` | `31ed5ddb4d1975e0` |
+
+- **Replay and server.** Every frontier hit below was trimmed on the twin, then replayed through the twin and
+  `g1.fire`, then run by `door_authority.py` on dsat6 as walls along x and z. Every cell of both layers was
+  compared on every frame. **32 of 32 entries replayed and matched the server on both walls**
+  (`results/door_authority_frontier_3x3.json`, 64 cases), and so did the hand-built control
+  (`results/door_authority_control_3x3.json`).
+
+## A hand-built control: the stone 3x3 exists in one plane (COMPUTED)
+A stone 3x3 one-plane door, built on the twin before any search (`seeds/door_3x3_hand.json`):
+- **Size and timing:** box 8 x 7 = 56, 10 sticky pistons. At phase 32 it opens in 22 ticks and closes in 16.
+- **Server:** it matched on both walls.
+- **Open:** the top and bottom rows are pulled out vertically and the right-middle sideways. On the left, a
+  two-stage line pulls the left-middle block out one cell. A sticky piston above parks that block in the row
+  above. The line then pushes its inner piston forward and fetches the centre twice: centre to the
+  left-middle cell, then out.
+- **Close:** the line pushes the centre back in and spits it with a 1-tick pulse (G1's short retraction), the
+  parked block comes down, and the inner piston pushes it home.
+```
+ ..   ..   ..   Pv+  Pv+  Pv+  ..   ..
+ ..   ..   Pv+  Hv   Hv   Hv   ..   ..
+ ..   ..   Hv  [St ][St ][St ] ..   ..
+ P>   P>+  H>  [St ][St ][St ] H<   P<+
+ ..   ..   ..  [St ][St ][St ] ..   ..
+ ..   ..   ..   H^   H^   H^   ..   ..
+ ..   ..   ..   P^+  P^+  P^+  ..   ..
+```
+- **Phase:** it needs eight steps 3 ticks apart on one line, so it does not fit a 16- or 24-tick phase.
+- **Search seeded from it:** a 300 s search (`--from door_3x3_hand.json --perturb 4`) improved it to 16 + 18
+  ticks, still box 56 with 10 pistons. No search found it, or any stone 3x3, unaided.
+
+## Screens at 3x3 (COMPUTED, M = 4, 41,984 chains, `--miss 3000`, seed 0x5EED, 300 s each)
+| Options | Candidates | GPU rate | Chains reaching a hit per 1e9 | Frontier before trim (box, pistons, open+close ticks) |
+|---|---|---|---|---|
+| `--deep 1` | 3.77e8 | 1.26e6/s | 0 | none |
+| `--phase 32` | 1.96e8 | 6.5e5/s | 0 | none |
+| `--phase 32 --deep 1` | 1.92e8 | 6.4e5/s | 0 | none |
+| `--mat 1` (slime) | 3.36e8 | 1.12e6/s | 48 | (88, 6, 18), (99, 13, 17), (100, 10, 16) |
+| `--mat 2` (honey) | 3.32e8 | 1.11e6/s | 57 | 8 points from (48, 5, 22) to (100, 6, 16) |
+| `--mat 3` (one per candidate) | 3.38e8 | 1.13e6/s | 30 | (100, 9, 22) … (121, 10, 16) |
+| `--mat 4` (one per cell) | 3.37e8 | 1.12e6/s | 1,702 | (32, 3, 10) |
+| `--phase 24 --mat 4 --deep 1` | 2.02e8 | 6.7e5/s | 17,340 | 6 points from (27, 3, 28) to (110, 5, 16) |
+| `--phase 32 --mat 4 --deep 1` | 1.58e8 | 5.3e5/s | 19,130 | 9 points from (36, 3, 24) to (90, 5, 10) |
+| `--from door_3x3_hand.json --perturb 4` (phase 32) | 1.66e8 | 5.5e5/s | 87,780 | (56, 10, 34) |
+
+- **What changes it:** sticky door blocks. Every unaided hit has slime or honey in its doorway. Two-stage
+  seeds and long phases alone gave nothing for stone (INFERRED from 0 hits in 7.6e8 candidates; the hand door
+  shows the stone space is not empty).
+- **The best door,** after trim: box 3 x 8 = 24, 3 sticky pistons, open in 4 ticks, close in 6. It appeared at
+  phases 16, 24 and 32. In the doorway, the top row is slime and the two rows below are honey with one stone.
+  Slime and honey do not stick to each other, so one piston above lifts the slime row and two pistons below,
+  fired 1 tick apart, drop the rest. The stone rides with the honey.
+```
+ ..   Pv+  ..
+ ..   Hv   ..
+[Sl ][Sl ][Sl ]
+[St ][Ho ][Ho ]
+[Ho ][Ho ][Ho ]
+ ..   ..   H^
+ H^   ..   P^+
+ P^+  ..   ..
+```
+  As `library/door/door_3x3_plane_screen`: its three drivers are named inputs stepped through the screen's
+  schedule (`gpu/door_spec.py`), and `scripts.try` passes two cycles on a satellite (size 3x8x1, volume 24).
+  The wiring is not designed.
+- **Not a record category:** slime and honey door blocks are not the plain categories' default door blocks
+  (`docs/rules/`), so this door counts for knowledge, not for a record. A stone door under box 48 is what
+  would be worth wiring.
+- **Rates:** about 1.1-1.3e6/s at phase 16, against 4.06e6/s in the first screen's table. This change is not
+  the cause: 60 s of the default 3x3 search (41,984 chains, `--miss 3000`) on the 3090 gives 1.255e6/s with
+  `door.h` as it was before this change and 1.301e6/s with it.
+  - **Where it came in (COMPUTED):** the code from before firing candidates (commit 465f4a2) gives 4.113e6/s on
+    the same run, so the drop came with commit 7ad9fed (phase length, firing candidates, seeds).
+  - **Not the candidate's size (COMPUTED):** 7ad9fed grew `door_cand` from 324 to 808 bytes with event
+    arrays. A build with them cut to 4 events (340 bytes; kernel equals twin, and every chain's state matches
+    the full build) still gave only 1.348e6/s, so it was not kept.
+  - **Not the phase's being a runtime value (COMPUTED):** 465f4a2 had the phase as a compile-time constant;
+    the current code with it fixed at 16 gave 1.239e6/s. What else in 7ad9fed costs the factor of 3.3 is not
+    yet known.
+  - Phases of 24 and 32 ticks cost a further 1.7-2.1x, since each candidate runs 48 or 64 ticks.
+
+## The resident search (from 2026-12-04, running until stopped)
+- **What it is:** `door_resident`, started with `scripts.jobs` (`gpu/door_resident.py` picks each chunk;
+  `gpu/door_resident.sh` runs it). A chain of 600 s chunks, each one `remote_run`, so the GPU lock is free
+  between chunks. A chunk that ends well exits 255, which `remote_keep` takes as "start again"; a failure ends
+  the job.
+- **What it rotates through:** ten entries, eight with stone doorways, since only stone fits the rules'
+  default door blocks:
+  - 3x3 at phases 32 and 24 with two-stage seeds;
+  - 3x3 at M = 3, phase 32, with two-stage seeds;
+  - 3x3 at phases 32 and 24 with plain seeds;
+  - three chunks started from the best stone hit so far, after 4, 8 and 16 random moves.
+  - The other two entries are 4x4 with one material per cell, at phase 16 and at phase 24 with two-stage seeds.
+- **Seeds and output:** chunk k uses seed 0x5EED + k, and each chunk writes its own frontier file into
+  `gpu/gpurun/`.
+- **Stop:** `python -m scripts.jobs stop door_resident`. Log: `server/jobs/door_resident/log`.
+- **First chunks (COMPUTED):**
+
+| Chunk | Candidates | Chains reaching a hit per 1e9 | Frontier before trim |
+|---|---|---|---|
+| 3x3 stone, phase 32, `--deep 1` | 3.84e8 | 0 | none |
+| 3x3 stone from the best stone hit, perturb 4 | 3.21e8 | 42,760 | (56, 10, 32) |
+| 4x4 `--mat 4` | 6.83e8 | 29 | (70, 8, 17), (90, 7, 16), (99, 4, 13), (108, 11, 10) |
+
+- **A stone 3x3 from it, server-confirmed (COMPUTED):** the hand-built door rescheduled to open in 15 ticks
+  and close in 17, still box 56 with 10 pistons. It matched the server on both walls
+  (`results/door_authority_resident_stone_3x3_5eee.json`). It is in the library as
+  `door_3x3_plane_stone`: drivers as named inputs, and `scripts.try` passes two cycles on a satellite
+  (8x7x1, volume 56).
+- **4x4, server-confirmed (COMPUTED):** all four frontier entries, trimmed, matched the server on both walls
+  (`results/door_authority_frontier_4x4_mat4.json`). The smallest is box 4 x 10 = 40 with 4 pistons, open in
+  6 ticks and close in 8. In the doorway, honey glues an upper half (a honey row carrying a stone row) and a
+  lower half; two pistons above lift one and two below drop the other. Box 44 with 4 pistons opens in 4 and
+  closes in 6.
+```
+ ..   ..   Pv+  ..
+ Pv+  ..   Hv   ..
+ Hv   ..   ..   ..
+[Ho ][Ho ][Ho ][Ho ]
+[St ][St ][St ][St ]
+[Ho ][Ho ][Ho ][St ]
+[St ][St ][Ho ][Ho ]
+ ..   ..   H^   ..
+ ..   ..   P^+  H^
+ ..   ..   ..   P^+
+```
+  It is in the library as `door_4x4_plane_screen` (`scripts.try` passes two cycles, 4x10x1, volume 40).
+  Like the 3x3 sticky door, it is knowledge, not a record entry.
+- **Still open:** a stone 3x3 under box 48. No unaided search has found any stone 3x3, and the seeded chains
+  improved only the hand door's ticks, not its box (INFERRED from the chunks above).
+
+## How to rerun
+```
+sh gpu/make_twin.sh
+python -m scripts.remote_run gpu/gpurun --jobs 2 --gpus -- sh -c 'mkdir -p v && for g in "2 2 4" "3 3 4"; do python3 door_gpu.py verify 16384 --iters 256 --geo $g --phase 32 --mat 3 --deep 1 --out v && python3 door_gpu.py verify 16384 --iters 256 --geo $g --phase 24 --mat 4 --deep 1 --out v && python3 door_gpu.py verify 16384 --iters 256 --geo $g --mat 1 --out v && python3 door_gpu.py verify 16384 --iters 256 --geo $g --mat 2 --deep 1 --out v || exit 1; done'
+cc -O3 -pthread -o gpu/build/door_twin gpu/door_twin.c
+sh -c 'for g in "2 2 4" "3 3 4"; do set -- $g; n=${1}x${2}; gpu/build/door_twin 16384 256 8 gpu/build/${n}_p32_mat3_deep.bin $g 1000 8000 32 24 mat=3 deep=1; gpu/build/door_twin 16384 256 8 gpu/build/${n}_p24_mat4_deep.bin $g 1000 8000 24 18 mat=4 deep=1; gpu/build/door_twin 16384 256 8 gpu/build/${n}_mat1.bin $g mat=1; gpu/build/door_twin 16384 256 8 gpu/build/${n}_mat2_deep.bin $g mat=2 deep=1; done'
+cmp gpu/gpurun/v/door_gpu_3x3_p24_mat4_deep.bin gpu/build/3x3_p24_mat4_deep.bin   # and the other seven
+python -m scripts.jobs start door3x3 gpu/gpurun --jobs 2 --gpus -- sh door_matrix.sh 3 3 300 3000 "--deep 1" "--phase 32" "--phase 32 --deep 1" "--mat 1" "--mat 2" "--mat 3" "--mat 4" "--phase 24 --mat 4 --deep 1" "--phase 32 --mat 4 --deep 1" "--from door_3x3_hand.json --perturb 4"
+python gpu/door_authority.py gpu/results/door_frontiers/door_frontier_3x3_*_5eed.json --trim --oracle . --sat dsat6 --tag frontier_3x3
+python gpu/door_authority.py gpu/results/door_control_3x3.json --oracle . --sat dsat6 --tag control_3x3
+python gpu/door_spec.py gpu/results/door_best_3x3.json door_3x3_plane_screen --description "..." > library/door/door_3x3_plane_screen.redstone.yaml
+python -m scripts.jobs start door_resident gpu/gpurun --jobs 2 --gpus --resume 'python3 door_resident.py' -- sh door_resident.sh
+python gpu/door_authority.py gpu/gpurun/door_frontier_<chunk>.json --trim --oracle . --sat dsat6 --tag <name>
+```
+
+# G3 S0 speed spike: the 3x3 door's refill, before building G3 (2026-12-04)
+
+The gate in `docs/research/gpu_full_repertoire.md`: on `door_3x3_plane`'s refill case, a G1-style engine
+covering what the door uses must run the probe's candidates at **4x redsim per thread** on the CPU twin,
+and at **5x the 12-thread twin** on the 3090. Either one missed and nothing more is built.
+
+**What G3 is now.**
+- `g3.h`: redsim's tick as dense arrays over a fixed box, one header for the twin (`g3_twin.c`) and the
+  kernel (`g3_gpu.py`, NVRTC). A cell is a 16-bit code (kind, facing, a few state bits).
+- Blocks: stone, sandstone, white concrete, smooth quartz, glass, obsidian, slime, honey, redstone
+  block, note block (instrument from the block below), observer, piston, sticky piston, piston head,
+  moving piston (with its block entity), repeater, iron trapdoor.
+- Machinery, each as redsim does it: setblock flags, the collecting neighbour updater, shape updates in
+  their order, scheduled ticks by (priority, sub-tick) with redsim's dedupe, block events in queue
+  order, block-entity tickers in list order, the piston structure resolver, `moveBlocks` with the
+  vacated cells in Java `HashMap` order (bucket of the `Vec3i` hash; a bucket that would treeify or
+  resize flags), landing two ticks after the move, short retraction.
+- The harness side: placement as `setblock ... strict` in the case's order, the input as a non-strict
+  setblock, the probe's schedule (60 settle ticks, 2 cycles of 40 ticks a half), the probe's early
+  exit at the first doorway row that differs from the original door's.
+- **Flags, never a guess:** a state outside the list above (dust, torches, comparators, anything with
+  block-entity data); a write outside the box; a queue overflow; a repeater whose support is a moving
+  piston (redsim drops it by a rule G3 does not follow); a hash bucket of 9 or more; an overdue tick.
+- `g3ref` (redsim, `redsim/src/bin/g3ref.rs`): compiles a probe case for G3, `trim`s its alphabet to
+  what G3 encodes, draws exactly the candidates `probe` runs for the same arguments, and judges: per
+  frame, a hash of every cell G3 may write, in G3's codes. `gpu/g3_judge.py` compares two judge files.
+
+**The case.** `python -m scripts.probe case door_3x3_plane` gives 82 slots and a 71-state alphabet.
+15 of the 71 are dust, torches and comparators, which the door does not use and G3 flags, so the
+speed gate runs on the case `g3ref trim` leaves: the same slots, 56 states, used by `probe` and by G3
+alike. Box: 23 x 24 x 17 cells (the build's bounds grown by 3 for moves, then 4 for reads).
+
+## Twin against redsim (pass)
+- Every cell code's properties (push reaction, solidity, conductivity, signal source, ...): the twin's
+  and redsim's lists are identical (`g3_twin props` against `g3ref props`, 232 codes).
+- The original door: all 225 frames equal.
+- Refill candidates as `probe` draws them (seed 1), every cell G3 may write, every frame of the whole
+  schedule (no early exit), each with the original door first:
+
+| Candidates | Runs | Flagged | Unflagged that differ |
+|---|---|---|---|
+| k = 2, 10 draws x 300 | 3,001 | 6 | **0** |
+| k = 2, 40 draws x 1,000 (6,937 of them probe hits) | 40,001 | 84 | **0** |
+| k = 3, 20 draws x 250 | 5,001 | 89 | **0** |
+
+  The flagged runs agree up to their flag's frame. Every flag in these judged runs is a repeater on a
+  moving piston (the flags of the 500,000 and 2,000,000 sets below were counted, not broken down).
+- **The probe's own figures match.** On the first two sets, the twin in probe mode gives `probe`'s
+  hits, first hit and fail-tick histogram per draw, the flagged candidates excepted.
+- **The judge is live.** Mutated twins on the 3,001: shape updates in `Direction` value order instead
+  of update order, 91 differ; observers waiting 3 ticks instead of 2, all 3,001 differ.
+- **Followed but not exercised by this case (INFERRED from 0 differences):** three mutants also gave 0
+  differences: vacated cells in insertion order instead of hash order (also 0 on the 40,001 and the
+  5,001), repeaters at another tick priority, and no short retraction. The code follows redsim for all
+  three, but nothing in this door's refills tells them apart, so they are unproven here. The hash
+  order is what a door with slime or honey blocks beside observed cells would test.
+
+## Kernel against twin (pass)
+- 500,000 candidates (k = 2, 500 draws x 1,000, seed 1): the GPU's 16-byte result per candidate
+  (outcome, flags and flag frame, frames run, a hash of the last frame) is the same bytes as the
+  twin's (`cmp`), under each schedule and level: static and refill, local and global. Order-free
+  checksum `0fe4258782f2a502` (67,740 hits, 220 flagged) from the GPU, the desktop twin on 12 threads and
+  1 thread, and the laptop twin on 2 threads.
+- 2,000,000 candidates (k = 2, 2,000 draws x 1,000): `cmp` identical at static, local, 256 x 8;
+  checksum `b5c9b8be0b93aa17` (203,698 hits, 932 flagged) in every GPU configuration benched.
+
+## Speed
+Both gates count candidates per second with the probe's early exit: a candidate stops at the first
+doorway row that differs from the original door's, or at the end of the schedule.
+
+**Gate 1, the twin against redsim on one thread (pass, 10.6x against 4x).** On the laptop, load level
+gentle, both under `taskpolicy -c utility`, the same 40,000 candidates (k = 2, 40 draws x 1,000, seed
+1), three runs each, interleaved:
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| redsim `probe` | 3,936/s | 3,967/s | 3,923/s |
+| G3 twin, 1 thread | 41,520/s | 41,600/s | 41,780/s |
+
+- **10.6x** (41,633 against 3,942, means). The twin's figure is its own timer over the candidates,
+  `probe`'s the wall time of the process (case loading included, well under 1% of 10 s).
+- On the untrimmed case, with all 71 states, 37.7% of k = 2 candidates hold a dust, torch or
+  comparator. G3 flags them and they would go to redsim. Measured on 40,000 such candidates (laptop,
+  as above): redsim 4,278/s, the twin 65,250/s with 15,072 flagged. **INFERRED** blend, if each
+  flagged candidate costs redsim its average: 40,000 / (40,000 / 65,250 + 15,072 / 4,278) = 9,670/s,
+  **2.3x redsim**, under 4x. The gate as written (an engine for what the door uses) passes; a search
+  over the probe's full alphabet does not gain 4x until G3 covers dust, torches and comparators (S1).
+
+**Gate 2, the 3090 against the 12-thread twin.** The twin on the desktop (i9-9900K, 8 cores, 16
+threads; `remote_run --jobs 12`, a 12-CPU container), on the 500,000 candidates: 1.997e5, 1.996e5,
+1.998e5/s on 12 threads; 2.517e4/s on 1 thread (7.9x for 12 threads). Beside it ran another agent's
+2-CPU GPU job and dsat6 (up, its use not measured); no other search held CPUs. The GPU (`remote_run --gpus --jobs 2`) on the same
+candidates, the GPU otherwise idle (1.2 GB of 24 GB used by others, 0% at the start):
+
+| Schedule, level | Block x blocks per SM (grid) | Candidates/s | / 12-thread twin |
+|---|---|---|---|
+| refill, local | 128 x 8 (656) | 4.57e5 - 4.60e5 | 2.3x |
+| refill, global | 256 x 8 (656) | 2.46e5 | 1.2x |
+| static, global | 256 x 8 (656) | 2.79e5 | 1.4x |
+| static, local | 128 x 8 (656) | 5.85e5 - 5.91e5 | 3.0x |
+| static, local | 256 x 8 (656) | 1.11e6 - 1.13e6 | 5.6x |
+| static, local | 256 x 16 (1,312) | 1.45e6 - 1.48e6 | 7.3x |
+| static, local | 512 x 16 (1,312), now the default | 1.51e6 (also in the verify run) | **7.5x** |
+| static, local | 256 x 24 (1,968) | 1.54e6 - 1.57e6 | **7.8x** |
+
+- **The rate depends on candidates per thread in one launch.** Every figure in the table is one
+  launch of all 500,000 candidates; at 512 x 16 that is 671,744 threads, at most one candidate each.
+  The same settings on 2,000,000 candidates (k = 2, 2,000 draws, one launch), three reps where shown:
+
+  | Static, local | 500,000 | 2,000,000 |
+  |---|---|---|
+  | 128 x 8 (656) | 5.9e5 | 3.65e5 |
+  | 256 x 8 (656) | 1.12e6 | 6.65e5 |
+  | 256 x 16 (1,312) | 1.47e6 | 1.05e6 |
+  | 512 x 16 (1,312) | 1.51e6 | 1.33e6 |
+
+  The twin runs the 2,000,000 faster, not slower (laptop, 1 thread: 3.89e4/s against 3.23e4 and
+  3.47e4/s for the 500,000; fewer hits, so earlier exits), so the drop is not the candidates' mix: a
+  launch slows as each thread takes more candidates in turn. **The 7.5x holds for launches of at most
+  about one candidate per thread**; the three back-to-back 500,000 reps at 1.51e6 show launches of that
+  size keep the rate. A long search would feed the GPU in such launches. INFERRED, not measured: a
+  2,000,000 stream in four 500,000 launches at about 1.5e6/s. As one launch of 2,000,000 at 512 x 16
+  it is 1.33e6/s against the twin's rate there (not timed on the desktop, its CPUs held by then;
+  scaled by the laptop's 1.16x, about 2.32e5/s, INFERRED): about 5.7x.
+- The level in global memory, one per lane, is 1.6 to 4x slower than in local memory (INFERRED: local
+  memory interleaves a warp's words, a per-lane level does not). Refill, which balances a lane at a
+  time, is slower than static with a large grid at every size tried.
+- `sizeof(g3_level)` is 27,948 bytes; the stack limit is set to the kernel frame plus 16 KB (44,544)
+  for the updater's recursion and read back. 112 registers.
+- Compile: NVRTC inlining every function into each kernel was killed at 4 GB; with the large
+  functions out of line (`G3_BIG`) it compiles in 3.4 s in 150 MB.
+
+## Verdict
+- **Gate 1, twin against redsim per thread: 10.6x, bar 4x. Pass.**
+- **Gate 2, 3090 against the 12-thread twin: 7.5x on the same 500,000 candidates in one launch
+  (measured; 7.8x at 256 x 24), bar 5x. Pass.** It needs launches of at most about one candidate per
+  thread: 2,000,000 in one launch gives about 5.7x (the twin's rate there INFERRED).
+- **Exactness: 0 unflagged differences** in 48,003 whole-schedule runs (the original door and three
+  candidate sets, k = 2 and 3), every cell G3 may write on every frame; kernel = twin byte for byte on
+  500,000 and 2,000,000 candidates.
+- Not in the gate's numbers: the probe's full alphabet. With dust, torches and comparators in the
+  draws, a G3 + redsim fallback is about 2.3x redsim per thread (INFERRED above). S1 removes that.
+
+## How to rerun G3
+```
+(cd redsim && cargo build --release --bin g3ref)
+python -m scripts.probe case door_3x3_plane case.txt
+redsim/target/release/g3ref trim case.txt case_s0.txt
+redsim/target/release/g3ref compile case_s0.txt case_s0.g3      # prints the box, the -D sizes below
+redsim/target/release/g3ref draw case_s0.txt --k 2 --draws 40 --budget 1000 c2b.txt
+redsim/target/release/g3ref draw case_s0.txt --k 3 --draws 20 --budget 250 c3.txt
+redsim/target/release/g3ref draw case_s0.txt --k 2 --draws 10 --budget 300 c2.txt
+redsim/target/release/g3ref draw case_s0.txt --k 2 --draws 500 --budget 1000 c2_500k.txt
+redsim/target/release/g3ref draw case_s0.txt --k 2 --draws 2000 --budget 1000 c2_2m.txt
+cc -O3 -march=native -pthread -DG3_DX=23 -DG3_DY=24 -DG3_DZ=17 -o g3_twin gpu/g3_twin.c
+# twin against redsim: every frame of the whole schedule
+redsim/target/release/g3ref props > props_redsim.txt; ./g3_twin props | diff - props_redsim.txt
+redsim/target/release/g3ref judge case_s0.txt c2b.txt jr.bin
+./g3_twin judge case_s0.g3 c2b.txt jt.bin
+python3 gpu/g3_judge.py jr.bin jt.bin 225
+# gate 1, one thread each, interleaved
+redsim/target/release/probe case_s0.txt --k 2 --draws 40 --budget 1000 > probe.jsonl
+./g3_twin probe case_s0.g3 c2b.txt > twin.jsonl     # the same per-draw lines, and the rate
+./g3_twin bench case_s0.g3 c2b.txt 1 3
+# gate 2: the 12-thread twin, then the GPU (kernel = twin, every schedule, the bench matrix)
+sh gpu/g3_make.sh case_s0.g3 c2_500k.txt
+python -m scripts.remote_run gpu/g3twin --jobs 12 --memory 4g -- sh run.sh sh -c './g3_twin bench case.g3 cands.txt 12 3 && ./g3_twin bench case.g3 cands.txt 1 1'
+python -m scripts.remote_run gpu/g3run --gpus --jobs 2 --memory 4g -- sh run.sh sh g3_gpu_all.sh
+# the 2,000,000 rows: sh gpu/g3_make.sh case_s0.g3 c2_2m.txt, then the same remote_run
+# the untrimmed case: redsim against the twin, whose flagged candidates would go to redsim
+redsim/target/release/g3ref compile case.txt case_full.g3
+redsim/target/release/g3ref draw case.txt --k 2 --draws 40 --budget 1000 cf2.txt
+redsim/target/release/probe case.txt --k 2 --draws 40 --budget 1000 > probe_full.jsonl
+./g3_twin probe case_full.g3 cf2.txt > twin_full.jsonl     # the rate, and "flagged" per draw
+```
+The mutants of "Twin against redsim" are small edits to `g3.h`, judged with the commands above:
+neighbour updates in `Direction` value order, the observer's delay, the vacated cells in insertion
+order, the repeater's tick priority, short retraction off.
+
+## Next: S1
+- Dust, torches and comparators in G3, judged as above, so the probe's full alphabet runs on the GPU.
+  G2 already has them exact on a netlist; G3 needs them on the dense grid, where a piston moves them.
+- A load that exercises the hash order of vacated cells (slime or honey beside observed cells), so the
+  three mutants above are told apart.
+- The repeater on a moving piston (every flag in the judged runs above) followed instead of flagged.
+- Launches sized to about one candidate per thread (a `--chunk` in `g3_gpu.py`), and the 12-thread twin
+  timed on a 2,000,000 stream, to replace the inferred figures above.

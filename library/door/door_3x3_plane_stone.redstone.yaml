@@ -1,0 +1,134 @@
+name: door_3x3_plane_stone
+description: 'A stone 3x3 flush door in one wall plane, 10 sticky pistons in a box of 8x7 (56): top and bottom rows pulled out vertically, right-middle sideways; on the left a two-stage line pulls the left-middle block out, a piston above parks it, and the line fetches the centre out in two pulls; closing, the line pushes the centre home and spits it with a 1 gt pulse. Hand-built on the GPU door screen''s twin, then shortened by the screen''s annealing to open in 15 gt and close in 17 from the first command. Its drivers are named inputs stepped through that schedule: the wiring is not designed.'
+traits: [piston_based]
+update_pass: strict
+palette:
+  .: air
+  A: sticky_piston[extended=true,facing=up]
+  B: piston_head[facing=up,short=false,type=sticky]
+  K: stone
+  C: sticky_piston[extended=false,facing=east]
+  D: sticky_piston[extended=true,facing=east]
+  E: piston_head[facing=east,short=false,type=sticky]
+  F: piston_head[facing=west,short=false,type=sticky]
+  G: sticky_piston[extended=true,facing=west]
+  H: piston_head[facing=down,short=false,type=sticky]
+  I: sticky_piston[extended=true,facing=down]
+  a: {input: d0_3}
+  b: {input: d0_4}
+  c: {input: d0_5}
+  d: {input: d3_0}
+  e: {input: d3_1}
+  f: {input: d3_2}
+  g: {input: d3_7}
+  h: {input: d5_2}
+  i: {input: d6_3}
+  j: {input: d6_4}
+  k: {input: d6_5}
+layers:
+  6: |-
+    ...ijk..
+    ...III..
+  5: |-
+    ..h.....
+    ..IHHH..
+  4: |-
+    ........
+    ..HKKK..
+  3: |-
+    def....g
+    CDEKKKFG
+  2: |-
+    ........
+    ...KKK..
+  1: |-
+    ........
+    ...BBB..
+  0: |-
+    ...abc..
+    ...AAA..
+tests:
+- name: cycles
+  initial:
+    d0_3: 1
+    d0_4: 1
+    d0_5: 1
+    d3_1: 1
+    d3_7: 1
+    d5_2: 1
+    d6_3: 1
+    d6_4: 1
+    d6_5: 1
+  settle: 4
+  steps:
+  - repeat:
+      times: 2
+      steps:
+      - drive: {d0_4: 0}
+      - drive: {d3_1: 0}
+      - {wait: 1}
+      - drive: {d6_5: 0}
+      - {wait: 2}
+      - drive: {d5_2: 0}
+      - drive: {d3_0: 1}
+      - {wait: 1}
+      - drive: {d6_3: 0}
+      - {wait: 2}
+      - drive: {d3_2: 1}
+      - {wait: 1}
+      - drive: {d3_2: 0}
+      - drive: {d3_7: 0}
+      - drive: {d0_3: 0}
+      - {wait: 1}
+      - drive: {d0_5: 0}
+      - {wait: 2}
+      - drive: {d3_0: 0}
+      - {wait: 3}
+      - drive: {d3_1: 1}
+      - drive: {d6_4: 0}
+      - {wait: 1}
+      - drive: {d3_1: 0}
+      - {wait: 18}
+      - {check: if block ~3 ~2 ~1 air}
+      - {check: if block ~4 ~2 ~1 air}
+      - {check: if block ~5 ~2 ~1 air}
+      - {check: if block ~3 ~3 ~1 air}
+      - {check: if block ~4 ~3 ~1 air}
+      - {check: if block ~5 ~3 ~1 air}
+      - {check: if block ~3 ~4 ~1 air}
+      - {check: if block ~4 ~4 ~1 air}
+      - {check: if block ~5 ~4 ~1 air}
+      - drive: {d3_1: 1}
+      - {wait: 1}
+      - drive: {d6_4: 1}
+      - drive: {d3_1: 0}
+      - {wait: 3}
+      - drive: {d3_0: 1}
+      - {wait: 2}
+      - drive: {d0_5: 1}
+      - {wait: 1}
+      - drive: {d0_3: 1}
+      - drive: {d3_7: 1}
+      - drive: {d3_2: 1}
+      - {wait: 1}
+      - drive: {d3_2: 0}
+      - {wait: 2}
+      - drive: {d6_3: 1}
+      - {wait: 1}
+      - drive: {d3_0: 0}
+      - drive: {d5_2: 1}
+      - {wait: 2}
+      - drive: {d6_5: 1}
+      - {wait: 1}
+      - drive: {d3_1: 1}
+      - drive: {d0_4: 1}
+      - {wait: 18}
+      - {check: if block ~3 ~2 ~1 stone}
+      - {check: if block ~4 ~2 ~1 stone}
+      - {check: if block ~5 ~2 ~1 stone}
+      - {check: if block ~3 ~3 ~1 stone}
+      - {check: if block ~4 ~3 ~1 stone}
+      - {check: if block ~5 ~3 ~1 stone}
+      - {check: if block ~3 ~4 ~1 stone}
+      - {check: if block ~4 ~4 ~1 stone}
+      - {check: if block ~5 ~4 ~1 stone}
