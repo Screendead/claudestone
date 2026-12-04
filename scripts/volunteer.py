@@ -12,7 +12,8 @@
       refills of library doors on compose --refill --plan: a unit a (spec, k, draw)
   python -m scripts.volunteer ingest RESULTS BATCH [--sample 0.01] [--where desktop|local] [--jobs N]
       RESULTS (a results zip or folder) against our copy of BATCH: every file's unit and binary, a sample of
-      units re-run here or on the desktop and compared line for line, every hit listed and run as a spec on SimRig
+      units re-run here or on the desktop and compared line for line; every hit re-run on redsim and written as a
+      spec whose SimRig-runnable tests are run (probe hits: all on probe --eval, the first --max-specs as specs)
 
 A unit is a pure function of (binary, case files, arguments): no time limits, one thread, so any unit can be
 re-run anywhere and must print the same lines (less "seconds"). Batches live outside git
@@ -20,6 +21,7 @@ re-run anywhere and must print the same lines (less "seconds"). Batches live out
 private.
 """
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -65,6 +67,7 @@ def redsim_dirty() -> bool:
                                         cwd=REPO, text=True).strip())
 
 
+@functools.cache
 def build(platform: str) -> dict[str, Path]:
     """compose and probe for one platform, paths of this checkout taken out of the binaries."""
     remap = f"--remap-path-prefix={REDSIM}=redsim --remap-path-prefix={Path.home()}=~"
@@ -294,12 +297,21 @@ def rerun(batch: Path, units: list[str], where: str, jobs: int) -> dict[str, dic
         else:
             cmd[0] = sys.executable
             cwd = kit_dir
-        subprocess.run(cmd, cwd=cwd, check=True)
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f"the re-run failed:\n{r.stdout[-2000:]}{r.stderr[-2000:]}")
         return read_results(sub / "results")
 
 
-def prove_hit(batch: Path, unit: dict, hit: dict, n: int, out: Path) -> str:
+@functools.cache
+def probe_alphabet(probe: Path, case: Path) -> list[str]:
+    return subprocess.check_output([str(probe), str(case), "--alphabet"], text=True).split("\n")
+
+
+def prove_hit(batch: Path, unit: dict, hit: dict, n: int, out: Path, as_spec: bool = True) -> str:
     """The hit as a spec, every test SimRig can run run on it. Returns one line for the report."""
+    if not (REDSIM / "py" / "redsim.so").exists():
+        raise SystemExit("SimRig needs redsim/py/redsim.so: build it as redsim/README.md says (cargo build --features python)")
     sys.path.insert(0, str(REDSIM / "py"))
     import simrig
     from redstone import fileformat
@@ -317,13 +329,14 @@ def prove_hit(batch: Path, unit: dict, hit: dict, n: int, out: Path) -> str:
             cmd = ["scripts.compose", "apply", src["spec"], hit["eval"], name]
     else:
         probe = build(host_key())["probe" + (".exe" if os.name == "nt" else "")]
-        alphabet = subprocess.check_output([str(probe), str(batch / hit["case"]), "--alphabet"],
-                                           text=True).split("\n")
+        alphabet = probe_alphabet(probe, batch / hit["case"])
         answer = ";".join(f"{x},{y},{z}={alphabet[s]}" for (x, y, z), s in zip(hit["slots"], hit["states"]))
         works = subprocess.check_output([str(probe), str(batch / hit["case"]), "--eval", answer],
                                         text=True).strip()
         if works != "works":
             return f"{name}: probe --eval says '{works}'"
+        if not as_spec:
+            return f"{unit['unit']} draw {hit['draw']} {answer}: probe --eval works"
         cmd = ["scripts.compose", "apply", src["spec"], answer, name]
     path.write_text(subprocess.check_output([sys.executable, "-m", *cmd], cwd=REPO, text=True))
     spec = fileformat.load(path)
@@ -395,9 +408,13 @@ def cmd_ingest(a):
     hits = [(u, h) for u, r in sorted(results.items()) if u in units for h in r["hits"]]
     print(f"  {len(hits)} hit(s)")
     out = batch / "ingest"
+    specs = 0
     for n, (u, h) in enumerate(hits):
         unit = json.loads(units[u].read_text())
-        print("    " + prove_hit(batch, unit, h, n, out))
+        # A probe draw can have hundreds of hits (equivalent refills); each is run on redsim, the first few also as specs.
+        as_spec = "eval" in h or specs < a.max_specs
+        specs += as_spec
+        print("    " + prove_hit(batch, unit, h, n, out, as_spec))
     for p in problems:
         print("  PROBLEM: " + p)
     return 1 if problems else 0
@@ -437,6 +454,7 @@ def main(argv=None):
     i.add_argument("--seed", type=int, default=0)
     i.add_argument("--where", choices=["desktop", "local"], default="desktop")
     i.add_argument("--jobs", type=int, default=6)
+    i.add_argument("--max-specs", type=int, default=10, help="probe hits written as specs and run on SimRig; the rest on probe --eval only")
     a = ap.parse_args(argv)
     return {"kit": cmd_kit, "sweep": cmd_sweep, "probe": cmd_probe, "refill": cmd_refill, "ingest": cmd_ingest}[a.cmd](a)
 
