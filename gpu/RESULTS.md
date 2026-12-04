@@ -1093,13 +1093,15 @@ door included:
 |---|---|---|---|---|
 | k = 2, 10 draws x 300 | 3,001 | 0 | 0 | `1b8239e` |
 | k = 2, 40 draws x 1,000 | 40,001 | 0 | 42, all outside the box | `a1206bf` |
-| k = 3, 20 draws x 250 | 5,001 | 0 | 3, all outside the box | `1b8239e` |
+| k = 3, 20 draws x 250 | 5,001 | 0 | 3, all outside the box | `a1206bf` |
+
+The final header differs from `a1206bf` only by the `#ifndef` around its capacities.
 
 A run flagged "outside" pushes a block past the box's 3-cell margin. The twin stops it there and redsim runs
 on, so it goes to redsim in a search. On the k = 2 set, 37.6% of the candidates that S0 flagged now run to the
 end in G3. On k = 3 the figure is 49.7%.
 
-**Random cases per family (MEASURED, `1b8239e`).** `gpu/g3_fuzz.py`: 50 bases per profile, each a 6 x 3 x 7
+**Random cases per family (MEASURED, the final header; `1b8239e` gave the same counts).** `gpu/g3_fuzz.py`: 50 bases per profile, each a 6 x 3 x 7
 region above a sandstone floor filled from the profile's palette, with every cell a slot. Each base is drawn
 at k = 3 (50 candidates) and run in four variants: at origins (370, 56, 210), (-1234, 56, -777) and
 (53, 56, -4001), and mirrored in x at the second. That gives 10,200 runs per profile, every frame compared.
@@ -1124,6 +1126,53 @@ scheduled ticks, block events or the torch burnout list (32). All 31 come from t
 Which capacity ran out is not yet broken down. These runs go to redsim. A larger capacity costs memory in
 every GPU thread, so the capacities stay until a search shows that the flagged share matters (INFERRED).
 
+**Library gate (MEASURED).** `gpu/g3_specs.py` covers every library spec built only from blocks G3 has codes for
+and without entities: 368 of the 758 specs, 1,101 tests. Each test runs once through `spec._run` on SimRig,
+with redsim's `Sim` replaced by a recorder. The recorder keeps every command that changes the level as a
+script: the floor and its flush, the build's setblocks and self-clones, the drivers, lever and button use,
+`run` steps, and the ticks. The script is then replayed twice:
+- on redsim (`g3ref script-judge`);
+- on the twin (`g3_twin script`, through `g3_cmd_setblock` and `g3_cmd_clone_self`, the commands as the
+  harness runs them).
+
+After each command and each tick, the two sides hash every cell G3 may write. The box is the cells the
+commands touch, grown by 6 (by 3 when 6 would pass G3's 65,535 cells), plus 4 cells it only reads. That
+compares more than a trace: every cell of the box on every tick, not only the named cells.
+
+| Tests | Count |
+|---|---|
+| equal on every frame | 964 |
+| differ | 0 |
+| flagged (overflow), equal up to the flag | 15 |
+| skipped: a block G3 has no code for, set by a test step | 66 |
+| skipped: a command SimRig or the recorder does not model (`fill`, `summon`, a non-self `clone`, `gamerule`, `execute if blocks`) | 28 |
+| skipped: box over 65,535 cells | 22 |
+| skipped: door_cycle (the door gate covers doors) | 3 |
+| skipped: SimRig's light-check steps (`light_checks_torch_not_dust`) | 3 |
+
+By spec:
+- 322 specs are equal on every test.
+- 22 are equal on every test that ran, with the rest skipped.
+- 4 have a flagged test: `cpu_out_display`, `cpu_out_display_compact`, `seg_dec_bcd` and
+  `ref_mattbatwings_basic_pixel_display_8x8`.
+- 20 are skipped whole.
+
+The 3-cell margin first used for scripts flagged the four `extender_up4_*` specs, which push blocks past
+it. At 6 cells they are equal.
+
+**Overflow: which capacity, and that more is still exact (MEASURED).** Rebuilding the twin with one capacity
+raised at a time shows which one ran out:
+- `seg_dec_bcd` runs out of the torch burnout list (`G3_MAXTOG`, 32 entries).
+- The 8x8 pixel display and both CPU output displays run out of scheduled ticks (`G3_MAXST`, 96), then of a
+  second capacity.
+
+The capacities are now `#ifndef` defaults, so a build can raise them. With `--cflags "-DG3_MAXST=1024
+-DG3_MAXTK=1024 -DG3_MAXU=2048 -DG3_MAXTOG=256"` the gate gives 975 equal, 4 flagged and 0 differ. The 4
+flagged are tests of the 8x8 pixel display.
+
+The defaults stay as they are: they are sized for the GPU's memory per thread, and a flagged run goes to
+redsim.
+
 **Hash order of vacated cells (MEASURED).** `gpu/g3_cases/vacated_observer_order.txt` pushes two powered
 observers in one move. Each observer is the only power for a sticky piston, and both pistons can pull the
 same stone. The observer removed first wins the stone, so the outcome follows the Java HashMap bin order of
@@ -1131,12 +1180,28 @@ the vacated cells. At origin (370, 56, 210) redsim's order removes the second ob
 `vacated_observer_order_flipped.txt`, at (374, 56, 210), the order and the outcome reverse. The twin matches
 redsim at both origins, and so does the case at (-1234, 56, -777).
 
+**How to rerun the S1 gates.** These need the redsim Python extension built for the venv's Python (redsim's README).
+```
+redsim/target/release/g3ref props | diff - <(./g3_twin props)          # a twin built for any box
+python -m scripts.probe case door_3x3_plane case.txt
+redsim/target/release/g3ref compile case.txt case.g3                     # box 23 x 24 x 17
+redsim/target/release/g3ref draw case.txt --k 2 --draws 40 --budget 1000 cf2.txt
+redsim/target/release/g3ref judge case.txt cf2.txt ref.bin --threads 6
+./g3_twin judge case.g3 cf2.txt twin.bin && python3 gpu/g3_judge.py ref.bin twin.bin 225
+python3 gpu/g3_fuzz.py --jobs 6                     # 7 profiles x 10,200 runs
+python3 gpu/g3_specs.py --jobs 4                    # the library gate; --cflags to raise capacities
+python3 gpu/g3_mutants.py --jobs 6                  # every mutant on door, fuzz, cases and specs sets
+```
+
 # G3 S1: the full alphabet on the GPU (2026-12-04)
 
 S1 puts dust, torches, comparators, lamps, targets, levers and buttons in `g3.h`, so the probe's
 untrimmed `door_3x3_plane` case runs in G3 with nothing flagged. Twin = redsim on it is shown elsewhere
 (0 differences on 45,000 whole-schedule runs). This section covers the kernel against the twin, and speed.
-The header and twin measured are those at commit `1b8239e`.
+The header and twin measured are those at commit `1b8239e`. Kernel = twin was rerun on `a1206bf`'s header, which adds plain blocks and the commands and differs
+from the final one only in `#ifndef` lines. Three runs on the 1,000,000 candidates: one launch, launches of
+671,744, and refill in launches of 671,744. All three gave `cmp` identical, checksum `8ba11c58d6f5b81c`, 110,439
+hits and 0 flagged (MEASURED, the c1m steps of `g3_s1.sh`).
 
 **The case.** `python -m scripts.probe case door_3x3_plane case.txt`, then `g3ref compile`: box 23 x 24 x 17,
 alphabet 71, "0 not in G3". Candidates come from `g3ref draw case.txt --k 2 --budget 1000` with seed 1:

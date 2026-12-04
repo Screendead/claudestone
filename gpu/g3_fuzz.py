@@ -23,6 +23,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -234,9 +235,15 @@ def build_twin(header, twin_src, dims, out):
     """The twin built from `header` for a box; the header is copied beside the twin's source."""
     d = os.path.dirname(out)
     os.makedirs(d, exist_ok=True)
-    if os.path.abspath(header) != os.path.join(d, 'g3.h'):
-        shutil.copy(header, os.path.join(d, 'g3.h'))
-    shutil.copy(twin_src, os.path.join(d, 'g3_twin.c'))
+    # Builds for several boxes share d and run at once: a copy lands whole (os.replace) and only when
+    # it changes, so no compile reads a half-written source.
+    for src, name in ((header, 'g3.h'), (twin_src, 'g3_twin.c')):
+        dst = os.path.join(d, name)
+        if os.path.abspath(src) == dst or (os.path.exists(dst) and open(src, 'rb').read() == open(dst, 'rb').read()):
+            continue
+        tmp = f'{dst}.{os.getpid()}.{threading.get_ident()}'
+        shutil.copy(src, tmp)
+        os.replace(tmp, dst)
     r = run(['cc', '-O2', '-DG3_DX=%d' % dims[0], '-DG3_DY=%d' % dims[1], '-DG3_DZ=%d' % dims[2], '-o', out,
              os.path.join(d, 'g3_twin.c')])
     if r.returncode:
