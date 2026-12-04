@@ -13,6 +13,7 @@
 //!        compose CASE --free                                every slot free: build the door from its pinned cells
 //!        compose CASE --replay                              every slot free; follow the case's own states (admission)
 //!   common: [--nodes N] [--threads T] [--order best|dfs] [--all] [--max-blocks N] [--quiet]
+//!   --plan: [--max-sims N] stop before the next node once N runs are done; the JSON line's checksum sums every run's candidate and outcome
 
 use redsim::commands::{setblock, BlockInput};
 use redsim::core::BlockPos;
@@ -203,6 +204,29 @@ impl Rng {
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().rposition(|a| a == name).map(|i| args[i + 1].clone())
+}
+
+fn fmix(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    z ^ (z >> 31)
+}
+
+/// One run's term of the checksum: the candidate and its outcome. Terms are summed, so the
+/// checksum does not depend on the order runs finish in.
+fn outcome_term(assign: &[u8], magic: &[Magic], r: &Run) -> u64 {
+    let mut h = 0x243F6A8885A308D3u64;
+    for &a in assign {
+        h = fmix(h ^ a as u64);
+    }
+    for m in magic {
+        h = fmix(h ^ ((m.j as u64) << 16 | m.cell as u64) ^ 1 << 40);
+    }
+    let mut o = fmix(r.reject as u64 ^ (r.fail as u64) << 8 ^ (r.partial as u64) << 40);
+    for &t in &r.th {
+        o = fmix(o ^ t);
+    }
+    fmix(h ^ o.rotate_left(17) ^ r.active as u64)
 }
 
 #[inline]
@@ -835,6 +859,7 @@ struct Planner<'a> {
     rel: Vec<P3>,
     region_rel: Vec<P3>,
     sims: AtomicU64,
+    checksum: AtomicU64,
     wide: bool,
     threads: usize,
     /// How many ticks before the poke it replaces a new one may come.
@@ -852,12 +877,14 @@ impl<'a> Planner<'a> {
         let region_rel = p.region.iter().map(|q| (q.x - o.0, q.y - o.1, q.z - o.2)).collect();
         let beside = rel.iter().map(|a| (0..rel.len()).filter(|&g| { let d = dist(*a, rel[g]); d > 0 && d <= reach }).map(|g| g as u16).collect()).collect();
         let observers = (0..p.case.alpha.len() as u8).filter(|a| p.case.alpha[*a as usize].0.starts_with("observer[")).collect();
-        Planner { p, rel, region_rel, sims: AtomicU64::new(0), wide, threads, back, beside, observers }
+        Planner { p, rel, region_rel, sims: AtomicU64::new(0), checksum: AtomicU64::new(0), wide, threads, back, beside, observers }
     }
 
     fn value(&self, assign: &[u8], magic: &[Magic]) -> Run {
         self.sims.fetch_add(1, Ordering::Relaxed);
-        self.p.run_with(assign, NONE, false, None, magic)
+        let r = self.p.run_with(assign, NONE, false, None, magic);
+        self.checksum.fetch_add(outcome_term(assign, magic, &r), Ordering::Relaxed);
+        r
     }
 
     /// How late a poke is for the activity nearest to it in the run: 0 or more when an
@@ -1190,6 +1217,8 @@ fn plan_search(p: &Problem, args: &[String]) {
     let has = |n: &str| args.iter().any(|a| a == n);
     let quiet = has("--quiet");
     let nodes_max: u64 = arg(args, "--nodes").map_or(u64::MAX, |v| v.parse::<f64>().unwrap() as u64);
+    // Checked between nodes, so a run stopped by it is the same on every machine (a time limit is not).
+    let sims_max: u64 = arg(args, "--max-sims").map_or(u64::MAX, |v| v.parse::<f64>().unwrap() as u64);
     let threads: usize = arg(args, "--threads").map_or(1, |v| v.parse().unwrap());
     let fan: usize = arg(args, "--fan").map_or(6, |v| v.parse().unwrap());
     let back: u32 = arg(args, "--back").map_or(4, |v| v.parse().unwrap());
@@ -1202,8 +1231,13 @@ fn plan_search(p: &Problem, args: &[String]) {
     let mut serial = 1;
     let mut nodes = 0u64;
     let mut sol = None;
+    let mut out_of_sims = false;
     while let Some(node) = heap.pop() {
         if nodes >= nodes_max {
+            break;
+        }
+        if pl.sims.load(Ordering::Relaxed) >= sims_max {
+            out_of_sims = true;
             break;
         }
         nodes += 1;
@@ -1256,11 +1290,12 @@ fn plan_search(p: &Problem, args: &[String]) {
     }
     let cells: Vec<String> = pl.rel.iter().map(|q| format!("[{},{},{}]", q.0, q.1, q.2)).collect();
     println!(
-        "{{\"result\":\"{}\",\"free\":{nf},\"alphabet\":{},\"nodes\":{},\"sims\":{},\"seconds\":{:.3},\"slots\":[{}],\"solution\":\"{}\",\"eval\":\"{}\"}}",
-        if sol.is_some() { "found" } else if nodes >= nodes_max { "out of nodes" } else { "exhausted" },
+        "{{\"result\":\"{}\",\"free\":{nf},\"alphabet\":{},\"nodes\":{},\"sims\":{},\"checksum\":\"{:016x}\",\"seconds\":{:.3},\"slots\":[{}],\"solution\":\"{}\",\"eval\":\"{}\"}}",
+        if sol.is_some() { "found" } else if out_of_sims { "out of sims" } else if nodes >= nodes_max { "out of nodes" } else { "exhausted" },
         p.case.alpha.len(),
         nodes,
         pl.sims.load(Ordering::Relaxed),
+        pl.checksum.load(Ordering::Relaxed),
         started.elapsed().as_secs_f64(),
         cells.join(","),
         sol.as_ref().map_or(String::new(), |s| pl.show(s)),
