@@ -241,11 +241,11 @@ static void tree_leaf(const char *what, unsigned long long n, const g3_meta *m, 
   fprintf(st->out, "\n");
 }
 // One node: from `snap`, hole h (none: -1) given letter a. Children in letter order: the canonical order.
-static void tree_node(g3_level *L, const g3_level *snap, g3_meta m, const g3_draw *D, int h, int a, tstats *st) {
+static void tree_node(g3_level *L, const g3_snap *snap, g3_meta m, const g3_draw *D, int h, int a, tstats *st) {
   if (h >= 0) g3_assign(&m, D, h, a);
   unsigned long long n = g3_count(&m, D);
   if (!n) return;
-  *L = *snap;
+  g3_snap_load(L, snap, GROUND);
   if (h >= 0) g3_place_letter(L, &CASE, D, h, a);
   int row = -1, hole = -1, fr = 0, f0 = L->frame;
   int r = g3_node_run(L, &CASE, D, -1, &row, &hole, &fr);
@@ -266,13 +266,18 @@ static void tree_node(g3_level *L, const g3_level *snap, g3_meta m, const g3_dra
   }
   if (r == G3_FLAGGED) { st->flagged += n; tree_leaf("flag", n, &m, D, st); return; }
   if (hole < 0 || m.let[hole] != G3_NOLET) die("tree: touched a cell that is not a pending hole");
-  g3_level *child = malloc(sizeof *child);
-  *child = *snap;
-  if (h >= 0) g3_place_letter(child, &CASE, D, h, a);
-  int r2 = g3_node_run(child, &CASE, D, fr, &row, &hole, &fr);
-  if (r2 != G3_STOPPED || child->flags) die("tree: the rerun to the branching frame did not stop clean");
+  g3_snap_load(L, snap, GROUND);
+  if (h >= 0) g3_place_letter(L, &CASE, D, h, a);
+  int r2 = g3_node_run(L, &CASE, D, fr, &row, &hole, &fr);
+  if (r2 != G3_STOPPED || L->flags) die("tree: the rerun to the branching frame did not stop clean");
   st->frames += (unsigned long long)fr;
-  for (int b = 0; b < CASE.nalpha; b++) if (g3_has(m.dom[hole], b)) tree_node(L, child, m, D, hole, b, st);
+  g3_snap *child = malloc(sizeof *child);
+  if (!g3_snap_save(L, child)) {  // more cells written than a snapshot holds: redsim takes the node
+    st->flagged += n;
+    tree_leaf("flag", n, &m, D, st);
+  } else {
+    for (int b = 0; b < CASE.nalpha; b++) if (g3_has(m.dom[hole], b)) tree_node(L, child, m, D, hole, b, st);
+  }
   free(child);
 }
 typedef struct { int next; pthread_mutex_t mu; tstats *st; } tjob;
@@ -280,6 +285,7 @@ static tjob TJOB;
 static void *tree_worker(void *arg) {
   (void)arg;
   g3_level *L = new_level(), *root = new_level();
+  g3_snap *rs = malloc(sizeof *rs);
   for (;;) {
     pthread_mutex_lock(&TJOB.mu);
     int i = TJOB.next++;
@@ -296,10 +302,11 @@ static void *tree_worker(void *arg) {
     unsigned long long space = 1;
     for (int j = 0; j < D->k; j++) space *= (unsigned long long)CASE.nalpha;
     st->filtered = space - g3_count(&m, D);
-    tree_node(L, root, m, D, -1, -1, st);
+    if (!g3_snap_save(root, rs)) die("tree: the build alone has more cells than a snapshot holds (G3_SNAPC)");
+    tree_node(L, rs, m, D, -1, -1, st);
     fclose(st->out);
   }
-  free(L); free(root);
+  free(L); free(root); free(rs);
   return 0;
 }
 static void tree_main(int argc, char **argv) {

@@ -146,6 +146,7 @@ typedef struct {
   int phase_cycle, phase_half, phase_tick, row, result;
 #ifdef G3_TREE
   int touch;                          // the pending cell touched first (F_PENDING)
+  unsigned int dbit[(G3_N + 31) / 32];  // the cells in dirty: a cell is listed once, so a snapshot is the list
 #endif
 } g3_level;
 
@@ -246,8 +247,15 @@ G3_FN int g3_inside(const g3_case *C, int i) {
   return x >= C->lo[0] && x <= C->hi[0] && y >= C->lo[1] && y <= C->hi[1] && z >= C->lo[2] && z <= C->hi[2];
 }
 G3_FN void g3_write_raw(g3_level *L, int i, unsigned short v) {
+#ifdef G3_TREE
+  if (!((L->dbit[i >> 5] >> (i & 31)) & 1)) {
+    L->dbit[i >> 5] |= 1u << (i & 31);
+#endif
   if (L->ndirty < G3_MAXDIRTY) L->dirty[L->ndirty++] = (unsigned short)i;
   else L->ndirty = G3_MAXDIRTY + 1;  // reset copies the whole box
+#ifdef G3_TREE
+  }
+#endif
   RAW(L, i) = v;
 }
 G3_FN void g3_write(g3_level *L, int i, unsigned short v) {
@@ -1373,6 +1381,10 @@ G3_FN void g3_clear(g3_level *L) {
 }
 // The level back to the ground (floor and flush); the whole box the first time (ndirty < 0).
 G3_BIG void g3_reset(g3_level *L, const unsigned short *ground) {
+#ifdef G3_TREE
+  if (L->ndirty < 0 || L->ndirty > G3_MAXDIRTY) for (int w = 0; w < (G3_N + 31) / 32; w++) L->dbit[w] = 0;
+  else for (int j = 0; j < L->ndirty; j++) L->dbit[L->dirty[j] >> 5] &= ~(1u << (L->dirty[j] & 31));
+#endif
   if (L->ndirty < 0 || L->ndirty > G3_MAXDIRTY) for (int i = 0; i < G3_N; i++) RAW(L, i) = ground[i];
   else for (int j = 0; j < L->ndirty; j++) RAW(L, L->dirty[j]) = ground[L->dirty[j]];
   L->ndirty = 0;

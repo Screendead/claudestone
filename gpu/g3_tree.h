@@ -79,8 +79,7 @@ G3_BIG unsigned long long g3_count(const g3_meta *M, const g3_draw *D) {
     for (int j = 0; j < D->k; j++) if (M->let[j] == G3_NOLET) n *= (unsigned long long)g3_popc(M->dom[j]);
     return n;
   }
-  unsigned char rep[G3_MAXALPHA], seen[G3_MAXALPHA];
-  unsigned long long mult[G3_MAXALPHA];
+  unsigned char rep[G3_MAXALPHA], seen[G3_MAXALPHA], mult[G3_MAXALPHA];
   int ns = 0;
   for (int c = 0; c < D->nalpha; c++) seen[c] = 255;
   for (int a = 0; a < D->nalpha; a++) {
@@ -124,6 +123,52 @@ G3_BIG int g3_node_run(g3_level *L, const g3_case *C, const g3_draw *D, int stop
   *frames = n;
   return L->flags ? G3_FLAGGED : G3_PASS;
 }
+// ---- snapshots at frame boundaries -----------------------------------------------------------------
+// Everything a level carries from one frame to the next; its cells as the ones written since the ground
+// (g3_write_raw lists each once in a tree build). The queues of a frame in progress are empty here.
+#ifndef G3_SNAPC
+#define G3_SNAPC 384
+#endif
+typedef struct {
+  int t, sub, frame, nst, ev_head, nev, ntk, npend, nfree, ntog, ndirty, phase_cycle, phase_half, phase_tick, row;
+  g3_st st[G3_MAXST];
+  g3_ev ev[G3_MAXEV];
+  g3_be be[G3_MAXBE];
+  unsigned char freel[G3_MAXBE];
+  g3_tk tk[G3_MAXTK], pend[G3_MAXTK];
+  unsigned short tog_cell[G3_MAXTOG];
+  int tog_t[G3_MAXTOG];
+  unsigned short cell[G3_SNAPC], val[G3_SNAPC];
+} g3_snap;
+// 0 if the level has written more cells than a snapshot holds.
+G3_BIG int g3_snap_save(const g3_level *L, g3_snap *S) {
+  if (L->ndirty < 0 || L->ndirty > G3_SNAPC) return 0;
+  S->t = L->t; S->sub = L->sub; S->frame = L->frame; S->nst = L->nst; S->ev_head = L->ev_head; S->nev = L->nev; S->ntk = L->ntk;
+  S->npend = L->npend; S->nfree = L->nfree; S->ntog = L->ntog; S->ndirty = L->ndirty; S->phase_cycle = L->phase_cycle;
+  S->phase_half = L->phase_half; S->phase_tick = L->phase_tick; S->row = L->row;
+  for (int i = 0; i < L->nst; i++) S->st[i] = L->st[i];
+  for (int i = 0; i < G3_MAXEV; i++) S->ev[i] = L->ev[i];
+  for (int i = 0; i < G3_MAXBE; i++) { S->be[i] = L->be[i]; S->freel[i] = L->freel[i]; }
+  for (int i = 0; i < L->ntk; i++) S->tk[i] = L->tk[i];
+  for (int i = 0; i < L->npend; i++) S->pend[i] = L->pend[i];
+  for (int i = 0; i < L->ntog; i++) { S->tog_cell[i] = L->tog_cell[i]; S->tog_t[i] = L->tog_t[i]; }
+  for (int i = 0; i < L->ndirty; i++) { S->cell[i] = L->dirty[i]; S->val[i] = RAW(L, L->dirty[i]); }
+  return 1;
+}
+G3_BIG void g3_snap_load(g3_level *L, const g3_snap *S, const unsigned short *ground) {
+  g3_reset(L, ground);
+  L->t = S->t; L->sub = S->sub; L->frame = S->frame; L->nst = S->nst; L->ev_head = S->ev_head; L->nev = S->nev; L->ntk = S->ntk;
+  L->npend = S->npend; L->nfree = S->nfree; L->ntog = S->ntog; L->phase_cycle = S->phase_cycle; L->phase_half = S->phase_half;
+  L->phase_tick = S->phase_tick; L->row = S->row; L->result = -1;
+  for (int i = 0; i < S->nst; i++) L->st[i] = S->st[i];
+  for (int i = 0; i < G3_MAXEV; i++) L->ev[i] = S->ev[i];
+  for (int i = 0; i < G3_MAXBE; i++) { L->be[i] = S->be[i]; L->freel[i] = S->freel[i]; }
+  for (int i = 0; i < S->ntk; i++) L->tk[i] = S->tk[i];
+  for (int i = 0; i < S->npend; i++) L->pend[i] = S->pend[i];
+  for (int i = 0; i < S->ntog; i++) { L->tog_cell[i] = S->tog_cell[i]; L->tog_t[i] = S->tog_t[i]; }
+  for (int i = 0; i < S->ndirty; i++) g3_write_raw(L, S->cell[i], S->val[i]);
+}
+
 // Gives hole j its letter in the level (the build was placed strict, so a raw write is the placement).
 G3_FN void g3_place_letter(g3_level *L, const g3_case *C, const g3_draw *D, int j, int a) {
   RAW(L, D->cell[j]) = C->alpha[a];
