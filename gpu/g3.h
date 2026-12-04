@@ -27,6 +27,10 @@
 #ifndef G3_FN
 #define G3_FN static inline
 #endif
+// The large functions: NVRTC inlining all of them into each kernel runs out of memory.
+#ifndef G3_BIG
+#define G3_BIG G3_FN
+#endif
 #if !defined(G3_DX) || !defined(G3_DY) || !defined(G3_DZ)
 #error "G3_DX, G3_DY and G3_DZ give the box (g3ref compile prints them)"
 #endif
@@ -207,7 +211,7 @@ G3_FN void g3_bind(g3_level *L, g3_tk *w, int s) {
   if (old >= 0) { L->be[old].refs--; g3_be_release(L, old); }
 }
 // LevelChunk.updateBlockEntityTicker: a position with a ticker keeps its slot in the list.
-G3_FN void g3_update_ticker(g3_level *L, int s) {
+G3_BIG void g3_update_ticker(g3_level *L, int s) {
   int pos = L->be[s].cell;
   g3_tk *w = g3_ticker_at(L, pos);
   if (w) { g3_bind(L, w, s); return; }
@@ -219,7 +223,7 @@ G3_FN void g3_update_ticker(g3_level *L, int s) {
   g3_bind(L, w, s);
 }
 // LevelChunk.removeBlockEntity.
-G3_FN void g3_remove_be(g3_level *L, int pos) {
+G3_BIG void g3_remove_be(g3_level *L, int pos) {
   unsigned short c = AT(L, pos);
   if (KIND(c) == K_MOVING && MOV_SLOT(c) != G3_NOBE) {
     int s = MOV_SLOT(c);
@@ -231,7 +235,7 @@ G3_FN void g3_remove_be(g3_level *L, int pos) {
   if (w) { w->mapped = 0; g3_unbind(L, w); }
 }
 // Level.setBlockEntity with a new PistonMovingBlockEntity (newMovingBlockEntity).
-G3_FN void g3_new_moving(g3_level *L, int pos, unsigned short moved, int dir, int ext, int src) {
+G3_BIG void g3_new_moving(g3_level *L, int pos, unsigned short moved, int dir, int ext, int src) {
   if (!L->nfree) { g3_flag(L, F_OVERFLOW); return; }
   int s = L->freel[--L->nfree];
   g3_be *e = &L->be[s];
@@ -247,7 +251,7 @@ G3_FN void g3_new_moving(g3_level *L, int pos, unsigned short moved, int dir, in
 }
 
 // ---- the neighbour updater ------------------------------------------------------------------
-G3_FN void g3_run_updates(g3_level *L, const g3_case *C);
+G3_BIG void g3_run_updates(g3_level *L, const g3_case *C);
 G3_FN void g3_add(g3_level *L, const g3_case *C, g3_upd u) {
   int running = L->ucount > 0;
   L->ucount++;
@@ -311,12 +315,12 @@ G3_FN int g3_piston_signal(const g3_level *L, int pos, int push) {
 }
 
 // ---- Level.setBlock -------------------------------------------------------------------------
-G3_FN int g3_set_block(g3_level *L, const g3_case *C, int pos, unsigned short st, int fl, int limit);
-G3_FN void g3_affect_after_removal(g3_level *L, const g3_case *C, unsigned short old, int pos, int moved);
-G3_FN void g3_on_place(g3_level *L, const g3_case *C, unsigned short st, int pos, unsigned short old);
-G3_FN void g3_final_tick(g3_level *L, const g3_case *C, int s);
+G3_BIG int g3_set_block(g3_level *L, const g3_case *C, int pos, unsigned short st, int fl, int limit);
+G3_BIG void g3_affect_after_removal(g3_level *L, const g3_case *C, unsigned short old, int pos, int moved);
+G3_BIG void g3_on_place(g3_level *L, const g3_case *C, unsigned short st, int pos, unsigned short old);
+G3_BIG void g3_final_tick(g3_level *L, const g3_case *C, int s);
 
-G3_FN int g3_set_block(g3_level *L, const g3_case *C, int pos, unsigned short st, int fl, int limit) {
+G3_BIG int g3_set_block(g3_level *L, const g3_case *C, int pos, unsigned short st, int fl, int limit) {
   unsigned short old = AT(L, pos);
   if (CANON(old) == CANON(st)) return 0;
   if (!g3_inside(C, pos)) { g3_flag(L, F_OUTSIDE); return 0; }
@@ -383,7 +387,7 @@ G3_FN int g3_repeater_input(const g3_level *L, int pos, unsigned short st) {
 }
 G3_FN int g3_repeater_delay(unsigned short st) { return ((((st) >> 10) & 3) + 1) * 2; }
 
-G3_FN void g3_check_if_extend(g3_level *L, const g3_case *C, int pos, unsigned short st);
+G3_BIG void g3_check_if_extend(g3_level *L, const g3_case *C, int pos, unsigned short st);
 
 G3_FN unsigned short g3_update_shape(g3_level *L, unsigned short st, int pos, int d, unsigned short nstate) {
   switch (KIND(st)) {
@@ -412,7 +416,7 @@ G3_FN unsigned short g3_from_neighbour_shapes(g3_level *L, unsigned short st, in
   return st;
 }
 
-G3_FN void g3_neighbor_changed(g3_level *L, const g3_case *C, unsigned short st, int pos) {
+G3_BIG void g3_neighbor_changed(g3_level *L, const g3_case *C, unsigned short st, int pos) {
   switch (KIND(st)) {
   case K_PISTON: case K_STICKY:
     g3_check_if_extend(L, C, pos, st);
@@ -455,7 +459,7 @@ G3_FN void g3_neighbor_changed(g3_level *L, const g3_case *C, unsigned short st,
   }
 }
 
-G3_FN void g3_affect_after_removal(g3_level *L, const g3_case *C, unsigned short old, int pos, int moved) {
+G3_BIG void g3_affect_after_removal(g3_level *L, const g3_case *C, unsigned short old, int pos, int moved) {
   switch (KIND(old)) {
   case K_HEAD: {
     int base = pos - g3_step(FACE(old));
@@ -473,7 +477,7 @@ G3_FN void g3_affect_after_removal(g3_level *L, const g3_case *C, unsigned short
   }
 }
 
-G3_FN void g3_on_place(g3_level *L, const g3_case *C, unsigned short st, int pos, unsigned short old) {
+G3_BIG void g3_on_place(g3_level *L, const g3_case *C, unsigned short st, int pos, unsigned short old) {
   switch (KIND(st)) {
   case K_PISTON: case K_STICKY:
     if (KIND(old) != KIND(st)) g3_check_if_extend(L, C, pos, st);
@@ -517,7 +521,7 @@ G3_FN int g3_res_index(const g3_res *r, int pos) {
   for (int i = 0; i < r->n; i++) if (r->list[i] == pos) return i;
   return -1;
 }
-G3_FN int g3_add_line(g3_res *r, const g3_level *L, int start, int dir);
+G3_BIG int g3_add_line(g3_res *r, const g3_level *L, int start, int dir);
 G3_FN int g3_branch(g3_res *r, const g3_level *L, int from) {
   unsigned short fs = AT(L, from);
   for (int d = 0; d < 6; d++) {
@@ -527,7 +531,7 @@ G3_FN int g3_branch(g3_res *r, const g3_level *L, int from) {
   }
   return 1;
 }
-G3_FN int g3_add_line(g3_res *r, const g3_level *L, int start, int dir) {
+G3_BIG int g3_add_line(g3_res *r, const g3_level *L, int start, int dir) {
   unsigned short next = AT(L, start);
   if (KIND(next) == K_AIR) return 1;
   if (!g3_pushable(next, r->push, 0, dir)) return 1;
@@ -570,7 +574,7 @@ G3_FN int g3_add_line(g3_res *r, const g3_level *L, int start, int dir) {
     added++;
   }
 }
-G3_FN int g3_resolve(g3_res *r, const g3_level *L, int ppos, int dir, int extending) {
+G3_BIG int g3_resolve(g3_res *r, const g3_level *L, int ppos, int dir, int extending) {
   r->ppos = ppos; r->pdir = dir; r->n = 0; r->nd = 0;
   r->push = extending ? dir : g3_opp(dir);
   int start = extending ? ppos + g3_step(dir) : ppos + 2 * g3_step(dir);
@@ -595,7 +599,7 @@ G3_FN void g3_block_event(g3_level *L, int pos, int blk, int a, int b) {
   e->cell = (unsigned short)pos; e->blk = (unsigned char)blk; e->a = (unsigned char)a; e->b = (unsigned char)b;
 }
 
-G3_FN void g3_check_if_extend(g3_level *L, const g3_case *C, int pos, unsigned short st) {
+G3_BIG void g3_check_if_extend(g3_level *L, const g3_case *C, int pos, unsigned short st) {
   int dir = FACE(st), extend = g3_piston_signal(L, pos, dir);
   if (extend && !BIT(st, 8)) {
     g3_res r;
@@ -620,7 +624,7 @@ G3_FN int g3_bucket(const g3_case *C, int i) {
   return (int)(h & 15);
 }
 
-G3_FN int g3_move_blocks(g3_level *L, const g3_case *C, int ppos, int dir, int extending, int sticky) {
+G3_BIG int g3_move_blocks(g3_level *L, const g3_case *C, int ppos, int dir, int extending, int sticky) {
   int arm = ppos + g3_step(dir);
   if (!extending && KIND(AT(L, arm)) == K_HEAD) g3_set_block(L, C, arm, K_AIR, 276, 512);
   g3_res r;
@@ -665,7 +669,7 @@ G3_FN int g3_move_blocks(g3_level *L, const g3_case *C, int ppos, int dir, int e
   return 1;
 }
 
-G3_FN void g3_final_tick(g3_level *L, const g3_case *C, int s) {
+G3_BIG void g3_final_tick(g3_level *L, const g3_case *C, int s) {
   g3_be *e = &L->be[s];
   if (e->prog_o >= 2) return;
   e->prog = 2; e->prog_o = 2;
@@ -681,7 +685,7 @@ G3_FN void g3_final_tick(g3_level *L, const g3_case *C, int s) {
   }
 }
 
-G3_FN void g3_trigger_event(g3_level *L, const g3_case *C, unsigned short st, int pos, int b0, int b1) {
+G3_BIG void g3_trigger_event(g3_level *L, const g3_case *C, unsigned short st, int pos, int b0, int b1) {
   int dir = FACE(st), sticky = KIND(st) == K_STICKY;
   unsigned short ext_state = SETBIT(st, 8, 1);
   int extend = g3_piston_signal(L, pos, dir);
@@ -720,7 +724,7 @@ G3_FN void g3_trigger_event(g3_level *L, const g3_case *C, unsigned short st, in
 }
 
 // PistonMovingBlockEntity.tick, without entities.
-G3_FN void g3_tick_moving(g3_level *L, const g3_case *C, int s) {
+G3_BIG void g3_tick_moving(g3_level *L, const g3_case *C, int s) {
   g3_be *e = &L->be[s];
   int pos = e->cell;
   e->last = L->t;
@@ -746,7 +750,7 @@ G3_FN void g3_tick_moving(g3_level *L, const g3_case *C, int s) {
 }
 
 // ---- the updater's loop (CollectingNeighborUpdater.runUpdates) ------------------------------
-G3_FN int g3_run_next(g3_level *L, const g3_case *C, int i) {
+G3_BIG int g3_run_next(g3_level *L, const g3_case *C, int i) {
   g3_upd u = L->stack[i];
   if (u.type == 0) {
     unsigned short cur = AT(L, u.pos);
@@ -765,7 +769,7 @@ G3_FN int g3_run_next(g3_level *L, const g3_case *C, int i) {
   L->stack[i].idx = (unsigned char)idx;
   return idx < 6;
 }
-G3_FN void g3_run_updates(g3_level *L, const g3_case *C) {
+G3_BIG void g3_run_updates(g3_level *L, const g3_case *C) {
   while ((L->nstack > 0 || L->nadded > 0) && !L->flags) {
     for (int j = L->nadded - 1; j >= 0; j--) {
       if (L->nstack >= G3_MAXU) { g3_flag(L, F_OVERFLOW); break; }
@@ -782,7 +786,7 @@ G3_FN void g3_run_updates(g3_level *L, const g3_case *C) {
 }
 
 // ---- the level tick (ServerLevel.tick) --------------------------------------------------------
-G3_FN void g3_tick_block(g3_level *L, const g3_case *C, unsigned short st, int pos) {
+G3_BIG void g3_tick_block(g3_level *L, const g3_case *C, unsigned short st, int pos) {
   if (KIND(st) == K_OBSERVER) {
     if (BIT(st, 8)) g3_set_block(L, C, pos, SETBIT(st, 8, 0), 2, 512);
     else { g3_set_block(L, C, pos, SETBIT(st, 8, 1), 2, 512); g3_schedule(L, pos, K_OBSERVER, 2, PR_NORMAL); }
@@ -799,7 +803,7 @@ G3_FN void g3_tick_block(g3_level *L, const g3_case *C, unsigned short st, int p
   }
 }
 
-G3_FN void g3_tick(g3_level *L, const g3_case *C) {
+G3_BIG void g3_tick(g3_level *L, const g3_case *C) {
   L->handling = 1;
   L->t++;
   // collect the due ticks, by (priority, sub)
@@ -868,13 +872,13 @@ G3_FN void g3_clear(g3_level *L) {
   for (int s = 0; s < G3_MAXBE; s++) { L->freel[s] = (unsigned char)(G3_MAXBE - 1 - s); L->be[s].used = 0; L->be[s].refs = 0; L->be[s].removed = 1; }
 }
 // The level back to the ground (floor and flush); the whole box the first time (ndirty < 0).
-G3_FN void g3_reset(g3_level *L, const unsigned short *ground) {
+G3_BIG void g3_reset(g3_level *L, const unsigned short *ground) {
   if (L->ndirty < 0 || L->ndirty > G3_MAXDIRTY) for (int i = 0; i < G3_N; i++) AT(L, i) = ground[i];
   else for (int j = 0; j < L->ndirty; j++) AT(L, L->dirty[j]) = ground[L->dirty[j]];
   L->ndirty = 0;
   g3_clear(L);
 }
-G3_FN void g3_input(g3_level *L, const g3_case *C, int on) {
+G3_BIG void g3_input(g3_level *L, const g3_case *C, int on) {
   int pos = C->input;
   unsigned short old = AT(L, pos), st = on ? (unsigned short)K_RBLOCK : (unsigned short)K_AIR;
   // BlockInput.place with flags 258, then updateNeighboursOnBlockSet
@@ -884,7 +888,7 @@ G3_FN void g3_input(g3_level *L, const g3_case *C, int on) {
   g3_update_neighbors(L, C, pos, -1);
 }
 // Places the build with the candidate's substitutions (setblock ... strict: raw writes) at frame 0.
-G3_FN void g3_begin(g3_level *L, const g3_case *C, const unsigned short *ground, const g3_cand *k) {
+G3_BIG void g3_begin(g3_level *L, const g3_case *C, const unsigned short *ground, const g3_cand *k) {
   g3_reset(L, ground);
   L->t = C->flush;
   L->frame = 0;
@@ -898,7 +902,7 @@ G3_FN void g3_begin(g3_level *L, const g3_case *C, const unsigned short *ground,
 }
 // The next frame. Returns 0 once the schedule is over (or the run is flagged). Sets *row to the
 // doorway row this frame is (a tick of a cycle), else -1.
-G3_FN int g3_advance(g3_level *L, const g3_case *C, int *row) {
+G3_BIG int g3_advance(g3_level *L, const g3_case *C, int *row) {
   *row = -1;
   if (L->flags || L->phase_cycle >= C->cycles) return 0;
   L->frame++;

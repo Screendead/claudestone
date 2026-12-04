@@ -102,7 +102,7 @@ if a.limit: cands = cands[:a.limit]
 N = len(cands)
 
 def source(level):
-    return (f'#define G3_LEVEL_GLOBAL {int(level == "global")}\n#define G3_FN __device__ static inline\n#define G3_DX {dims[0]}\n#define G3_DY {dims[1]}\n#define G3_DZ {dims[2]}\n'
+    return (f'#define G3_LEVEL_GLOBAL {int(level == "global")}\n#define G3_FN __device__ static inline\n#define G3_BIG __device__ static __noinline__\n#define G3_DX {dims[0]}\n#define G3_DY {dims[1]}\n#define G3_DZ {dims[2]}\n'
        + open('g3.h').read() + r'''
 extern "C" __global__ void level_size(int *out) { *out = (int)sizeof(g3_level); }
 extern "C" __global__ void reference(g3_case *C, const unsigned short *ground, g3_level *L, int *flags) {
