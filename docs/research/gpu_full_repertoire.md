@@ -140,10 +140,14 @@ whose name hashes to part I of N, so parts never move when units are added. Chec
 process per hardware thread and keep-awake are as before; `--limit N` runs a few units as a trial.
 
 Checked: the Mac build with `build.rs` prints the selftest lines the cross-built Windows exe printed natively on the
-desktop (i9-9900K, 16 processes) before this change, byte for byte; a fresh clone from GitHub on the Mac ran setup,
-the selftest, units of part 1/2 and both ways of returning results. Not yet checked: a native MSVC build on
-Windows. The desktop has no Rust, and nothing was installed there; the selftest is what will prove that build when a
-volunteer first runs it. Earlier measurement, on the desktop: a random 32 of sweep-001's units took 1,242 s each on
+desktop (i9-9900K, 16 processes) before this change, byte for byte. A fresh clone from GitHub on the Mac ran setup,
+the selftest, units of part 1/2, a batch given as files, and both ways of returning results, and setup passed again
+on a checkout with `core.autocrlf=true`. On the desktop's Windows (Python 3.11.0, Git for Windows' defaults) the
+repo clones (it did not before: 14 archived trace files had colons in their names, now renamed, and a test keeps
+every tracked path valid on Windows); `.gitattributes` keeps the selftest and batch files LF there, so their hashes
+hold; the worker reads the batches, and with the earlier cross-built exes ran the selftest units at `--gentle` to the
+recorded lines. Not yet checked: a native MSVC build. The desktop has no Rust, and nothing was installed there; the
+selftest is what will prove that build when a volunteer first runs setup. Earlier measurement, on the desktop: a random 32 of sweep-001's units took 1,242 s each on
 average (max 2,929 s), at 714 runs a second per process, about 1,450 process-hours for the batch on that CPU
 (MEASURED on 32 units; the batch total is extrapolated). Results: 12 exhausted, 12 out of nodes, 7 out of runs, 1
 found.
@@ -163,8 +167,8 @@ Units on record doors (refills and probes of our record candidates) never go in 
 as files outside git (`worker.py run --units DIR`), moved by a private channel when the time comes.
 
 **Why we need not trust the results.** Volunteers build their own binaries, so their hashes differ from ours by
-design; trust rests on the selftest lines, on a 1% sample of each machine's units re-run here from the same `redsim/`
-tree and compared line for line (a unit that differs puts that machine's results on hold), and on every hit re-run on
+design; trust rests on the selftest lines, on a 1% sample of each machine's units re-run here at the same search revision
+and compared line for line (a unit that differs puts that machine's results on hold), and on every hit re-run on
 redsim and proven on a server before it counts.
 
 **Privacy.** Nothing about a volunteer, their machine or their name goes into this repo.

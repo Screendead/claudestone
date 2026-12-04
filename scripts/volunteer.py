@@ -368,24 +368,27 @@ def cmd_ingest(a):
         us = sorted(x for x in us if x in units)
         sample += rng.sample(us, max(1, round(len(us) * a.sample))) if us else []
     if sample and a.sample > 0:
-        tree = redsim_tree()
-        theirs_trees = {(results[u].get("redsim") or {}).get("tree") for u in sample}
-        if theirs_trees != {tree} or redsim_dirty():
-            commits = sorted({str((results[u].get("redsim") or {}).get("commit")) for u in sample})
-            problems.append(f"the sample was not re-run: this checkout's redsim ({tree[:12]}, committed) is not the one they "
-                            f"built; re-run from a checkout of {', '.join(c[:12] for c in commits)}")
+        tree, rev = redsim_tree(), worker.revision()
+        theirs = {u: results[u].get("redsim") or {} for u in sample}
+        if {r.get("revision") for r in theirs.values()} != {rev} or redsim_dirty():
+            commits = sorted({str(r.get("commit"))[:12] for r in theirs.values()})
+            problems.append(f"the sample was not re-run: this checkout's search revision ({rev}, committed) is not the one "
+                            f"they built; re-run from a checkout of {', '.join(commits)}")
         else:
             print(f"  re-running {len(sample)} unit(s) {'on the desktop' if a.where == 'desktop' else 'here'}")
             ours = rerun(batch, sample, a.where, a.jobs)
             for u in sample:
-                mine, theirs = ours.get(u), results[u]
+                mine, theirs_r = ours.get(u), results[u]
                 if mine is None:
                     problems.append(f"{u}: our re-run did not finish")
                     continue
                 lines = lambda r: [l for c in r["chunks"] for l in c["lines"]]
-                if mine["checksum"] != theirs["checksum"] or lines(mine) != lines(theirs):
-                    problems.append(f"{u}: DIFFERS from our re-run (checksum {theirs['checksum']} against ours {mine['checksum']}); "
-                                    f"hold every result of machine {theirs['machine']}")
+                if mine["checksum"] != theirs_r["checksum"] or lines(mine) != lines(theirs_r):
+                    other = theirs[u].get("tree") != tree
+                    problems.append(f"{u}: DIFFERS from our re-run (checksum {theirs_r['checksum']} against ours {mine['checksum']}); "
+                                    f"hold every result of machine {theirs_r['machine']}" +
+                                    (f" until a re-run from their commit {str(theirs[u].get('commit'))[:12]} says whether "
+                                     "their machine or a missed raise of SEARCH_REVISION is at fault" if other else ""))
                 else:
                     print(f"    {u}: same ({mine['checksum']})")
 
