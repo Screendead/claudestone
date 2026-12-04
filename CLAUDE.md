@@ -78,6 +78,10 @@ python -m scripts.probe case <spec> <out>   # search-size probe: a door spec as 
 python -m scripts.compose {case <spec> <out> [--3d] [--cut {x,y,z}{-,+} [--near N]],apply <spec> "<answer>" NAME [--cut C],box W H --door x,y,w,h --reader x,y <out>,spec <case> "<answer>" NAME,sweep DIR --areas LO HI}   # cases for the causal door search (--cut: one layer smaller, that face forbidden); a spec from its answer; every box of an area range for the desktop
 redsim/target/release/compose <case> {--replay,--refill K [--draw D],--free} [--plan [--guide]] [--threads T] [--nodes N]   # door search on redsim itself: admission of a known door, refill, a door from an empty box (docs/research/door_compose.md)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
+python -m scripts.volunteer kit [--host]   # dist/claudestone-volunteer-<rev>.zip: tools/volunteer/worker.py, Windows compose and probe (cargo zigbuild, extra `kit`), a selftest recorded here
+python -m scripts.volunteer {sweep BATCH --areas LO HI,probe BATCH SPEC... --k K --draws D,refill BATCH SPEC... --k K --draws D}   # a batch of units (pure: no time limits, one thread) in ~/development/redstone-ai-tools/volunteer/units/, never in git
+python -m scripts.volunteer split BATCH {--parts N,--sample N}   # sub-batches to send, folder and zip each
+python -m scripts.volunteer ingest RESULTS.zip BATCH [--sample 0.01] [--where desktop|local]   # results against our copy: a sample re-run and compared line for line, every hit on redsim and SimRig
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
 python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: candidates to the first hit, distinct hits, extrapolation
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)

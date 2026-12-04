@@ -10,6 +10,8 @@
       refills of library doors on the probe: a unit a (spec, k, draw), a piece a shard
   python -m scripts.volunteer refill BATCH SPEC... --k K --draws D [--nodes N] [--max-sims N]
       refills of library doors on compose --refill --plan: a unit a (spec, k, draw)
+  python -m scripts.volunteer split BATCH [--parts 2 | --sample N [--seed S]]
+      sub-batches to send, each a folder and a zip beside BATCH (ingest reads their results against BATCH)
   python -m scripts.volunteer ingest RESULTS BATCH [--sample 0.01] [--where desktop|local] [--jobs N]
       RESULTS (a results zip or folder) against our copy of BATCH: every file's unit and binary, a sample of
       units re-run here or on the desktop and compared line for line; every hit re-run on redsim and written as a
@@ -113,10 +115,8 @@ def stage(dest: Path, platforms: list[str]) -> dict:
 
 # ---- units ----------------------------------------------------------------------------------------------------
 
-def new_batch(path: Path, description: str) -> Path:
-    path = Path(path)
-    if not path.is_absolute() and len(path.parts) == 1:
-        path = UNITS_HOME / path
+def new_batch(path: str, description: str) -> Path:
+    path = resolve(path)
     if (path / "batch.json").exists():
         raise SystemExit(f"{path} already holds a batch")
     (path / "units").mkdir(parents=True, exist_ok=True)
@@ -183,6 +183,38 @@ def cmd_refill(a):
             write_unit(batch, f"{spec}_k{a.k}_d{draw}", "compose", [{"case": case, "args": args}], {"kind": "spec", "spec": spec})
             n += 1
     print(f"{batch}: {n} units")
+
+
+def resolve(batch: str) -> Path:
+    p = Path(batch)
+    return UNITS_HOME / p if not p.is_absolute() and len(p.parts) == 1 else p
+
+
+def cmd_split(a):
+    """Sub-batches to send: N parts that share the work out, or one random sample. Each is a folder and a zip."""
+    batch = resolve(a.batch)
+    info = json.loads((batch / "batch.json").read_text())
+    names = sorted(p.stem for p in (batch / "units").glob("*.json"))
+    if a.sample:
+        groups = {f"{batch.name}-sample{a.sample}": sorted(random.Random(a.seed).sample(names, a.sample))}
+    else:
+        groups = {f"{batch.name}-{chr(97 + i)}": names[i::a.parts] for i in range(a.parts)}
+    for name, units in groups.items():
+        sub = batch.parent / name
+        if sub.exists():
+            raise SystemExit(f"{sub} exists")
+        (sub / "units").mkdir(parents=True)
+        (sub / "batch.json").write_text(json.dumps(info | {"batch": name, "part_of": info["batch"]}, indent=1) + "\n")
+        for u in units:
+            shutil.copy(batch / "units" / f"{u}.json", sub / "units" / f"{u}.json")
+            for c in json.loads((batch / "units" / f"{u}.json").read_text())["cases"]:
+                (sub / c).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(batch / c, sub / c)
+        with zipfile.ZipFile(sub.with_suffix(".zip"), "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(sub.rglob("*")):
+                if f.is_file():
+                    z.write(f, f.relative_to(batch.parent).as_posix())
+        print(f"{sub.with_suffix('.zip')}: {len(units)} units ({sub.with_suffix('.zip').stat().st_size / 1e6:.1f} MB)")
 
 
 # ---- the kit ----------------------------------------------------------------------------------------------------
@@ -355,9 +387,7 @@ def prove_hit(batch: Path, unit: dict, hit: dict, n: int, out: Path, as_spec: bo
 
 def cmd_ingest(a):
     results_path = Path(a.results)
-    batch = Path(a.batch)
-    if not batch.is_absolute() and len(batch.parts) == 1:
-        batch = UNITS_HOME / batch
+    batch = resolve(a.batch)
     info = json.loads((batch / "batch.json").read_text())
     results = read_results(results_path)
     units = {p.stem: p for p in (batch / "units").glob("*.json")}
@@ -447,6 +477,11 @@ def main(argv=None):
         else:
             p.add_argument("--nodes", type=int, default=60)
             p.add_argument("--max-sims", type=float, default=2e6)
+    sp = sub.add_parser("split")
+    sp.add_argument("batch")
+    sp.add_argument("--parts", type=int, default=2)
+    sp.add_argument("--sample", type=int, help="instead: one sub-batch of this many random units")
+    sp.add_argument("--seed", type=int, default=0)
     i = sub.add_parser("ingest")
     i.add_argument("results")
     i.add_argument("batch")
@@ -456,7 +491,7 @@ def main(argv=None):
     i.add_argument("--jobs", type=int, default=6)
     i.add_argument("--max-specs", type=int, default=10, help="probe hits written as specs and run on SimRig; the rest on probe --eval only")
     a = ap.parse_args(argv)
-    return {"kit": cmd_kit, "sweep": cmd_sweep, "probe": cmd_probe, "refill": cmd_refill, "ingest": cmd_ingest}[a.cmd](a)
+    return {"kit": cmd_kit, "split": cmd_split, "sweep": cmd_sweep, "probe": cmd_probe, "refill": cmd_refill, "ingest": cmd_ingest}[a.cmd](a)
 
 
 if __name__ == "__main__":
