@@ -79,7 +79,7 @@ python -m scripts.compose {case <spec> <out> [--3d] [--cut {x,y,z}{-,+} [--near 
 redsim/target/release/compose <case> {--replay,--refill K [--draw D],--free} [--plan [--guide]] [--threads T] [--nodes N]   # door search on redsim itself: admission of a known door, refill, a door from an empty box (docs/research/door_compose.md)
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 sh gpu/g3_search_make.sh <dir> <case.txt>...; python -m scripts.remote_run <dir> --gpus --jobs 2 -- python3 g3_search.py <case.txt> <case.g3> --k K --draws D [--budget B]   # the same draws and JSON lines on the 3090 (G3); what G3 flags runs on redsim (probe --positions); hits with air also as {"fewer": ...} lines
-python -m tools.search_viz.deploy DIR [--log FILE]   # a staged G3 search dir (plan.txt) as the desktop's resident service: Start/Stop and a live view at localhost:8765 there (tools/search_viz/README.md)
+cd tools/search_viz && docker compose up -d --build   # the G3 search as a service on any NVIDIA PC with Docker: Start/Stop, lane, export and a live view at localhost:8765 (tools/search_viz/README.md)
 python -m tools.search_viz {--replay LOG,--log LOG,--job NAME,--demo} [--case CASE.txt]   # the same live view here, from a log with --feed lines
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
 python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: candidates to the first hit, distinct hits, extrapolation
@@ -483,6 +483,12 @@ trace → `package` data pack.
 ## Environment
 
 `rm` is blocked by a hook; use `trash <paths>`.
+
+The desktop (Jack, 2026-12-04): it runs only what a volunteer's PC runs, set up the way a volunteer would set
+it up (today: `tools/search_viz`'s `docker compose`, by hand at the desktop). Anything that would not work on
+all three search machines (the desktop and a volunteer's two PCs) does not run on it either, so the Docker
+satellites, `scripts.remote_run`, `scripts.remote_keep` and `scripts.jobs` above are not to be started on the
+desktop. SSH may still be used to set up the volunteer-style service there when Jack asks.
 
 Run CPU-heavy offline searches (pysat, long brute-force scripts) on the desktop with
 `python -m scripts.remote_run <dir> --jobs N -- python3 script.py ...`, not on the laptop.

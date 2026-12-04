@@ -47,31 +47,6 @@ draws by (k, seed, draw).
 `SEARCH_VIZ_PORT=8766 docker compose up -d` serves on another port. `docker compose down` removes the service
 and leaves `data/` alone. After `git pull`, `docker compose up -d --build` rebuilds it.
 
-## Installing from another computer
-
-(How the project's own desktop is set up, from the Mac.)
-
-The search runs as a resident service on the machine with the GPU, like a folding client: a page on that
-machine's own `http://localhost:8765` with Start and Stop, and the live view. Nothing runs or relays from
-another computer. Install it once from a checkout that can reach the machine's Docker:
-
-```sh
-sh gpu/g3_search_make.sh DIR CASE.txt...      # stage the search and its cases
-echo "CASE K DRAWS BUDGET" > DIR/plan.txt     # steps, worked in order (gpu/g3_search_resident.py)
-python -m tools.search_viz.deploy DIR         # container search-viz, volume search-viz-job
-```
-
-The container (image `redstone-satellite:26.3`, the GPU, 2 CPUs, 4 GB) restarts with Docker and serves on
-the machine's 127.0.0.1 only. Start runs plan.txt through `g3_search_resident.py` and `g3_search_resident.sh`
-(chunks of 600 s, `--feed 1`). Stop kills the running chunk, and its unfinished draw runs again on the next
-Start. The log, plan and Start/Stop state live on the volume, so a restart or a redeploy (new cases, a new
-plan.txt) keeps them, and the service comes back running or stopped as it was left. Results are the `{"k"`
-lines in `/job/log` on the volume. The page also shows the GPU's load, temperature and power, so another job
-on the GPU is visible.
-
-The service does not take `scripts.remote_run`'s GPU lock, which lives on the computer that started a run.
-While the service runs, a `remote_run --gpus` job started elsewhere shares the GPU with it.
-
 ## Elsewhere
 
 ```sh
