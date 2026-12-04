@@ -1091,7 +1091,7 @@ door included:
 
 | Candidates | Runs | Differ | Flagged | Header |
 |---|---|---|---|---|
-| k = 2, 10 draws x 300 | 3,001 | 0 | 0 | `1b8239e` |
+| k = 2, 10 draws x 300 | 3,001 | 0 | 0 | final (the mutant run's unmutated row) |
 | k = 2, 40 draws x 1,000 | 40,001 | 0 | 42, all outside the box | `a1206bf` |
 | k = 3, 20 draws x 250 | 5,001 | 0 | 3, all outside the box | `a1206bf` |
 
@@ -1123,7 +1123,7 @@ torch burnout window and a pushed powered target covered.
 
 **Overflow.** The 31 overflow flags mean a fixed capacity ran out: the update stack (`G3_MAXU`, 256), the
 scheduled ticks, block events or the torch burnout list (32). All 31 come from the dust and torch profiles.
-Which capacity ran out is not yet broken down. These runs go to redsim. A larger capacity costs memory in
+The library gate below shows which capacities run out in larger builds. These runs go to redsim. A larger capacity costs memory in
 every GPU thread, so the capacities stay until a search shows that the flagged share matters (INFERRED).
 
 **Library gate (MEASURED).** `gpu/g3_specs.py` covers every library spec built only from blocks G3 has codes for
@@ -1184,11 +1184,11 @@ redsim at both origins, and so does the case at (-1234, 56, -777).
 by one exact text replacement, and the twin built from the copy is judged against redsim on every set:
 - door: 3,001 runs.
 - the seven fuzz profiles: 10,200 runs each.
-- the 5 hand-made cases.
+- the hand-made cases: 5 probe cases and 1 command script.
 - the 964 equal library tests, as scripts.
 
-A mutant counts as caught when a run differs before any flag. The unmutated header differs nowhere. 22 of the
-24 are caught; the two that are not cannot be reached by anything G3 runs. Run time: 12 min 52 s on the laptop,
+A mutant counts as caught when a run differs before any flag. The unmutated header differs nowhere. 23 of the
+24 are caught. The one that is not cannot be reached by anything G3 runs. Run time: 12 min 52 s on the laptop,
 6 jobs.
 
 | Mutant | Caught by |
@@ -1205,7 +1205,7 @@ A mutant counts as caught when a run differs before any flag. The unmutated head
 | `comparator_subtract_as_compare` | comparator, mixed, specs |
 | `comparator_side_diodes_only` | comparator, moving_support, mixed, specs |
 | `comparator_priority_swapped` | door, comparator, moving_support, mixed, specs |
-| `comparator_output_kept_across_block_change` | not caught (below) |
+| `comparator_output_kept_across_block_change` | cases (`comparator_over_repeater.script`, run separately with `--sets cases`) |
 | `comparator_output_reset_on_same_block` | comparator, moving_support, mixed, specs |
 | `lamp_off_delay_2` | torch, comparator, lamp_target, lever_button, moving_support, mixed, specs |
 | `repeater_locked_by_repeaters_only` | comparator, moving_support, specs |
@@ -1218,8 +1218,10 @@ A mutant counts as caught when a run differs before any flag. The unmutated head
 | `vacated_insertion_order` | cases |
 | `observer_delay_3` | door, dust, torch, lamp_target, moving_support, mixed, specs |
 
-`comparator_output_kept_across_block_change` would only show if a comparator were set over a dust, repeater or
-note block, whose codes use the same bits. `button_tick_no_support_update` breaks the button's own release
+`comparator_output_kept_across_block_change` shows only when a comparator is set over a block whose code uses
+bits 10 to 13. No probe case, fuzz run or library test does that. `gpu/g3_cases/comparator_over_repeater.script`
+sets one over a repeater of delay 4. The twin matches redsim there, and the mutant differs at that frame.
+`button_tick_no_support_update` breaks the button's own release
 tick, which G3 keeps for completeness: the harness, on the server and on SimRig, releases a pressed button
 with a setblock, and the probe's alphabet places buttons raw.
 

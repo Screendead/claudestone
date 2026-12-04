@@ -3,7 +3,7 @@ the header; the twin built from the copy is judged against redsim's judge files 
   door      door_3x3_plane's full-alphabet refill case, k = 2, 10 draws x 300 (seed 1)
   <profile> each g3_fuzz.py profile in the fuzz work directory's manifest (run g3_fuzz.py first)
   cases     gpu/g3_cases/*.txt, hand-made or reduced cases (the base run, and k = 1 draws when they
-            have slots)
+            have slots), and gpu/g3_cases/*.script, hand-written command scripts (g3_specs.py's format)
   specs     the library tests g3_specs.py judged equal (its work directory's manifest), as scripts
 A mutant is caught when some run differs on a frame before any flag (g3_judge.py's rule). The
 unmutated header runs first and must differ nowhere.
@@ -106,8 +106,6 @@ MUTANTS = [
 
 # Mutants nothing G3 runs can tell apart: the reason replaces NOT CAUGHT and they do not fail the run.
 UNREACHABLE = {
-    'comparator_output_kept_across_block_change':
-        'nothing places a comparator over a block whose code has output bits: builds go down on air, the clone pass through a barrier',
     'button_tick_no_support_update':
         'nothing in G3\'s inputs presses a button through the game: the harness releases a button with a setblock',
 }
@@ -152,7 +150,21 @@ def case_entries(args):
     for case in sorted(glob.glob(os.path.join(HERE, 'g3_cases', '*.txt'))):
         has_slots = any(l.startswith('slot ') for l in open(case))
         out.append(case_entry(args, 'cases', case, d, ['--k', '1', '--draws', '10', '--budget', '1000'] if has_slots else None))
+    for case in sorted(glob.glob(os.path.join(HERE, 'g3_cases', '*.script'))):
+        out.append(script_entry(args, case, d))
     return out
+
+
+def script_entry(args, case, d):
+    """A hand-written script (g3_specs.py's format): commands and ticks, not a probe case."""
+    stem = os.path.join(d, os.path.splitext(os.path.basename(case))[0])
+    for cmd, out in (('script-compile', stem + '.g3'), ('script-judge', stem + '.rbin')):
+        if not os.path.exists(out):
+            r = fz.run([args.g3ref, cmd, case, out])
+            if r.returncode:
+                raise SystemExit(f'{cmd} {case}: {r.stderr}')
+    return {'set': 'cases', 'script': True, 'case': case, 'g3': stem + '.g3', 'cands': '', 'ref': stem + '.rbin',
+            'frames': os.path.getsize(stem + '.rbin') // 8, 'dims': fz.dims_of(stem + '.g3')}
 
 
 def ensure_ref(args, e):
