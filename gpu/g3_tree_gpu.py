@@ -235,7 +235,9 @@ class Gpu:
             c = cnt.get()
             if c[C_ERR]: raise SystemExit(f'tree: kernel error {int(c[C_ERR])} (1: touched a cell that is not a pending hole; '
                                           '2: the rerun to the branching frame did not stop clean)')
-            if c[C_NOUT]: leaves.append(self.d_outs[:int(c[C_NOUT]) * LEAF.itemsize].get().view(LEAF))
+            if c[C_NOUT]:
+                o = self.d_outs[:int(c[C_NOUT]) * LEAF.itemsize].get().view(LEAF)
+                leaves.append((o['kind'].astype(np.uint8), o['n'], o['let'][:, :k].copy(), o['path'][:, :k].copy()))
             res = self.d_res[:n * RES.itemsize].get().view(RES)
             br = np.nonzero(res['kind'] == BRANCH)[0]
             if not len(br): continue
@@ -260,13 +262,18 @@ class Gpu:
         r.covered, r.flagged, r.vhash = c[C_COVERED], c[C_FLAGGED], c[C_VHASH]
         r.filtered = filtered + c[C_FILTERED]
         r.hist = [int(x) for x in self.d_hist.get()[:self.nrows]]
-        out = np.concatenate(leaves) if leaves else np.zeros(0, LEAF)
-        keys = [tuple(o['path'][:o['depth']]) for o in out]
-        for i in sorted(range(len(out)), key=keys.__getitem__):
-            o = out[i]
-            letters = [-1 if x == NOLET else int(x) for x in o['let'][:k]]
-            doms = [sum(int(w) << (32 * j) for j, w in enumerate(o['dom'][h])) if letters[h] < 0 else 0 for h in range(k)]
-            r.out.append(Leaf('hit' if o['kind'] == PASS else 'flag', int(o['n']), letters, doms))
+        if leaves:
+            kind, n, let, path = (np.concatenate([x[i] for x in leaves]) for i in range(4))
+            order = np.lexsort([path[:, j] for j in reversed(range(k))])
+            kind, n, let = kind[order], n[order], let[order]
+            hit = kind == PASS
+            # hits past the first --keep-hits are only counted: no line lists them, and a flagged leaf after
+            # them can only add hits past the list
+            keep = hit & (np.cumsum(hit) <= a.keep_hits) | ~hit
+            r.extra_hits = int(n[hit & ~keep].sum())
+            r.extra_patterns = int((hit & ~keep).sum())
+            for i in np.nonzero(keep)[0]:
+                r.out.append(Leaf('hit' if kind[i] == PASS else 'flag', int(n[i]), [-1 if x == NOLET else int(x) for x in let[i]], None))
         return r
 
 

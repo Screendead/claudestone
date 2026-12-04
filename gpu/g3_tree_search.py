@@ -59,6 +59,7 @@ class DrawResult:
         self.out = []
         self.complete = True
         self.resume = None
+        self.extra_hits = self.extra_patterns = 0
 
 
 def parse_twin(text, a):
@@ -203,11 +204,13 @@ def finish(a, pc, dr, sup, r, redsim, nrows, out, started):
     """Resolves a draw's flagged leaves on redsim and formats its lines."""
     A = len(pc.alpha)
     hist = list(r.hist) + [0] * (nrows + 1 - len(r.hist))
-    hits = refused = to_redsim = unresolved = 0
+    hits, refused, to_redsim, unresolved = r.extra_hits, 0, 0, 0
     vh = r.vhash
     hit_list = []
     covered = r.covered
     for leaf in r.out:
+        if leaf.doms is None:
+            leaf.doms = [sup.domain(leaf.letters, h) if l < 0 else 0 for h, l in enumerate(leaf.letters)]
         if leaf.kind == 'hit':
             hits += leaf.count
             hit_list.append(leaf)
@@ -252,7 +255,7 @@ def finish(a, pc, dr, sup, r, redsim, nrows, out, started):
     rec = {'walk': 'tree', 'k': a.k, 'draw': dr.draw, 'seed': a.seed, 'alphabet': A,
            'slots': [list(pc.cmds[i][0]) for i in dr.cmd_of], 'original': original, 'space': dr.space,
            'support': a.support is not None, 'complete': r.complete, 'covered': covered, 'filtered': r.filtered, 'hits': hits,
-           'refused': refused, 'hit_patterns': len(hit_list),
+           'refused': refused, 'hit_patterns': len(hit_list) + r.extra_patterns,
            'hit_list': [h.letters for h in hit_list[:a.keep_hits]], 'hit_counts': [h.count for h in hit_list[:a.keep_hits]],
            'fail_tick': hist, 'simulated': r.frames, 'leaves': r.leaves, 'branches': r.branches, 'fewer_skipped': skipped}
     if not a.no_seconds: rec['seconds'] = round(time.time() - started, 3)
