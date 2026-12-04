@@ -2,8 +2,8 @@
 
 A local web page for `gpu/g3_search.py` (G3 on the 3090) and redsim's `probe`. It shows candidates
 checked per second, the current unit (one draw), how far through it the search is, ETAs for the unit
-and the run, and up to 60 frames a second of the build being tried: an exploded isometric picture of the
-door with the emptied cells (holes) lifted out, glowing and filled with the frame's candidate. Each frame
+and the run, and, 30 times a second while it runs, the build being tried: an exploded isometric picture of the
+door with the emptied cells (holes) lifted out, outlined in yellow and filled with the frame's candidate. Each frame
 is a real candidate. The page takes the walk position the search has reached at that moment (the last
 feed line, advanced at the measured rate) and decodes it, so frames step about rate/60 candidates apart.
 The strip at the bottom adds one column per frame, one row per hole, coloured by the block in it.
@@ -52,8 +52,6 @@ and leaves `data/` alone. After `git pull`, `docker compose up -d --build` rebui
 ```sh
 python -m tools.search_viz --log FILE --case CASE.txt   # follow any log
 python -m tools.search_viz --job NAME              # a scripts.jobs job's log on this computer
-python -m tools.search_viz --replay FILE --case CASE.txt [--speed 4] [--once]
-python -m tools.search_viz --demo                  # a recorded G3 run on door_3x3_plane, looped
 ```
 
 Each serves http://127.0.0.1:8765/ (`--port` to change it), with the standard library only. A log without
@@ -93,8 +91,7 @@ At most every S seconds while it runs:
   last position claimed. With `--shard` the page counts the shards present in the log and scales the rate.
 - `draws` is how many draws this run does and `index` this one's place among them; with `--lane` they count
   only this machine's draws (`first` is still the range's start).
-- `t` is Unix time. Replay paces by it, squeezes gaps over 1.5 s (GPU waits) and rewrites it to its own
-  clock.
+- `t` is Unix time.
 
 ## Cost
 
@@ -109,4 +106,4 @@ candidates (probe), and prints one line per S seconds. Measured on door_3x3_plan
 ## demo/
 
 `door_3x3_plane.txt` is `python -m scripts.probe case door_3x3_plane OUT --plane` (a library door, so it
-can be public). `door_3x3_plane.log` is `g3_search.py` on it with `--feed 0.5`, k = 6, 8 units of 3e7.
+can be public), the first plan's case on a fresh `data/`.

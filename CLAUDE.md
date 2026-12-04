@@ -80,7 +80,7 @@ redsim/target/release/compose <case> {--replay,--refill K [--draw D],--free} [--
 redsim/target/release/probe <case> --k K --draws D [--budget B] [--shard I/N]   # refill k emptied slots; one JSON line per draw
 sh gpu/g3_search_make.sh <dir> <case.txt>...; python -m scripts.remote_run <dir> --gpus --jobs 2 -- python3 g3_search.py <case.txt> <case.g3> --k K --draws D [--budget B]   # the same draws and JSON lines on the 3090 (G3); what G3 flags runs on redsim (probe --positions); hits with air also as {"fewer": ...} lines
 cd tools/search_viz && docker compose up -d --build   # the G3 search as a service on any NVIDIA PC with Docker: Start/Stop, lane, export and a live view at localhost:8765 (tools/search_viz/README.md)
-python -m tools.search_viz {--replay LOG,--log LOG,--job NAME,--demo} [--case CASE.txt]   # the same live view here, from a log with --feed lines
+python -m tools.search_viz {--log LOG,--job NAME} [--case CASE.txt]   # the same live view here, from a log with --feed lines
 python -m scripts.probe check <spec> <case> <results>... --server dsatN [--misses N]   # its hits, and sampled misses, on a dsat
 python -m scripts.probe fit <results or job logs>... [--whole N]   # per k: candidates to the first hit, distinct hits, extrapolation
 python -m scripts.watch {start,stop,status}   # the camera director on main (starts by itself)
