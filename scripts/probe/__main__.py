@@ -3,7 +3,8 @@
   case SPEC OUT [--settle N --cycles N --half N]   write the searcher's case for a door spec
       (REDSTONE_SPEC_PATH finds specs outside library/). Slots: every non-air cell of the build
       but the door's own blocks (--plane: only those in the doorway's plane, the mechanism of a
-      one-plane door without its hallway walls). Alphabet: ALPHABET plus every slot's own state.
+      one-plane door without its hallway walls). Alphabet: ALPHABET plus every slot's own state, with
+      the plain solids folded into one (PLAIN).
   check SPEC RESULTS --server dsatN [--limit N]   run each searcher hit (and, with --misses N,
       a sample of misses) on that Docker satellite and compare the doorway on every tick.
   fit RESULTS...                                    the curve: per k, candidates to the first
@@ -12,6 +13,7 @@
 
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
 from redstone import door as door_mod
@@ -31,6 +33,15 @@ ALPHABET = (
     + [f"observer[facing={f}]" for f in FACINGS]
     + [f"{p}[facing={f}]" for p in ("piston", "sticky_piston") for f in FACINGS]
 )
+# Full opaque blocks that differ in nothing redstone sees (conduction, pushing, stickiness, note-block
+# instrument): a hole tried with each would run the same candidate several times. The door's own blocks
+# are never slots, so the doorway check does not tell them apart either.
+PLAIN = {"stone", "smooth_stone", "smooth_quartz", "quartz_block", "sandstone"}
+
+
+def plain(state: str) -> bool:
+    name = block_id(state).removeprefix("minecraft:")
+    return name in PLAIN or name.endswith("_concrete")
 
 
 def cmd_case(a):
@@ -43,8 +54,17 @@ def cmd_case(a):
         d = spec.door["doorway"]
         normal = door_mod._axes(d["facing"])[0]
         slots = [p for p in slots if p[normal] == d["origin"][normal]]
-    case_mod.write_case(spec, Path(a.out), slots, ALPHABET, a.settle, a.cycles, a.half)
-    print(f"{a.out}: {len(slots)} slots, alphabet {len(ALPHABET)} plus the slots' own states")
+    # one plain solid for every hole: the one most of the slots already hold, else ALPHABET's stone
+    solid = Counter(block_id(spec.build.blocks[p]) for p in slots if plain(spec.build.blocks[p])).most_common(1)
+    alphabet = ALPHABET
+    if solid:
+        for p in slots:
+            if plain(spec.build.blocks[p]):
+                spec.build.blocks[p] = solid[0][0]
+        alphabet = [s for s in ALPHABET if not plain(s)]
+    case_mod.write_case(spec, Path(a.out), slots, alphabet, a.settle, a.cycles, a.half)
+    print(f"{a.out}: {len(slots)} slots, alphabet {len(alphabet)} plus the slots' own states"
+          + (f" (plain solids as {solid[0][0]})" if solid else ""))
 
 
 def main():
