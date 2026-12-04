@@ -197,7 +197,7 @@ int main(int argc, char **argv) {
     if (argc < 5) die("judge CASE CANDS OUT");
     FILE *o = fopen(argv[4], "wb");
     g3_level *L = new_level();
-    long flagged = 0;
+    long flagged = 0, by_flag[8] = {0};
     for (long i = -1; i < NCAND; i++) {
       g3_cand none = {0};
       const g3_cand *k = i < 0 ? &none : &CANDS[i];
@@ -208,13 +208,16 @@ int main(int argc, char **argv) {
       while (g3_advance(L, &CASE, &row)) h[f++] = g3_frame_hash(L, &CASE);
       if (L->flags) {
         flagged++;
+        for (int b = 0; b < 8; b++) by_flag[b] += (L->flags >> b) & 1;
         for (int j = L->flag_frame; j < CASE.nframes; j++) h[j] = 0xFFFFFFFFFFFFFFFEULL;
       }
       if (f != CASE.nframes && !L->flags) die("frame count");
       fwrite(h, 8, CASE.nframes, o);
     }
     fclose(o);
-    fprintf(stderr, "%s: %ld runs (the original door first) x %d frames, %ld flagged\n", argv[4], NCAND + 1, CASE.nframes, flagged);
+    fprintf(stderr, "%s: %ld runs (the original door first) x %d frames, %ld flagged (by flag bit:", argv[4], NCAND + 1, CASE.nframes, flagged);
+    for (int b = 0; b < 8; b++) fprintf(stderr, " %ld", by_flag[b]);
+    fprintf(stderr, ")\n");
     return 0;
   }
   if (!strcmp(mode, "probe")) {
