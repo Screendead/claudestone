@@ -122,7 +122,19 @@ pub struct Level {
     pub journal_on: bool,
     /// Piston events that changed their piston's block, in run order: (pos, event, facing), for
     /// reading a build's firing schedule.
-    pub fired: Vec<(BlockPos, i32, i32)>,
+    /// Piston events run, in order: (pos, a, b, the piston event whose run queued it, if one did).
+    pub fired: Vec<(BlockPos, i32, i32, Option<(BlockPos, i32)>)>,
+    /// While recording: for each waiting piston event queued during this tick's block events, the
+    /// recorded piston event whose run queued it, else the last one to run before.
+    pub queued_by: HashMap<BlockEventData, (BlockPos, i32)>,
+    /// Piston events queued while the current block event runs; their parent is settled after it.
+    queued_now: Vec<BlockEventData>,
+    /// During block events: the last recorded piston event of this tick, (pos, a).
+    pub last_fired: Option<(BlockPos, i32)>,
+    running_events: bool,
+    /// Scripted events to queue when another piston event runs, as power changed by that event
+    /// would queue them in the same tick: ((parent pos, parent extends), (pos, extend)).
+    pub after_run: Vec<((BlockPos, bool), (BlockPos, bool))>,
     pub record_fired: bool,
     /// A firing schedule drives the pistons instead of power: they ignore neighbour updates and
     /// placement, and run every event queued at them (scripts.timing's replay).
@@ -248,6 +260,11 @@ impl Level {
             journal: Vec::new(),
             journal_on: false,
             fired: Vec::new(),
+            queued_by: HashMap::new(),
+            last_fired: None,
+            running_events: false,
+            queued_now: Vec::new(),
+            after_run: Vec::new(),
             record_fired: false,
             scripted: false,
             on_landing: Vec::new(),
@@ -614,6 +631,11 @@ impl Level {
     pub fn block_event(&mut self, pos: BlockPos, block: Block, a: i32, b: i32) {
         let e = BlockEventData { pos, block, a, b };
         let added = self.block_event_set.insert(e);
+        if added && self.record_fired {
+            if self.record_fired && self.running_events && block.name().contains("piston") {
+                self.queued_now.push(e);
+            }
+        }
         if added {
             self.block_events.push_back(e);
         }
@@ -638,15 +660,33 @@ impl Level {
 
     /// ServerLevel.runBlockEvents (every chunk ticks, so nothing is rescheduled).
     fn run_block_events(&mut self) {
+        self.running_events = true;
+        self.last_fired = None;
         while let Some(e) = self.block_events.pop_front() {
             self.block_event_set.remove(&e);
+            let by = if self.queued_by.is_empty() { None } else { self.queued_by.remove(&e) };
             let state = self.get_block_state(e.pos);
             if state.is(e.block) {
                 self.note(|| format!("event {} {:?} {} {}", e.block.name(), e.pos, e.a, e.b));
                 self.cause_enter_run('E', e.pos, e.block, e.a, e.b);
                 blocks::trigger_event(self, state, e.pos, e.a, e.b);
                 if self.record_fired && self.get_block_state(e.pos) != state {
-                    self.fired.push((e.pos, e.a, e.b));
+                    self.fired.push((e.pos, e.a, e.b, by));
+                    self.last_fired = Some((e.pos, e.a));
+                }
+                if let Some(parent) = self.last_fired {
+                    for q in std::mem::take(&mut self.queued_now) {
+                        self.queued_by.insert(q, parent);
+                    }
+                }
+                self.queued_now.clear();
+                if self.scripted && !self.after_run.is_empty() {
+                    let ran = (e.pos, e.a == 0);
+                    let (now, wait): (Vec<_>, Vec<_>) = std::mem::take(&mut self.after_run).into_iter().partition(|(p, _)| *p == ran);
+                    self.after_run = wait;
+                    for (_, (p, extend)) in now {
+                        blocks::piston::fire(self, p, extend);
+                    }
                 }
                 self.cause_leave();
             } else if self.cause.is_some() {
@@ -655,6 +695,7 @@ impl Level {
                 self.cause_leave();
             }
         }
+        self.running_events = false;
     }
 
     /// Level.tickBlockEntities.

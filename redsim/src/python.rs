@@ -231,7 +231,17 @@ impl Sim {
 
     /// The recorded piston events since the last call: (pos, 0 extend or 1/2 retract), run order.
     fn take_fired(&mut self) -> Vec<((i32, i32, i32), i32)> {
-        std::mem::take(&mut self.level.fired).into_iter().map(|(p, a, _)| ((p.x, p.y, p.z), a)).collect()
+        std::mem::take(&mut self.level.fired).into_iter().map(|(p, a, _, _)| ((p.x, p.y, p.z), a)).collect()
+    }
+
+    /// As take_fired, with the piston event whose run queued each one in the same tick, if any:
+    /// [(pos, a, (parent pos, parent a) or None)].
+    #[allow(clippy::type_complexity)]
+    fn take_fired_by(&mut self) -> Vec<((i32, i32, i32), i32, Option<((i32, i32, i32), i32)>)> {
+        std::mem::take(&mut self.level.fired)
+            .into_iter()
+            .map(|(p, a, _, by)| ((p.x, p.y, p.z), a, by.map(|(q, b)| ((q.x, q.y, q.z), b))))
+            .collect()
     }
 
     /// Scripted mode: pistons ignore power and run only the events `fire` queues. Turning it on
@@ -253,6 +263,17 @@ impl Sim {
     /// would fire it from its placement check. Events still waiting after that tick are dropped.
     fn fire_on_landing(&mut self, p: (i32, i32, i32), extend: bool) {
         self.level.on_landing.push((pos(p), extend));
+    }
+
+    /// Queue a piston event at `p` when the piston event at `parent` (extending or not) runs during
+    /// the next tick, as the power that event changes would queue it then.
+    fn fire_after(&mut self, parent: (i32, i32, i32), parent_extends: bool, p: (i32, i32, i32), extend: bool) {
+        self.level.after_run.push(((pos(parent), parent_extends), (pos(p), extend)));
+    }
+
+    /// The fire_after events whose parent never ran, cleared: [(pos, extend)].
+    fn take_after(&mut self) -> Vec<((i32, i32, i32), bool)> {
+        std::mem::take(&mut self.level.after_run).into_iter().map(|(_, (p, e))| ((p.x, p.y, p.z), e)).collect()
     }
 
     /// The fire_on_landing events no piston took up, cleared: [(pos, extend)].
