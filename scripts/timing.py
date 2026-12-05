@@ -55,10 +55,15 @@ class Event:
     tick: int
     pos: tuple
     kind: int  # 0 extend, 1 retract, 2 short retract
+    # (pos, kind) of the piston event whose run queued this one in the same tick (power changed by
+    # that move, as in a 0-tick pulse); None when it was queued as the tick began.
+    by: tuple | None = None
 
     def as_json(self):
         return {"tick": self.tick, "piston": list(self.pos), "fire": "extend" if self.kind == 0 else "retract",
-                **({"short": True} if self.kind == 2 else {})}
+                **({"short": True} if self.kind == 2 else {}),
+                **({"after": {"piston": list(self.by[0]), "fire": "extend" if self.by[1] == 0 else "retract"}}
+                   if self.by else {})}
 
 
 @dataclass
@@ -103,10 +108,16 @@ class TimingRig(SimRig):
     def tick1(self):
         r = self.run_
         t = r.ticks + 1
-        waiting = {}
+        waiting, after = {}, {}
         if self.schedule is not None:
             for e in self.schedule:
-                if e.tick == t and not self.sim.fire(self._at(e.pos), e.kind == 0):
+                if e.tick != t:
+                    continue
+                if e.by:
+                    # Queued when the parent's event runs this tick, as the power it changes would.
+                    self.sim.fire_after(self._at(e.by[0]), e.by[1] == 0, self._at(e.pos), e.kind == 0)
+                    after[self._at(e.pos)] = e
+                elif not self.sim.fire(self._at(e.pos), e.kind == 0):
                     if self.sim.get(self._at(e.pos)).startswith("moving_piston"):
                         # A piston still moving may land during this tick, and power would fire it then.
                         self.sim.fire_on_landing(self._at(e.pos), e.kind == 0)
@@ -116,11 +127,14 @@ class TimingRig(SimRig):
         super().step(1)
         for p, _ in (self.sim.take_unlanded() if waiting else ()):
             r.unfired.append(waiting[p])
+        for p, _ in (self.sim.take_after() if after else ()):
+            r.unfired.append(after[p])
         r.ticks = t
         org = self.origin
-        for p, a in self.sim.take_fired():
+        for p, a, by in self.sim.take_fired_by():
             local = tuple(x - o for x, o in zip(p, org))
-            r.events.append(Event(t, local, a))
+            by = by and (tuple(x - o for x, o in zip(by[0], org)), by[1])
+            r.events.append(Event(t, local, a, by))
             self.pistons.add(local)
         for p in self.pistons:
             row = r.rows.setdefault(p, [])
@@ -256,7 +270,9 @@ def edit(events: list[Event], text: str) -> list[Event]:
 
 def load_schedule(path: str) -> list[Event]:
     data = json.loads(Path(path).read_text())
-    return [Event(e["tick"], tuple(e["piston"]), 0 if e["fire"] == "extend" else 1) for e in data["events"]]
+    return [Event(e["tick"], tuple(e["piston"]), 0 if e["fire"] == "extend" else 1,
+                  (tuple(e["after"]["piston"]), 0 if e["after"]["fire"] == "extend" else 1) if e.get("after") else None)
+            for e in data["events"]]
 
 
 # ---- reading a run ---------------------------------------------------------------------------------
@@ -468,7 +484,7 @@ def main(argv=None) -> int:
     sched = load_schedule(a.schedule) if a.schedule else list(base.events)
     if a.edit:
         sched = edit(sched, a.edit)
-    new = simulate(spec, test, [Event(e.tick, e.pos, e.kind) for e in sched])
+    new = simulate(spec, test, [Event(e.tick, e.pos, e.kind, e.by) for e in sched])
     print(f"{spec.name} / {test['name']}: replay of {len(sched)} scripted events")
     if new.unfired:
         print("not queued (not a piston in the state it needs, or the push is blocked): "
