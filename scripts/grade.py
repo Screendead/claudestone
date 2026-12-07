@@ -26,7 +26,7 @@ GRAVITY = {"sand", "red_sand", "gravel", "anvil", "chipped_anvil", "damaged_anvi
 STICKY = {"sticky_piston"} | SLIME
 PISTON_PARTS = {"piston", "sticky_piston", "piston_head", "moving_piston"}
 TORCH_DUST = {"redstone_wire", "redstone_torch", "redstone_wall_torch"}
-INPUT = {"lever", "stone_button", "repeater"}  # repeater: the harness's fixture input
+INPUT = {"lever", "stone_button"}
 FLUSH_NAMES = {0: "TRAPDOOR", 1: "FLUSH", 2: "DELUXE"}  # 2.1.4.4: door blocks protrude 0 // 1 // 2
 
 
