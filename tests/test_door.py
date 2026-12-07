@@ -586,3 +586,17 @@ def test_lever_input_flips_the_lever_and_counts_from_the_next_tick():
         s2 = lever_spec()
         s2.door = s2.door | bad
         assert any(message in m for m in lint_module.lint(s2)), bad
+
+
+def test_volume_counts_an_entity_at_every_position_it_was_flagged_at():
+    p = door.plan(proof(), BIGDOOR.size)
+    idx = {c: i for i, c in enumerate(p.region)}
+    cells = [(0, 0, 1), (11, 0, 2)]
+    flags = ("{any: {" + ", ".join(f"c{idx[c]}: 1b" for c in cells) + "}, circ: {"
+             + ", ".join(f"c{idx[c]}: 1b" for c in cells) + "}, door: {}, e: [], shell: {}, fired: {}}")
+    ox, oy, oz = BIGDOOR.origin
+    cart = lambda z: f'{{id: "minecraft:minecart", Pos: [{ox + 1.5}d, {oy + 4.0}d, {oz + z}d], UUID: [I; 1, 2, 3, 4]}}'
+    # One minecart flagged on three ticks: at home, carried one cell out in z, home again.
+    result, _ = run_cycle({"flags": flags, "entities": [cart(2.5), cart(3.5), cart(2.5)]}, {"cycles": 1})
+    v = result["door"]["volume"]
+    assert v["box"] == [[0, 0, 1], [11, 4, 3]] and v["circ"] == 12 * 5 * 3 and v["shell"] == []

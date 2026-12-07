@@ -456,11 +456,20 @@ class Probe:
         return self._yes(test)
 
     def entities(self) -> list[dict]:
-        """The entities flagged since the last call, which it forgets."""
+        """The entities flagged since the last call, which it forgets: one copy per position
+        each was flagged at."""
         from .spec import snbt
         body = _contents(self.rig.call([], f"{PACK}:occ e"))
         self.rig.call(["door_e_clear"])
-        return _unique(snbt(body)[0]) if body.startswith("[") else []
+        if not body.startswith("["):
+            return []
+        seen, out = set(), []
+        for e in snbt(body)[0]:
+            key = (str(e.get("UUID", id(e))), str(e.get("Pos")))
+            if key not in seen:
+                seen.add(key)
+                out.append(e)
+        return out
 
     def flags(self) -> tuple[dict[str, set[int]], set[int]]:
         reply = self.rig.call([], f"{PACK}:occ")
