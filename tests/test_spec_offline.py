@@ -218,6 +218,12 @@ def test_parse_truth_table_rejects_x_in_inputs():
         parse_truth_table("a b | s\n0 x | 1\n")
 
 
+@pytest.mark.parametrize("row", ["1 1 | 0", "1 1 | 0 X", "1 1 | 0 -", "1 | 1 0", "1 1 | 0 1 1", "1 1 0 | 0 1"])
+def test_parse_truth_table_rejects_rows_that_do_not_fill_the_header(row):
+    with pytest.raises(ValueError):
+        parse_truth_table(f"a b | sum carry\n{row}\n")
+
+
 def test_initial_places_drivers_in_the_build():
     rig = FakeRig()
     s = make_spec(initial={"a": 1})

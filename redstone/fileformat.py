@@ -136,7 +136,6 @@ Cell origin is the top-left character of each layer. Every layer grid must have 
 same width and height.
 """
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -383,7 +382,13 @@ def parse_truth_table(text: str) -> tuple[list[str], list[str], list[tuple[dict,
         part_in, part_out = line.split("|")
         if "x" in part_in:
             raise ValueError(f"row {line.strip()!r}: x (don't care) is only allowed in output columns")
-        vals_in = [v == "1" for v in re.findall(r"[01]", part_in)]
-        vals_out = [None if v == "x" else v == "1" for v in re.findall(r"[01x]", part_out)]
+        toks_in, toks_out = part_in.split(), part_out.split()
+        if (len(toks_in), len(toks_out)) != (len(head_in), len(head_out)):
+            raise ValueError(f"row {line.strip()!r}: {len(toks_in)} | {len(toks_out)} values "
+                             f"for {len(head_in)} | {len(head_out)} columns")
+        if not set(toks_in) <= {"0", "1"} or not set(toks_out) <= {"0", "1", "x"}:
+            raise ValueError(f"row {line.strip()!r}: values are 0 or 1 (x in outputs only)")
+        vals_in = [v == "1" for v in toks_in]
+        vals_out = [None if v == "x" else v == "1" for v in toks_out]
         rows.append((dict(zip(head_in, vals_in)), dict(zip(head_out, vals_out))))
     return head_in, head_out, rows
