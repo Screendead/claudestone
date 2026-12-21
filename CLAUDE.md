@@ -12,7 +12,8 @@ a button, the sum on a 7-segment display" into a proven, paste-able build.
 ## How work is done
 
 `CONSTITUTION.md` (Jack, 2026-11-20) governs how work is run: one owner per piece, done means impeccable in the
-game, no review rounds, and the eye over tests; tests guard only what the eye cannot see (ticks, glitches,
+game, no oversight layers (machine-checkable finish lines and one fresh-context look are the owner's tools), and
+the eye over tests; tests guard only what the eye cannot see (ticks, glitches,
 traits, mechanics, wins, harness rules) and the suite stays fast. The `constitution-audit` workflow
 (`.claude/workflows/constitution-audit.js`) brings the code back into line; its branches go up as PRs for Jack.
 
