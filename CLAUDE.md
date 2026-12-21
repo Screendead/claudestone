@@ -483,8 +483,6 @@ trace → `package` data pack.
 
 ## Environment
 
-`rm` is blocked by a hook; use `trash <paths>`.
-
 The desktop (Jack, 2026-12-04): it runs only what a volunteer's PC runs, set up the way a volunteer would set
 it up (today: `tools/search_viz`'s `docker compose`, by hand at the desktop). Anything that would not work on
 all three search machines (the desktop and a volunteer's two PCs) does not run on it either, so the Docker
