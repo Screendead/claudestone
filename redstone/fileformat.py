@@ -200,9 +200,13 @@ class Spec:
         return self.extra_inputs.get(name) or [self.inputs[name]]
 
 
+# libyaml's parser reads the library about five times faster than the Python one. A PyYAML built without it has only that.
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
 def load(path: Path | str) -> Spec:
     path = Path(path)
-    doc = yaml.safe_load(path.read_text())
+    doc = yaml.load(path.read_text(), Loader=_Loader)
     palette = {str(k): v for k, v in doc["palette"].items()}
     spec = Spec(doc["name"], Build(), description=doc.get("description", ""), tests=doc.get("tests", []), path=path,
                 traits=doc.get("traits", []), door=doc.get("door"), update_pass=doc.get("update_pass", "all"),
